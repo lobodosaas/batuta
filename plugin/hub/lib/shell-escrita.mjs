@@ -26,7 +26,7 @@ const ENVELOPES = new Set(['sudo', 'doas', 'env', 'command', 'builtin', 'exec', 
 const PALAVRAS_DO_SHELL = new Set(['{', '}', '!', 'if', 'then', 'else', 'elif', 'fi', 'do', 'done', 'while', 'until']);
 const ATRIBUICAO = /^[A-Za-z_]\w*=/;
 const semVersao = (n) => n.replace(/[\d.]+$/, ''); // python3.12, node22
-const CONHECIDOS = new Set([...CD, ...SHELLS, ...JS, ...PYTHON, ...OUTROS_INTERP, ...TODOS, ...PS_UM, ...COPIA, ...MOVE, ...ENVELOPES, 'sed', 'dd', 'curl', 'wget', 'invoke-webrequest', 'iwr', 'invoke-restmethod', 'irm', 'tar', 'unzip', 'expand-archive', 'find', 'rsync', 'patch', 'git']);
+const CONHECIDOS = new Set([...CD, ...SHELLS, ...JS, ...PYTHON, ...OUTROS_INTERP, ...TODOS, ...PS_UM, ...COPIA, ...MOVE, ...ENVELOPES, 'sed', 'dd', 'curl', 'wget', 'invoke-webrequest', 'iwr', 'invoke-restmethod', 'irm', 'tar', 'unzip', 'expand-archive', 'find', 'rsync', 'patch', 'git', 'eval', 'iex', 'invoke-expression', 'source']);
 const conhecido = (n) => CONHECIDOS.has(n) || CONHECIDOS.has(semVersao(n));
 // Com xargs o alvo vem pela entrada: comando que escreve no que recebe por argumento não dá para ler.
 const ESCREVE_NO_ARGUMENTO = new Set([...TODOS, ...PS_UM, ...COPIA, ...MOVE, 'sed', 'patch', 'rsync']);
@@ -205,9 +205,19 @@ export function alvosDeEscrita(comando, cwd = process.cwd()) {
       if (CD.has(nome)) { if (pos[0]) dir = resolve(dir, pos[0]); return; }
       // eval roda o texto como comando: lê o texto literal; texto montado ($VAR, crase) não dá para ler.
       if (['eval', 'iex', 'invoke-expression'].includes(nome)) {
-        const texto = args.join(' ');
+        const resto = args[0] === '--' ? args.slice(1) : args;
+        const texto = resto.join(' ');
+        if (!resto.length) { if (ctx.pipe) nega(`${nome} com o comando pela entrada`); return; }
+        if (resto[0].startsWith('-')) return nega(`${nome} com opção`);
         if (/[$`]/.test(texto)) return nega(`${nome} com o comando montado`);
+        // cd dentro do eval vale para o resto do comando, e este leitor não traz a pasta de volta.
+        if (/(?:^|[\s;&|(])(?:cd|pushd|popd|chdir|set-location|sl)(?:\s|$)/i.test(texto)) return nega(`${nome} troca a pasta`);
         analisar(texto, dir, fundo + 1);
+        return;
+      }
+      // source roda o arquivo no shell atual: vindo de outro comando (`<( cmd )`) ou da entrada, é código que não dá para ler.
+      if (nome === 'source' || nome === '.') {
+        if (ctx.entrada.some((e) => e.ilegivel) || /^\/dev\/(?:stdin|fd\/\d+)$|^\/proc\/self\/fd\/\d+$/.test(pos[0] || '')) nega(`${nome} com código de outro comando ou da entrada`);
         return;
       }
       if (SHELLS.has(nome)) {

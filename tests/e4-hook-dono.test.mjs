@@ -88,7 +88,8 @@ test('hook do dono: o que o orquestrador faz de verdade continua passando', () =
 });
 
 test('hook do dono: caminho do hub com espaço (entre aspas ou com barra) segue reconhecido', () => {
-  const comEspaco = ['node "/home/eu/Área de trabalho/plugin/hub/agy-hub.mjs"', "node 'C:/Users/Nome Sobrenome/plugin/hub/agy-hub.mjs'", 'node /home/eu/Área\\ de\\ trabalho/plugin/hub/agy-hub.mjs', 'node --no-warnings "/opt/meu plugin/hub/agy-hub.mjs"', '"/opt/meu plugin/agy-hub"'];
+  const comEspaco = ['node "/home/eu/Área de trabalho/plugin/hub/agy-hub.mjs"', "node 'C:/Users/Nome Sobrenome/plugin/hub/agy-hub.mjs'", 'node /home/eu/Área\\ de\\ trabalho/plugin/hub/agy-hub.mjs', 'node --no-warnings "/opt/meu plugin/hub/agy-hub.mjs"', '"/opt/meu plugin/agy-hub"',
+    'timeout 5 node "/opt/meu plugin/hub/agy-hub.mjs"', 'setsid node "/opt/meu plugin/hub/agy-hub.mjs"', 'nice -n 5 node "/opt/meu plugin/hub/agy-hub.mjs"', 'node -r ./x.js "/opt/meu plugin/hub/agy-hub.mjs"', 'bun "/opt/meu plugin/hub/agy-hub.mjs"'];
   for (const h of comEspaco) {
     for (const b of BASES) assert.notEqual(comandoDoDono(`${h} ${b}`), null, `${h} ${b}`);
     for (const livre of ['status', 'status | head -5', 'retomar minha-demanda', 'entregar x']) assert.equal(comandoDoDono(`${h} ${livre}`), null, `${h} ${livre}`);

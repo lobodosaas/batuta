@@ -94,7 +94,13 @@ test('hook do dono: caminho do hub com espaço (entre aspas ou com barra) segue 
     for (const b of BASES) assert.notEqual(comandoDoDono(`${h} ${b}`), null, `${h} ${b}`);
     for (const livre of ['status', 'status | head -5', 'retomar minha-demanda', 'entregar x']) assert.equal(comandoDoDono(`${h} ${livre}`), null, `${h} ${livre}`);
   }
-  // Texto com espaço que termina no nome do hub não é chamada ao hub.
+  // Isca antes do caminho de verdade, e o hub atrás de um comando que roda programa: o subcomando do dono segue negado.
+  for (const c of [
+    'node --title="/opt/meu plugin/hub/agy-hub" "/opt/meu plugin/hub/agy-hub.mjs" $X x --confirmado', 'node --title=x/agy-hub /opt/p/hub/agy-hub.mjs $X x --confirmado',
+    'node -r "/opt/meu plugin/hub/agy-hub.mjs" "/opt/meu plugin/hub/agy-hub.mjs" entregar x --confirmado', 'git bisect run node "/opt/meu plugin/hub/agy-hub.mjs" entregar x --confirmado',
+    '>/tmp/echo node "/opt/meu plugin/hub/agy-hub.mjs" retomar x --dono',
+  ]) assert.notEqual(comandoDoDono(c), null, c);
+  // Texto com espaço que termina no nome do hub, sem subcomando do dono depois, passa.
   assert.equal(comandoDoDono('git commit -m "docs: como rodar o plugin/hub/agy-hub"'), null);
   assert.equal(comandoDoDono('echo "entregar x --confirmado pelo plugin/hub/agy-hub.mjs"'), null);
 });

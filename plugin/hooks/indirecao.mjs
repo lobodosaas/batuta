@@ -30,8 +30,8 @@ const nomeDe = (w) => (w ? w.litN.replace(/^.*[\\/]/, '').replace(/\.(exe|cmd|ba
 const interp = (n) => INTERP.has(n.replace(/[\d.]+$/, ''));
 const ehPalavraHub = (w) => /^[^\s]*agy-hub(\.mjs)?$/i.test(w.litN) || /^[^\s]*agy-hub(\.mjs)?$/i.test(w.lit) || w.litN === 'HUB';
 // Caminho com espaço (pasta "Área de trabalho", "Program Files", usuário "Nome Sobrenome"): a palavra inteira é o caminho do hub.
-// Falha fechada: vale em qualquer posição do trecho (timeout 5 node "…", node -r x "…"), menos quando o comando só lê ou
-// escreve texto (LE_MARCA: git commit -m "…", echo, grep), onde palavra com espaço que termina em agy-hub é texto.
+// Falha fechada: vale em qualquer posição e com qualquer comando (timeout 5 node "…", node -r x "…", git bisect run node "…").
+// Texto que termina no caminho do hub (mensagem de commit) também casa; sem subcomando do dono depois dele, passa.
 const ehCaminhoHub = (w) => !!w && (ehPalavraHub(w) || /[\\/]agy-hub(\.mjs)?$/i.test(w.litN) || /[\\/]agy-hub(\.mjs)?$/i.test(w.lit));
 
 function globCasa(palavra, alvo) {
@@ -271,11 +271,12 @@ function analisar(comando) {
     if (WEB.has(nome) && todos.some((w) => LOCAL.test(w.lit)) && todos.some((w) => (w.din || w.qdin) && /(\/\/|:\d{2,5}|\/api)/.test(w.lit))) return { indirecao: 'URL do Estúdio montada por variável: o hook não lê a rota (as rotas do dono não passam). Escreva a URL por extenso' };
 
     // O hub: a palavra que é o hub (agy-hub, node …/agy-hub.mjs, HUB) e o que vem depois dela.
-    const idxHub = todos.findIndex((w) => ehPalavraHub(w) || (!LE_MARCA.has(nome) && ehCaminhoHub(w)));
-    const hubArgs = idxHub >= 0 ? todos.slice(idxHub + 1) : null;
+    // Cada palavra que casa com o hub é conferida com o que vem depois dela: uma isca antes do caminho de verdade não esconde o subcomando.
     if (head && !ehPalavraHub(head) && nome !== 'node' && (head.din || head.glob) && globCasa(head.litN, 'agy-hub')) return { indirecao: msg('curinga no caminho do hub') };
     if (nome === 'node' && resto[0] && (resto[0].din || resto[0].glob) && globCasa(resto[0].litN, 'agy-hub.mjs')) return { indirecao: msg('curinga no caminho do hub') };
-    if (hubArgs) {
+    for (let idxHub = 0; idxHub < todos.length; idxHub++) {
+      if (!ehCaminhoHub(todos[idxHub])) continue;
+      const hubArgs = todos.slice(idxHub + 1);
       const ehDono = hubArgs.some((w) => SUBS_DO_DONO.includes(w.litN));
       const primeiro = hubArgs[0];
       if (primeiro && (primeiro.din || primeiro.qdin)) return { indirecao: msg('variável ou substituição no subcomando') };

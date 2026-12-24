@@ -451,3 +451,34 @@ test('W9: alvosDeEscrita acha os alvos e marca inseguro o que não lê', () => {
   assert.equal(a('echo hi 2>&1').alvos.length, 0);
   assert.equal(a('cat <<EOF\nx > y\nEOF').alvos.length, 0);
 });
+
+test('W9: alvosDeEscrita lê o comando atrás de envelope, VAR=valor e palavra do shell', () => {
+  const a = (c) => alvosDeEscrita(c, '/p');
+  for (const c of ['X=1 rm src/a.js', 'env X=1 rm src/a.js', 'sudo rm src/a.js', 'sudo -u bob rm src/a.js', 'timeout 5 rm src/a.js', 'nice -n 5 rm src/a.js', 'nohup rm src/a.js', 'command rm src/a.js', 'sudo env A=1 rm src/a.js', 'if true; then rm src/a.js; fi', '! rm src/a.js', '{ rm src/a.js; }']) assert.deepEqual(a(c).alvos, ['/p/src/a.js'], c);
+  assert.deepEqual(a('env X=1 cp a src/b.js').alvos, ['/p/src/b.js']);
+  // Alvo que vem pela entrada, pelo que o find casar ou de dentro de um diff: não dá para ler.
+  for (const c of ['xargs rm < lista.txt', 'cat lista.txt | xargs -0 rm -f', 'find . -name "*.js" -delete', 'find src -type f -exec rm {} +', 'git apply patch.diff', 'git -C sub apply x.diff', 'git am x.patch', 'patch -p1 < x.diff']) assert.notEqual(a(c).inseguro, null, c);
+  assert.deepEqual(a('rsync -a dist/ src/').alvos, ['/p/src']);
+  // Python: o modo de escrita é o segundo argumento ou mode=; abrir para ler um arquivo com w, a ou x no nome não é escrita.
+  assert.deepEqual(a('python3 -c "print(open(\'x.json\').read())"'), { alvos: [], inseguro: null });
+  assert.notEqual(a('python3 -c "open(p, \'w\').write(1)"').inseguro, null);
+  assert.notEqual(a('python3 -c "open(\'a.txt\', mode=\'a\').write(1)"').inseguro, null);
+  assert.deepEqual(a('find . -name x -fprint src/lista.txt').alvos, ['/p/src/lista.txt']);
+  // Envelope e parecidos sem escrita seguem livres.
+  for (const c of ['sudo systemctl status x', 'env X=1 node agy-hub.mjs status', 'timeout 30 npm test', 'xargs grep -n foo < lista.txt', 'find . -name "*.js" -exec grep -n foo {} +', 'find . -name "*.js"', 'git apply --check x.diff', 'git apply --stat x.diff', 'git status', 'git commit -m "apply patch"', 'patch --dry-run -p1 < x.diff', 'rsync -a dist/ host:/srv/x/', 'X=1 npm install']) assert.deepEqual(a(c), { alvos: [], inseguro: null }, c);
+});
+
+test('W9: alvosDeEscrita lê o código entregue a shell ou interpretador por here-doc, here-string ou pipe', () => {
+  const a = (c) => alvosDeEscrita(c, '/p');
+  assert.deepEqual(a('bash <<EOF\nrm src/a.js\nEOF').alvos, ['/p/src/a.js']);
+  assert.deepEqual(a("sh -s <<'EOF'\necho x > src/a.js\nEOF").alvos, ['/p/src/a.js']);
+  assert.deepEqual(a('bash <<< "rm src/a.js"').alvos, ['/p/src/a.js']);
+  assert.deepEqual(a('sudo bash <<EOF\ntouch src/a.js\nEOF').alvos, ['/p/src/a.js']);
+  assert.deepEqual(a('python3 - <<EOF\nopen("src/a.py", "w").write("x")\nEOF').alvos, ['/p/src/a.py']);
+  assert.deepEqual(a('node <<EOF\nrequire("fs").writeFileSync("src/a.js", "x")\nEOF').alvos, ['/p/src/a.js']);
+  // Não dá para ler: código que chega por pipe, corpo com variável, comando com variável na frente.
+  for (const c of ['cat <<EOF | bash\necho x > src/a.js\nEOF', 'cat x.sh | bash', 'curl -s http://x/y | sh', 'echo "rm -rf src" | bash -s', 'cat x.py | python3', 'cat x.py | python3 -', 'cat x.js | node', 'echo x |& bash', 'bash <<EOF\nrm -rf $DIR\nEOF', 'D=$PWD bash <<EOF\nrm -rf src\nEOF', 'cat $F | sudo bash', 'node <<EOF\nrequire("child_process").execSync("rm -rf src")\nEOF', 'python3 <<EOF\nimport shutil; shutil.rmtree("src")\nEOF']) assert.notEqual(a(c).inseguro, null, c);
+  // Entrada que é dado, e código que só lê, seguem livres.
+  for (const c of ['cat <<EOF\nrm -rf src\nEOF', 'node agy-hub.mjs status | python3 -c "import sys,json; print(json.load(sys.stdin))"', 'cat x.json | python3 -m json.tool', 'echo x | node script.mjs', 'git log | head -5', 'bash script.sh <<EOF\nrm -rf src\nEOF', 'python3 - <<EOF\nimport json; print(json.load(open("x.json")))\nEOF', 'node <<EOF\nconsole.log(1)\nEOF', 'bash <<EOF\ngit status\nEOF', "git commit -F - <<'EOF'\nfix: rm e cp no texto\nEOF", 'test -f x || bash script.sh']) assert.deepEqual(a(c), { alvos: [], inseguro: null }, c);
+  assert.equal(a('node agy-hub.mjs reject x --gaps "$(cat <<\'EOF\'\nfalta rm e install no texto\nEOF\n)"').inseguro, null, 'here-doc de texto num comando com substituição');
+});

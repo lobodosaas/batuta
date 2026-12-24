@@ -43,7 +43,9 @@ function desembrulhar(w, nega) {
     if (i >= w.length) return [];
     const envelope = nomeDe(w[i]);
     if (!ENVELOPES.has(envelope)) {
-      if (viaXargs && ESCREVE_NO_ARGUMENTO.has(envelope)) { nega(`xargs entrega o alvo de ${envelope} pela entrada`); return []; }
+      // xargs entrega pela entrada o alvo de quem escreve no argumento e o código de um shell ou interpretador.
+      const interp = semVersao(envelope);
+      if (viaXargs && (ESCREVE_NO_ARGUMENTO.has(envelope) || SHELLS.has(envelope) || JS.has(interp) || PYTHON.has(interp) || OUTROS_INTERP.has(interp))) { nega(`xargs entrega o alvo ou o código de ${envelope} pela entrada`); return []; }
       return w.slice(i);
     }
     if (envelope === 'xargs') viaXargs = true;
@@ -160,6 +162,7 @@ export function alvosDeEscrita(comando, cwd = process.cwd()) {
       if (PODE_ESCREVER.test(semLiterais(limpo))) nega('o comando escreve e o alvo não dá para ler (variável, crase, barra ou aspas abertas)');
       else if (docs.some((d) => CONSOME_CODIGO.test(d.antes) && (PODE_ESCREVER.test(d.corpo) || CODIGO_QUE_ESCREVE.test(d.corpo)))) nega('here-doc com código que escreve, para um shell ou interpretador, num comando que não dá para ler');
       else if (PIPE_PARA_CODIGO.test(semLiterais(limpo))) nega('pipe para um shell ou interpretador sem script, num comando que não dá para ler');
+      else if (/(?:^|[\s;&|(`])(?:eval|iex|invoke-expression)\s/i.test(semLiterais(limpo))) nega('eval num comando que não dá para ler');
       return;
     }
     let dir = base;
@@ -170,6 +173,7 @@ export function alvosDeEscrita(comando, cwd = process.cwd()) {
     // Código pela entrada de um shell ou interpretador sem script: here-doc e here-string são lidos; o que vem por pipe não dá para ler.
     const daEntrada = (ctx, ler) => {
       for (const e of ctx.entrada) {
+        if (e.ilegivel) { nega(`${e.ilegivel} para um shell ou interpretador sem script`); continue; }
         const k = e.texto === undefined ? docs.findIndex((d) => d.delim === e.doc && !d.lido) : -1;
         if (k >= 0) docs[k].lido = true;
         const corpo = e.texto ?? docs[k]?.corpo;
@@ -199,6 +203,13 @@ export function alvosDeEscrita(comando, cwd = process.cwd()) {
       const args = w.slice(1);
       const pos = args.filter((a) => !a.startsWith('-') || a === '-');
       if (CD.has(nome)) { if (pos[0]) dir = resolve(dir, pos[0]); return; }
+      // eval roda o texto como comando: lê o texto literal; texto montado ($VAR, crase) não dá para ler.
+      if (['eval', 'iex', 'invoke-expression'].includes(nome)) {
+        const texto = args.join(' ');
+        if (/[$`]/.test(texto)) return nega(`${nome} com o comando montado`);
+        analisar(texto, dir, fundo + 1);
+        return;
+      }
       if (SHELLS.has(nome)) {
         const i = args.findIndex((a) => /^(?:-\w*c\w*|\/[a-z]*c[a-z]*|-command|-encodedcommand)$/i.test(a));
         if (i >= 0 && /encodedcommand/i.test(args[i])) return nega('PowerShell -EncodedCommand');
@@ -287,18 +298,32 @@ export function alvosDeEscrita(comando, cwd = process.cwd()) {
           if (!args[k].startsWith('-')) caminhos.push(args[k]);
         }
         const dest = caminhos[caminhos.length - 1];
-        if (caminhos.length > 1 && !/^[\w.@-]{2,}:/.test(dest)) alvo(dest);
+        // Com --read-batch a origem vem do lote: o único caminho já é o destino.
+        const lote = args.some((a) => /^--read-batch(?:=|$)/.test(a));
+        if (caminhos.length > (lote ? 0 : 1) && !/^[\w.@-]{2,}:/.test(dest)) alvo(dest);
         return;
       }
-      if (nome === 'patch') { if (!args.includes('--dry-run')) nega('patch altera os arquivos citados no diff'); return; }
+      if (nome === 'patch') {
+        // Só ensaia com --dry-run antes de `--` e sem opção que leve valor solto (-o, -i, -d): lista fechada.
+        const flags = args.slice(0, args.includes('--') ? args.indexOf('--') : undefined).filter((a) => a.startsWith('-'));
+        const soEnsaia = flags.includes('--dry-run') && flags.every((a) => /^(?:--dry-run|-p\d+|--strip=\d+|-R|--reverse|-N|--forward|-s|--silent|--quiet|-f|--force|-l|--verbose|--input=.*)$/.test(a));
+        if (!soEnsaia) nega('patch altera os arquivos citados no diff');
+        return;
+      }
       if (nome === 'git') {
         // O resto do git fica fora (commit, merge, checkout movem o que já está versionado); apply e am gravam o que o diff trouxer.
         let k = 0;
-        while (k < args.length && args[k].startsWith('-')) k += /^(?:-C|-c|--git-dir|--work-tree|--namespace)$/.test(args[k]) ? 2 : 1;
+        while (k < args.length && args[k].startsWith('-')) k += /^(?:-C|-c|--git-dir|--work-tree|--namespace|--config-env)$/.test(args[k]) ? 2 : 1;
+        // -c pode criar um alias ou trocar o programa que o git chama: aí o subcomando não diz o que roda.
+        if (args.slice(0, k).some((a) => /^(?:--config-env=)?(?:alias\.|pager\.|filter\.|diff\.external|core\.(?:fsmonitor|sshcommand|hookspath|pager|editor))/i.test(a))) return nega('git -c com chave que executa comando');
         // --check, --stat, --numstat e --summary só conferem, a não ser junto de --apply (ou da abreviação --ap).
         // Opção com valor separado (--directory x) pode engolir o --check como valor, e depois de `--` tudo é nome de arquivo: aí não confere.
         const opcoes = args.slice(k + 1, args.includes('--') ? args.indexOf('--') : undefined);
-        const soConfere = opcoes.some((a) => /^--(?:check|stat|numstat|summary)$/.test(a)) && !opcoes.some((a) => /^--(?:ap|no-)|^(?:--exclude|--include|--directory|-p|-C|--whitespace|--build-fake-ancestor)$/.test(a));
+        // Lista fechada: só confere quando toda opção é conhecida e sem valor solto. Abreviação, --no-*, --apply e opção desconhecida negam.
+        const CONFERE = /^--(?:check|stat|numstat|summary)$/;
+        const INOFENSIVA = /^(?:-v|--verbose|-R|--reverse|-z|--index|--cached|-p\d+|-C\d+|--(?:exclude|include|directory|whitespace)=.*)$/;
+        const flags = opcoes.filter((a) => a.startsWith('-'));
+        const soConfere = flags.some((a) => CONFERE.test(a)) && flags.every((a) => CONFERE.test(a) || INOFENSIVA.test(a));
         if ((args[k] === 'apply' && !soConfere) || args[k] === 'am') nega(`git ${args[k]} altera os arquivos citados no diff`);
       }
     };
@@ -308,7 +333,7 @@ export function alvosDeEscrita(comando, cwd = process.cwd()) {
     const fecha = (op) => {
       const w = seg;
       // Comando composto que recebe o pipe: daí em diante todo shell ou interpretador sem script conta como recebendo (falha fechada).
-      if (recebePipe && ['{', 'if', 'while', 'until', 'for', 'case'].includes(w[0])) chaves = true;
+      if (recebePipe && ['{', 'if', 'while', 'until', 'for', 'case', 'select'].includes(w[0])) chaves = true;
       const ctx = { entrada, pipe: recebePipe || chaves || grupos.some(Boolean) };
       if (op === '(') grupos.push(ctx.pipe); else if (op === ')') grupos.pop();
       seg = []; entrada = [];
@@ -332,6 +357,8 @@ export function alvosDeEscrita(comando, cwd = process.cwd()) {
         while (toks[i + 1]?.op === '<') { n++; i++; }
         const palavra = toks[i + 1]?.p;
         if (palavra !== undefined) i++;
+        // `<( cmd )`: a saída de outro comando entra como arquivo; para um shell ou interpretador sem script, é código que não dá para ler.
+        if (n === 1 && palavra === undefined && toks[i + 1]?.op === '(') entrada.push({ ilegivel: 'substituição de processo' });
         if (n === 2) entrada.push({ doc: String(palavra ?? '').replace(/^-/, '') }); else if (n > 2) entrada.push({ texto: String(palavra ?? '') });
         continue;
       }

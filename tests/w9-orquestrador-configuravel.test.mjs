@@ -462,7 +462,7 @@ test('W9: alvosDeEscrita lê o comando atrás de envelope, VAR=valor e palavra d
   // Python: o modo de escrita é o segundo argumento ou mode=; abrir para ler um arquivo com w, a ou x no nome não é escrita.
   assert.deepEqual(a('python3 -c "print(open(\'x.json\').read())"'), { alvos: [], inseguro: null });
   assert.notEqual(a('python3 -c "open(p, \'w\').write(1)"').inseguro, null);
-  assert.notEqual(a('python3 -c "open(\'a.txt\', mode=\'a\').write(1)"').inseguro, null);
+  assert.deepEqual(a('python3 -c "open(\'a.txt\', mode=\'a\').write(1)"').alvos, ['/p/a.txt']);
   assert.deepEqual(a('find . -name x -fprint src/lista.txt').alvos, ['/p/src/lista.txt']);
   // Envelope e parecidos sem escrita seguem livres.
   for (const c of ['sudo systemctl status x', 'env X=1 node agy-hub.mjs status', 'timeout 30 npm test', 'xargs grep -n foo < lista.txt', 'find . -name "*.js" -exec grep -n foo {} +', 'find . -name "*.js"', 'git apply --check x.diff', 'git apply --stat x.diff', 'git status', 'git commit -m "apply patch"', 'patch --dry-run -p1 < x.diff', 'rsync -a dist/ host:/srv/x/', 'X=1 npm install']) assert.deepEqual(a(c), { alvos: [], inseguro: null }, c);
@@ -481,4 +481,20 @@ test('W9: alvosDeEscrita lê o código entregue a shell ou interpretador por her
   // Entrada que é dado, e código que só lê, seguem livres.
   for (const c of ['cat <<EOF\nrm -rf src\nEOF', 'node agy-hub.mjs status | python3 -c "import sys,json; print(json.load(sys.stdin))"', 'cat x.json | python3 -m json.tool', 'echo x | node script.mjs', 'git log | head -5', 'bash script.sh <<EOF\nrm -rf src\nEOF', 'python3 - <<EOF\nimport json; print(json.load(open("x.json")))\nEOF', 'node <<EOF\nconsole.log(1)\nEOF', 'bash <<EOF\ngit status\nEOF', "git commit -F - <<'EOF'\nfix: rm e cp no texto\nEOF", 'test -f x || bash script.sh']) assert.deepEqual(a(c), { alvos: [], inseguro: null }, c);
   assert.equal(a('node agy-hub.mjs reject x --gaps "$(cat <<\'EOF\'\nfalta rm e install no texto\nEOF\n)"').inseguro, null, 'here-doc de texto num comando com substituição');
+});
+
+test('W9: alvosDeEscrita não se deixa levar por valor de opção, envelope em cadeia nem comando ilegível', () => {
+  const a = (c) => alvosDeEscrita(c, '/p');
+  for (const c of [
+    'xargs sudo rm < lista.txt', 'env -S "rm src/a.js"', 'env -C src rm a.js', 'sudo -D src rm a.js', 'git apply --stat --apply x.diff', 'git apply --check --ap x.diff',
+    'bash -o pipefail <<EOF\nrm -rf $X\nEOF', 'cat x.sh | bash -o errexit', 'cat x.py | python3 -W ignore', 'cat x.js | node -r ./a.js', 'cat x.sh | bash /dev/stdin', 'cat x.sh |\nbash', 'cat x.sh | ( bash )',
+    'rsync -a $X src/', 'git apply $P', 'patch -p1 < $F', 'find $D -name x -delete',
+    'python3 -c "open(p, **{\'mode\': \'w\'})"', 'python3 -c "open(os.path.join(d, \'f\'), \'w\')"', 'python3 -c "open(\'a.txt\', m)"', 'python3 -c "open(\'a.txt\', \'r+\'"',
+  ]) assert.notEqual(a(c).inseguro, null, c);
+  assert.deepEqual(a('bash -o pipefail <<EOF\nrm src/a.js\nEOF').alvos, ['/p/src/a.js']);
+  assert.deepEqual(a('rsync -a dist/ src/ -e ssh').alvos, ['/p/src']);
+  assert.deepEqual(a('rsync -a --exclude node_modules dist/ src/').alvos, ['/p/src']);
+  assert.deepEqual(a('rsync -a a b --log-file=src/log.txt').alvos.sort(), ['/p/b', '/p/src/log.txt']);
+  assert.deepEqual(a('python3 -c "open(\'src/a.py\', mode=\'w\').write(1)"').alvos, ['/p/src/a.py']);
+  for (const c of ['python3 -c "print(open(\'x.json\', encoding=\'utf-8\').read())"', 'python3 -c "print(open(\'wax.txt\', \'rb\').read())"', 'python3 -c "import webbrowser; webbrowser.open(u)"', 'git format-patch -1 $X', 'git stash list $X', 'find $D -name x', 'node -r ./a.js script.mjs <<EOF\nrm -rf src\nEOF']) assert.deepEqual(a(c), { alvos: [], inseguro: null }, c);
 });

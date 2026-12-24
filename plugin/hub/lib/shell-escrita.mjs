@@ -37,27 +37,33 @@ const ESCREVE_NO_ARGUMENTO = new Set([...TODOS, ...PS_UM, ...COPIA, ...MOVE, 'se
  */
 function desembrulhar(w, nega) {
   let i = 0;
+  let viaXargs = false;
   for (;;) {
     while (i < w.length && (ATRIBUICAO.test(w[i]) || PALAVRAS_DO_SHELL.has(w[i]))) i++;
     if (i >= w.length) return [];
     const envelope = nomeDe(w[i]);
-    if (!ENVELOPES.has(envelope)) return w.slice(i);
+    if (!ENVELOPES.has(envelope)) {
+      if (viaXargs && ESCREVE_NO_ARGUMENTO.has(envelope)) { nega(`xargs entrega o alvo de ${envelope} pela entrada`); return []; }
+      return w.slice(i);
+    }
+    if (envelope === 'xargs') viaXargs = true;
     // O comando é a primeira palavra conhecida depois das opções do envelope; palavra desconhecida que não é valor de opção é o comando.
     let j = i + 1;
     for (; j < w.length; j++) {
       const x = w[j];
+      // env -S monta o comando a partir de um texto; env -C e sudo -D trocam a pasta: este leitor não acompanha.
+      if ((envelope === 'env' && /^(?:-S|--split-string|-C|--chdir)/.test(x)) || (/^(?:sudo|doas)$/.test(envelope) && /^(?:-D|--chdir)/.test(x))) { nega(`${envelope} ${x.split('=')[0]} troca o comando ou a pasta`); return []; }
       if (x.startsWith('-') || ATRIBUICAO.test(x) || /^\d+(?:\.\d+)?[smhd]?$/.test(x)) continue;
       if (conhecido(nomeDe(x))) break;
       if (!w[j - 1].startsWith('-')) return [];
     }
     if (j >= w.length) return [];
-    if (envelope === 'xargs' && ESCREVE_NO_ARGUMENTO.has(nomeDe(w[j]))) { nega(`xargs entrega o alvo de ${nomeDe(w[j])} pela entrada`); return []; }
     i = j;
   }
 }
 
 // Escreve, ou pode escrever, no texto sem os literais entre aspas (usado quando o comando não se deixa ler).
-const PODE_ESCREVER = /(^|[^\d&>])>>?\s*(?!&|\/dev\/null\b|nul\b|\$null\b)[^\s|&;]|\b(?:Set-Content|Add-Content|Out-File|New-Item|Copy-Item|Move-Item|Remove-Item|Rename-Item|Clear-Content|tee|mv|cp|touch|mkdir|rm|rmdir|del|erase|install|ln|truncate|shred|robocopy|xcopy|dd|sc|ac|ni|ri|mi|cpi|ren|rni|md|rd)\b|\bsed\s+(?:-\w*i|--in-place)|\bperl\s+-\w*i|\b(?:writeFile|appendFile|createWriteStream|copyFile|rename|unlink|rmSync|mkdirSync)\w*\s*\(/i;
+const PODE_ESCREVER = /(^|[^\d&>])>>?\s*(?!&|\/dev\/null\b|nul\b|\$null\b)[^\s|&;]|\b(?:Set-Content|Add-Content|Out-File|New-Item|Copy-Item|Move-Item|Remove-Item|Rename-Item|Clear-Content|tee|mv|cp|touch|mkdir|rm|rmdir|del|erase|install|ln|truncate|shred|robocopy|xcopy|dd|sc|ac|ni|ri|mi|cpi|ren|rni|md|rd)\b|\bsed\s+(?:-\w*i|--in-place)|\bperl\s+-\w*i|\b(?:writeFile|appendFile|createWriteStream|copyFile|rename|unlink|rmSync|mkdirSync)\w*\s*\(|(?:^|[\s;&|(])(?:rsync|patch)\s|\bgit\b[^|;&\n]*\s(?:apply|am)\b|\bfind\b[^|;&\n]*\s-(?:delete|fprint0?|fprintf|fls)\b/i;
 const semLiterais = (t) => String(t).replace(/"(?:[^"\\]|\\.)*"|'[^']*'/g, '""');
 
 // Heredoc: o corpo é dado (texto de arquivo) e sai antes de ler o comando. Quando quem o recebe é um shell ou interpretador sem
@@ -92,13 +98,39 @@ function codigoJs(codigo, alvo) {
   if (/\b(?:openSync|open)\s*\(/.test(codigo) && /['"`](?:w|a|wx|ax|r\+|w\+|a\+)['"`]/.test(codigo)) return 'o código abre arquivo para escrita';
   return null;
 }
+/** Argumentos de cada `open(...)` do código, separados no nível de cima (parênteses, colchetes, chaves e aspas). null = não fechou. */
+function chamadasOpen(codigo) {
+  const out = [];
+  for (const m of codigo.matchAll(/\bopen\s*\(/g)) {
+    const args = ['']; let prof = 0; let aspas = ''; let fechou = false;
+    for (let i = m.index + m[0].length; i < codigo.length && !fechou; i++) {
+      const c = codigo[i];
+      if (aspas) { if (c === '\\') { args[args.length - 1] += c + (codigo[++i] ?? ''); continue; } if (c === aspas) aspas = ''; }
+      else if (c === '"' || c === "'") aspas = c;
+      else if ('([{'.includes(c)) prof++;
+      else if (')]}'.includes(c)) { if (prof === 0) { fechou = true; continue; } prof--; }
+      else if (c === ',' && prof === 0) { args.push(''); continue; }
+      args[args.length - 1] += c;
+    }
+    out.push(fechou ? args.map((a) => a.trim()).filter(Boolean) : null);
+  }
+  return out;
+}
+const TEXTO_PY = /^(['"])((?:(?!\1)[^\\])*)\1$/;
 /** Código inline de python: open() em modo de escrita com caminho literal vira alvo; o resto que escreve é inseguro. */
 function codigoPython(codigo, alvo) {
-  let lidas = 0;
-  for (const m of codigo.matchAll(/\bopen\s*\(\s*(['"])((?:(?!\1)[^\\])*)\1\s*,\s*(['"])[^'"]*[wax+][^'"]*\3/g)) { alvo(m[2]); lidas++; }
-  // O modo é o segundo argumento ou `mode=`: `open("x.json")` só lê (o nome do arquivo não é modo).
-  const abre = [...codigo.matchAll(/\bopen\s*\(\s*[^,)]+,\s*['"][^'"]*[wax+][^'"]*['"]|\bopen\s*\([^)]*\bmode\s*=\s*['"][^'"]*[wax+][^'"]*['"]/g)].length;
-  if (abre > lidas) return 'o código abre arquivo para escrita com o caminho montado';
+  // Falha fechada: só é leitura o open() sem modo ou com modo literal sem w, a, x nem + (`open("x.json")`: o nome do arquivo não é modo).
+  for (const a of chamadasOpen(codigo)) {
+    if (!a || a.some((x) => x.startsWith('*'))) return 'o código abre arquivo de um jeito que não dá para ler';
+    const nomeado = a.find((x) => /^mode\s*=/.test(x));
+    const modo = nomeado ? nomeado.replace(/^mode\s*=\s*/, '') : a.slice(1).find((x) => !/^[A-Za-z_]\w*\s*=/.test(x));
+    if (modo === undefined) continue;
+    const m = TEXTO_PY.exec(modo);
+    if (m && !/[wax+]/.test(m[2])) continue;
+    const caminho = m ? TEXTO_PY.exec(a[0]) : null;
+    if (!caminho) return 'o código abre arquivo para escrita com o caminho montado';
+    alvo(caminho[2]);
+  }
   if (/\b(?:write_text|write_bytes|shutil|subprocess|os\.system|os\.(?:remove|unlink|rename|replace|makedirs|mkdir|rmdir)|pathlib)\b/.test(codigo)) return 'o código escreve ou apaga arquivo, ou chama processo';
   return null;
 }
@@ -143,7 +175,12 @@ export function alvosDeEscrita(comando, cwd = process.cwd()) {
       }
       if (ctx.pipe && !ctx.entrada.length) nega('código pela entrada (pipe) para um shell ou interpretador sem script');
     };
-    const semScript = (pos) => !pos.length || pos[0] === '-' || pos[0] === '/dev/stdin';
+    // Sem script: nenhum argumento posicional, ou a própria entrada. O valor de uma opção (bash -o, python -W, node -r) não é o script.
+    const LEVA_VALOR = /^(?:-o|-O|--rcfile|--init-file|-W|-X|-r|--require|--import|--loader|--experimental-loader|-C|--conditions|--env-file|--input-type|--title)$/;
+    const semScript = (args) => {
+      const p = args.filter((a, k) => (!a.startsWith('-') || a === '-') && !(k > 0 && LEVA_VALOR.test(args[k - 1])));
+      return !p.length || /^(?:-|\/dev\/stdin|\/dev\/fd\/0|\/proc\/self\/fd\/0)$/.test(p[0]);
+    };
     const alvo = (p) => {
       const x = String(p);
       if (!x || DESTINO_NULO.test(x)) return;
@@ -165,19 +202,19 @@ export function alvosDeEscrita(comando, cwd = process.cwd()) {
         const inline = i >= 0 && args[i + 1] !== undefined ? args.slice(i + 1).join(' ') : null;
         if (inline !== null && inline !== '-') { analisar(inline, dir, fundo + 1); return; }
         // Sem -c e sem script (ou com -s): o código vem pela entrada.
-        if (inline === '-' || semScript(pos) || args.some((a) => /^-[a-z]*s[a-z]*$/.test(a))) daEntrada(ctx, (c) => analisar(c, dir, fundo + 1));
+        if (inline === '-' || semScript(args) || args.some((a) => /^-[a-z]*s[a-z]*$/.test(a))) daEntrada(ctx, (c) => analisar(c, dir, fundo + 1));
         return;
       }
       if (JS.has(interp)) {
         const i = args.findIndex((a) => /^(?:-e|-p|--eval|--print)$/.test(a));
         if (i >= 0) { const m = codigoJs(args.slice(i + 1).join(' '), alvo); if (m) nega(m); return; }
-        if (semScript(pos)) daEntrada(ctx, (c) => { const m = codigoJs(c, alvo); if (m) nega(m); });
+        if (semScript(args)) daEntrada(ctx, (c) => { const m = codigoJs(c, alvo); if (m) nega(m); });
         return;
       }
       if (PYTHON.has(interp)) {
         const i = args.findIndex((a) => a === '-c');
         if (i >= 0) { const m = codigoPython(args.slice(i + 1).join(' '), alvo); if (m) nega(m); return; }
-        if (semScript(pos)) daEntrada(ctx, (c) => { const m = codigoPython(c, alvo); if (m) nega(m); });
+        if (semScript(args)) daEntrada(ctx, (c) => { const m = codigoPython(c, alvo); if (m) nega(m); });
         return;
       }
       if (OUTROS_INTERP.has(interp)) {
@@ -185,7 +222,7 @@ export function alvosDeEscrita(comando, cwd = process.cwd()) {
         const escreve = (c) => /\b(?:open|print\s+\{|unlink|rename|system|exec|File|IO|write|rm)\b|[>|]/.test(c);
         const i = args.findIndex((a) => /^-(?:e|r)$/.test(a));
         if (i >= 0) { if (escreve(args.slice(i + 1).join(' '))) nega(`${nome} inline que pode escrever`); return; }
-        if (semScript(pos)) daEntrada(ctx, (c) => { if (escreve(c)) nega(`${nome} com código pela entrada que pode escrever`); });
+        if (semScript(args)) daEntrada(ctx, (c) => { if (escreve(c)) nega(`${nome} com código pela entrada que pode escrever`); });
         return;
       }
       if (TODOS.has(nome)) { for (const a of pos) alvo(a); return; }
@@ -235,19 +272,36 @@ export function alvosDeEscrita(comando, cwd = process.cwd()) {
         }
         return;
       }
-      if (nome === 'rsync') { const dest = pos[pos.length - 1]; if (pos.length > 1 && !/^[\w.@-]{2,}:/.test(dest)) alvo(dest); return; }
+      if (nome === 'rsync') {
+        // O valor de uma opção não é origem nem destino; --log-file, --backup-dir, --temp-dir e --partial-dir gravam no valor.
+        const valor = (a) => /^(?:-e|--rsh|-f|--filter|--exclude|--include|--exclude-from|--include-from|--files-from|-T|--temp-dir|--log-file|--backup-dir|--partial-dir|--compare-dest|--copy-dest|--link-dest|--suffix|-B|--block-size|--max-size|--min-size|--timeout|--contimeout|--port|--bwlimit|--chmod|--chown|--out-format|--password-file|--info|--debug|-M|--remote-option|--rsync-path)$/.test(a) || /^-[A-Za-z]+[efTBM]$/.test(a);
+        const grava = (a) => /^(?:-T|--temp-dir|--log-file|--backup-dir|--partial-dir)$/.test(a) || /^-[A-Za-z]+T$/.test(a);
+        const caminhos = [];
+        for (let k = 0; k < args.length; k++) {
+          const m = /^(--[\w-]+)=(.*)$/.exec(args[k]);
+          if (m) { if (grava(m[1])) alvo(m[2]); continue; }
+          if (valor(args[k])) { if (grava(args[k]) && args[k + 1] !== undefined) alvo(args[k + 1]); k++; continue; }
+          if (!args[k].startsWith('-')) caminhos.push(args[k]);
+        }
+        const dest = caminhos[caminhos.length - 1];
+        if (caminhos.length > 1 && !/^[\w.@-]{2,}:/.test(dest)) alvo(dest);
+        return;
+      }
       if (nome === 'patch') { if (!args.includes('--dry-run')) nega('patch altera os arquivos citados no diff'); return; }
       if (nome === 'git') {
         // O resto do git fica fora (commit, merge, checkout movem o que já está versionado); apply e am gravam o que o diff trouxer.
         let k = 0;
         while (k < args.length && args[k].startsWith('-')) k += /^(?:-C|-c|--git-dir|--work-tree|--namespace)$/.test(args[k]) ? 2 : 1;
-        if ((args[k] === 'apply' && !args.some((a) => /^--(?:check|stat|numstat|summary)$/.test(a))) || args[k] === 'am') nega(`git ${args[k]} altera os arquivos citados no diff`);
+        // --check, --stat, --numstat e --summary só conferem, a não ser junto de --apply (ou da abreviação --ap).
+        const soConfere = args.some((a) => /^--(?:check|stat|numstat|summary)$/.test(a)) && !args.some((a) => /^--ap/.test(a));
+        if ((args[k] === 'apply' && !soConfere) || args[k] === 'am') nega(`git ${args[k]} altera os arquivos citados no diff`);
       }
     };
     const fecha = (op) => {
       const w = seg; const ctx = { entrada, pipe: recebePipe };
       seg = []; entrada = [];
-      if (w.length || op !== '&') recebePipe = op === '|'; // `a |& b`: o `&` logo depois do pipe não fecha nada
+      // Trecho vazio (`a |& b`, `a |` e quebra de linha, `a | ( b )`) não desfaz o pipe que chega ao próximo comando.
+      if (w.length) recebePipe = op === '|'; else if (op !== '&' && op !== '\n' && op !== '(') recebePipe = false;
       if (w.length) verbo(w, ctx);
     };
     for (let i = 0; i < toks.length; i++) {

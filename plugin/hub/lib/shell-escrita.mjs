@@ -52,7 +52,8 @@ function desembrulhar(w, nega) {
     for (; j < w.length; j++) {
       const x = w[j];
       // env -S monta o comando a partir de um texto; env -C e sudo -D trocam a pasta: este leitor não acompanha.
-      if ((envelope === 'env' && /^(?:-S|--split-string|-C|--chdir)/.test(x)) || (/^(?:sudo|doas)$/.test(envelope) && /^(?:-D|--chdir)/.test(x))) { nega(`${envelope} ${x.split('=')[0]} troca o comando ou a pasta`); return []; }
+      // Vale também em grupo de letras (-iS) e abreviado (--s, --c, --chd).
+      if ((envelope === 'env' && /^-[A-Za-z0-9]*[SC]|^--[sc]/.test(x)) || (/^(?:sudo|doas)$/.test(envelope) && /^-[A-Za-z]*D|^--chd/.test(x))) { nega(`${envelope} ${x.split('=')[0]} troca o comando ou a pasta`); return []; }
       if (x.startsWith('-') || ATRIBUICAO.test(x) || /^\d+(?:\.\d+)?[smhd]?$/.test(x)) continue;
       if (conhecido(nomeDe(x))) break;
       if (!w[j - 1].startsWith('-')) return [];
@@ -63,7 +64,7 @@ function desembrulhar(w, nega) {
 }
 
 // Escreve, ou pode escrever, no texto sem os literais entre aspas (usado quando o comando não se deixa ler).
-const PODE_ESCREVER = /(^|[^\d&>])>>?\s*(?!&|\/dev\/null\b|nul\b|\$null\b)[^\s|&;]|\b(?:Set-Content|Add-Content|Out-File|New-Item|Copy-Item|Move-Item|Remove-Item|Rename-Item|Clear-Content|tee|mv|cp|touch|mkdir|rm|rmdir|del|erase|install|ln|truncate|shred|robocopy|xcopy|dd|sc|ac|ni|ri|mi|cpi|ren|rni|md|rd)\b|\bsed\s+(?:-\w*i|--in-place)|\bperl\s+-\w*i|\b(?:writeFile|appendFile|createWriteStream|copyFile|rename|unlink|rmSync|mkdirSync)\w*\s*\(|(?:^|[\s;&|(])(?:rsync|patch)\s|\bgit\b[^|;&\n]*\s(?:apply|am)\b|\bfind\b[^|;&\n]*\s-(?:delete|fprint0?|fprintf|fls)\b/i;
+const PODE_ESCREVER = /(^|[^\d&>])>>?\s*(?!&|\/dev\/null\b|nul\b|\$null\b)[^\s|&;]|\b(?:Set-Content|Add-Content|Out-File|New-Item|Copy-Item|Move-Item|Remove-Item|Rename-Item|Clear-Content|tee|mv|cp|touch|mkdir|rm|rmdir|del|erase|install|ln|truncate|shred|robocopy|xcopy|dd|sc|ac|ni|ri|mi|cpi|ren|rni|md|rd)\b|\bsed\s+(?:-\w*i|--in-place)|\bperl\s+-\w*i|\b(?:writeFile|appendFile|createWriteStream|copyFile|rename|unlink|rmSync|mkdirSync)\w*\s*\(|(?:^|[\s;&|(`])(?:[^\s;&|()]*[\\/])?(?:rsync|patch)(?:\.exe)?\s|\bgit\b[^|;&\n]*\s(?:apply|am)\b|\bfind\b[^|;&\n]*\s-(?:delete|fprint0?|fprintf|fls)\b/i;
 const semLiterais = (t) => String(t).replace(/"(?:[^"\\]|\\.)*"|'[^']*'/g, '""');
 
 // Heredoc: o corpo é dado (texto de arquivo) e sai antes de ler o comando. Quando quem o recebe é um shell ou interpretador sem
@@ -106,6 +107,7 @@ function chamadasOpen(codigo) {
     for (let i = m.index + m[0].length; i < codigo.length && !fechou; i++) {
       const c = codigo[i];
       if (aspas) { if (c === '\\') { args[args.length - 1] += c + (codigo[++i] ?? ''); continue; } if (c === aspas) aspas = ''; }
+      else if (c === '#') break; // comentário no meio da chamada: não dá para ler
       else if (c === '"' || c === "'") aspas = c;
       else if ('([{'.includes(c)) prof++;
       else if (')]}'.includes(c)) { if (prof === 0) { fechou = true; continue; } prof--; }
@@ -176,9 +178,10 @@ export function alvosDeEscrita(comando, cwd = process.cwd()) {
       if (ctx.pipe && !ctx.entrada.length) nega('código pela entrada (pipe) para um shell ou interpretador sem script');
     };
     // Sem script: nenhum argumento posicional, ou a própria entrada. O valor de uma opção (bash -o, python -W, node -r) não é o script.
-    const LEVA_VALOR = /^(?:-o|-O|--rcfile|--init-file|-W|-X|-r|--require|--import|--loader|--experimental-loader|-C|--conditions|--env-file|--input-type|--title)$/;
+    // No shell a opção pode vir em grupo (`bash -euo pipefail`) ou com `+` (`+o`).
+    const LEVA_VALOR = /^(?:[-+][A-Za-z]*[oO]|--rcfile|--init-file|-W|-X|-r|--require|--import|--loader|--experimental-loader|-C|--conditions|--env-file|--input-type|--title)$/;
     const semScript = (args) => {
-      const p = args.filter((a, k) => (!a.startsWith('-') || a === '-') && !(k > 0 && LEVA_VALOR.test(args[k - 1])));
+      const p = args.filter((a, k) => (!/^[-+]/.test(a) || a === '-') && !(k > 0 && LEVA_VALOR.test(args[k - 1])));
       return !p.length || /^(?:-|\/dev\/stdin|\/dev\/fd\/0|\/proc\/self\/fd\/0)$/.test(p[0]);
     };
     const alvo = (p) => {
@@ -275,7 +278,7 @@ export function alvosDeEscrita(comando, cwd = process.cwd()) {
       if (nome === 'rsync') {
         // O valor de uma opção não é origem nem destino; --log-file, --backup-dir, --temp-dir e --partial-dir gravam no valor.
         const valor = (a) => /^(?:-e|--rsh|-f|--filter|--exclude|--include|--exclude-from|--include-from|--files-from|-T|--temp-dir|--log-file|--backup-dir|--partial-dir|--compare-dest|--copy-dest|--link-dest|--suffix|-B|--block-size|--max-size|--min-size|--timeout|--contimeout|--port|--bwlimit|--chmod|--chown|--out-format|--password-file|--info|--debug|-M|--remote-option|--rsync-path)$/.test(a) || /^-[A-Za-z]+[efTBM]$/.test(a);
-        const grava = (a) => /^(?:-T|--temp-dir|--log-file|--backup-dir|--partial-dir)$/.test(a) || /^-[A-Za-z]+T$/.test(a);
+        const grava = (a) => /^(?:-T|--temp-dir|--log-file|--backup-dir|--partial-dir|--write-batch|--only-write-batch)$/.test(a) || /^-[A-Za-z]+T$/.test(a);
         const caminhos = [];
         for (let k = 0; k < args.length; k++) {
           const m = /^(--[\w-]+)=(.*)$/.exec(args[k]);
@@ -293,12 +296,19 @@ export function alvosDeEscrita(comando, cwd = process.cwd()) {
         let k = 0;
         while (k < args.length && args[k].startsWith('-')) k += /^(?:-C|-c|--git-dir|--work-tree|--namespace)$/.test(args[k]) ? 2 : 1;
         // --check, --stat, --numstat e --summary só conferem, a não ser junto de --apply (ou da abreviação --ap).
-        const soConfere = args.some((a) => /^--(?:check|stat|numstat|summary)$/.test(a)) && !args.some((a) => /^--ap/.test(a));
+        const soConfere = args.some((a) => /^--(?:check|stat|numstat|summary)$/.test(a)) && !args.some((a) => /^--(?:ap|no-)/.test(a));
         if ((args[k] === 'apply' && !soConfere) || args[k] === 'am') nega(`git ${args[k]} altera os arquivos citados no diff`);
       }
     };
+    // Grupo que recebe um pipe (`a | ( b; c )`, `a | { b; c; }`): todo comando de dentro herda a entrada.
+    const grupos = [];
+    let chaves = false;
     const fecha = (op) => {
-      const w = seg; const ctx = { entrada, pipe: recebePipe };
+      const w = seg;
+      if (w[0] === '{' && recebePipe) chaves = true;
+      const ctx = { entrada, pipe: recebePipe || chaves || grupos.some(Boolean) };
+      if (w.includes('}')) chaves = false;
+      if (op === '(') grupos.push(ctx.pipe); else if (op === ')') grupos.pop();
       seg = []; entrada = [];
       // Trecho vazio (`a |& b`, `a |` e quebra de linha, `a | ( b )`) não desfaz o pipe que chega ao próximo comando.
       if (w.length) recebePipe = op === '|'; else if (op !== '&' && op !== '\n' && op !== '(') recebePipe = false;

@@ -7,7 +7,9 @@ import { join } from 'node:path';
 import { comandoDoDono } from '../plugin/hooks/dono.mjs';
 
 const HUB = join(import.meta.dirname, '..', 'plugin', 'hub', 'agy-hub.mjs').replace(/\\/g, '/');
-const H = `node ${HUB}`;
+// O repositório pode estar numa pasta com espaço ("Área de trabalho"): o caminho vai entre aspas, como no shell.
+const aspas = (p) => (/\s/.test(p) ? `"${p}"` : p);
+const H = `node ${aspas(HUB)}`;
 const MSG = ['feat(hub): checagem do dono nas libs', '', 'Importar hub/lib/retomar.mjs direto agora bate na marca AGY_SDLC_ORQ.', 'O agy-hub retomar --dono segue do dono; node -e "x" e $(pwd) aqui são texto.'].join('\n');
 
 const LEGITIMOS = [
@@ -42,6 +44,6 @@ test('hook do dono: com subcomando do dono, expansão sem resolução segue nega
     `${H} entregar x --{confirmado,x}`, `${H} retomar x *`, `${H} intent $A $B`, 'a=agy-; ${a}hub entregar x --confirmado', 'echo "agy-hub entregar x --confirmado" | bash',
     `echo retomar | xargs ${H}`, `${H} $SUB x`, `export AGY_SDLC_ORQ=; ${H} status`, `unset AGY_SDLC_ORQ; ${H} status`, `AGY_SDLC_ORQ= ${H} status`,
     `$env:AGY_SDLC_ORQ=''; ${H} status`, `Remove-Item Env:AGY_SDLC_ORQ; ${H} status`, `env -u AGY_SDLC_ORQ ${H} status`, `bash -c "${H} entregar x"`,
-    `node -e "require('child_process').execSync('agy-hub status')"`, `H=${HUB}; node $H status`,
+    `node -e "require('child_process').execSync('agy-hub status')"`, `H=${aspas(HUB)}; node $H status`,
   ]) assert.notEqual(comandoDoDono(c), null, c);
 });

@@ -179,7 +179,7 @@ export function alvosDeEscrita(comando, cwd = process.cwd()) {
     };
     // Sem script: nenhum argumento posicional, ou a própria entrada. O valor de uma opção (bash -o, python -W, node -r) não é o script.
     // No shell a opção pode vir em grupo (`bash -euo pipefail`) ou com `+` (`+o`).
-    const LEVA_VALOR = /^(?:[-+][A-Za-z]*[oO]|--rcfile|--init-file|-W|-X|-r|--require|--import|--loader|--experimental-loader|-C|--conditions|--env-file|--input-type|--title)$/;
+    const LEVA_VALOR = /^(?:[-+][A-Za-z]*[oO][A-Za-z]*|--rcfile|--init-file|-W|-X|-r|--require|--import|--loader|--experimental-loader|-C|--conditions|--env-file|--input-type|--title)$/;
     const semScript = (args) => {
       const p = args.filter((a, k) => (!/^[-+]/.test(a) || a === '-') && !(k > 0 && LEVA_VALOR.test(args[k - 1])));
       return !p.length || /^(?:-|\/dev\/stdin|\/dev\/fd\/0|\/proc\/self\/fd\/0)$/.test(p[0]);
@@ -277,8 +277,8 @@ export function alvosDeEscrita(comando, cwd = process.cwd()) {
       }
       if (nome === 'rsync') {
         // O valor de uma opção não é origem nem destino; --log-file, --backup-dir, --temp-dir e --partial-dir gravam no valor.
-        const valor = (a) => /^(?:-e|--rsh|-f|--filter|--exclude|--include|--exclude-from|--include-from|--files-from|-T|--temp-dir|--log-file|--backup-dir|--partial-dir|--compare-dest|--copy-dest|--link-dest|--suffix|-B|--block-size|--max-size|--min-size|--timeout|--contimeout|--port|--bwlimit|--chmod|--chown|--out-format|--password-file|--info|--debug|-M|--remote-option|--rsync-path)$/.test(a) || /^-[A-Za-z]+[efTBM]$/.test(a);
         const grava = (a) => /^(?:-T|--temp-dir|--log-file|--backup-dir|--partial-dir|--write-batch|--only-write-batch)$/.test(a) || /^-[A-Za-z]+T$/.test(a);
+        const valor = (a) => grava(a) || /^(?:-e|--rsh|-f|--filter|--exclude|--include|--exclude-from|--include-from|--files-from|--read-batch|--compare-dest|--copy-dest|--link-dest|--suffix|-B|--block-size|--max-size|--min-size|--timeout|--contimeout|--port|--bwlimit|--chmod|--chown|--out-format|--password-file|--info|--debug|-M|--remote-option|--rsync-path)$/.test(a) || /^-[A-Za-z]+[efBM]$/.test(a);
         const caminhos = [];
         for (let k = 0; k < args.length; k++) {
           const m = /^(--[\w-]+)=(.*)$/.exec(args[k]);
@@ -296,7 +296,9 @@ export function alvosDeEscrita(comando, cwd = process.cwd()) {
         let k = 0;
         while (k < args.length && args[k].startsWith('-')) k += /^(?:-C|-c|--git-dir|--work-tree|--namespace)$/.test(args[k]) ? 2 : 1;
         // --check, --stat, --numstat e --summary só conferem, a não ser junto de --apply (ou da abreviação --ap).
-        const soConfere = args.some((a) => /^--(?:check|stat|numstat|summary)$/.test(a)) && !args.some((a) => /^--(?:ap|no-)/.test(a));
+        // Opção com valor separado (--directory x) pode engolir o --check como valor, e depois de `--` tudo é nome de arquivo: aí não confere.
+        const opcoes = args.slice(k + 1, args.includes('--') ? args.indexOf('--') : undefined);
+        const soConfere = opcoes.some((a) => /^--(?:check|stat|numstat|summary)$/.test(a)) && !opcoes.some((a) => /^--(?:ap|no-)|^(?:--exclude|--include|--directory|-p|-C|--whitespace|--build-fake-ancestor)$/.test(a));
         if ((args[k] === 'apply' && !soConfere) || args[k] === 'am') nega(`git ${args[k]} altera os arquivos citados no diff`);
       }
     };
@@ -305,13 +307,14 @@ export function alvosDeEscrita(comando, cwd = process.cwd()) {
     let chaves = false;
     const fecha = (op) => {
       const w = seg;
-      if (w[0] === '{' && recebePipe) chaves = true;
+      // Comando composto que recebe o pipe: daí em diante todo shell ou interpretador sem script conta como recebendo (falha fechada).
+      if (recebePipe && ['{', 'if', 'while', 'until', 'for', 'case'].includes(w[0])) chaves = true;
       const ctx = { entrada, pipe: recebePipe || chaves || grupos.some(Boolean) };
-      if (w.includes('}')) chaves = false;
       if (op === '(') grupos.push(ctx.pipe); else if (op === ')') grupos.pop();
       seg = []; entrada = [];
       // Trecho vazio (`a |& b`, `a |` e quebra de linha, `a | ( b )`) não desfaz o pipe que chega ao próximo comando.
-      if (w.length) recebePipe = op === '|'; else if (op !== '&' && op !== '\n' && op !== '(') recebePipe = false;
+      // O `|` vale também depois de um grupo: `( a ) | b`.
+      if (op === '|') recebePipe = true; else if (w.length || (op !== '&' && op !== '\n' && op !== '(')) recebePipe = false;
       if (w.length) verbo(w, ctx);
     };
     for (let i = 0; i < toks.length; i++) {

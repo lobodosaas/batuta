@@ -489,12 +489,15 @@ test('W9: alvosDeEscrita não se deixa levar por valor de opção, envelope em c
     'xargs sudo rm < lista.txt', 'env -S "rm src/a.js"', 'env -C src rm a.js', 'sudo -D src rm a.js', 'git apply --stat --apply x.diff', 'git apply --check --ap x.diff',
     'bash -o pipefail <<EOF\nrm -rf $X\nEOF', 'cat x.sh | bash -o errexit', 'cat x.py | python3 -W ignore', 'cat x.js | node -r ./a.js', 'cat x.sh | bash /dev/stdin', 'cat x.sh |\nbash', 'cat x.sh | ( bash )',
     'rsync -a $X src/', 'git apply $P', 'patch -p1 < $F', 'find $D -name x -delete',
+    '(cat x.sh) | bash', 'cat x.sh | { echo "}"; bash; }', 'cat x.sh | while read l; do bash; done', 'bash -oe pipefail <<EOF\nrm -rf $X\nEOF', 'git apply --directory --check x.diff', 'git apply -- --check',
     'bash -euo pipefail <<EOF\nrm -rf $X\nEOF', 'env --s "rm src/a.js"', 'env -iS "rm src/a.js"', 'git apply --check --no-check x.diff', 'cat x.sh | { echo a; bash; }', 'cat x.sh | ( echo a; bash )', '/usr/bin/rsync -a $X src/',
     'python3 -c "open(p, **{\'mode\': \'w\'})"', 'python3 -c "open(os.path.join(d, \'f\'), \'w\')"', 'python3 -c "open(\'a.txt\', m)"', 'python3 -c "open(\'a.txt\', \'r+\'"',
   ]) assert.notEqual(a(c).inseguro, null, c);
   assert.deepEqual(a('bash -o pipefail <<EOF\nrm src/a.js\nEOF').alvos, ['/p/src/a.js']);
   assert.deepEqual(a('bash -euo pipefail <<EOF\nrm src/a.js\nEOF').alvos, ['/p/src/a.js']);
   assert.deepEqual(a('git log | ( head -5; cat )'), { alvos: [], inseguro: null });
+  assert.deepEqual(a('bash -oeu pipefail <<EOF\nrm src/a.js\nEOF').alvos, ['/p/src/a.js']);
+  assert.deepEqual(a('rsync -a a b --write-batch src/lote').alvos.sort(), ['/p/b', '/p/src/lote']);
   assert.deepEqual(a('rsync -a dist/ src/ -e ssh').alvos, ['/p/src']);
   assert.deepEqual(a('rsync -a --exclude node_modules dist/ src/').alvos, ['/p/src']);
   assert.deepEqual(a('rsync -a a b --log-file=src/log.txt').alvos.sort(), ['/p/b', '/p/src/log.txt']);

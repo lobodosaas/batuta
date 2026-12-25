@@ -191,9 +191,11 @@ test('W10: leitura, busca e escrita que alcançam /proc ou a raiz do sistema sã
   assert.equal(regex[0].tool_name, 'Grep', 'no grep o pattern é a expressão procurada, não um caminho');
 });
 
-test('W10: fetch que alcança o servidor do OpenCode é negado', () => {
-  const nega2 = (url) => entradasDoPedido(pedido('c1', 'webfetch', [url]).data, { nome: 'webfetch', input: { url } }, { cwd: CWD, porta: 45753 }).negar || '';
-  for (const u of ['http://127.0.0.1:45753/api/session', 'http://localhost:45753/', 'http://[::1]:45753/x', 'http://exemplo.test/api/permission/saved']) assert.match(nega2(u), /servidor do OpenCode/, u);
+test('W10: fetch para a máquina local, rede privada ou as rotas do OpenCode é negado, em qualquer porta', () => {
+  const nega2 = (url) => entradasDoPedido(pedido('c1', 'webfetch', [url]).data, { nome: 'webfetch', input: { url } }, { cwd: CWD }).negar || '';
+  for (const u of ['http://127.0.0.1:45753/api/session', 'http://localhost:45753/', 'http://[::1]:45753/x', 'http://exemplo.test/api/permission/saved',
+    'http://127.0.0.1:4710/?t=abc', 'http://localhost/', 'http://2130706433:4710/', 'http://0x7f.1/', 'http://app.localhost:3000/', 'http://192.168.0.10/', 'http://10.1.2.3/', 'http://172.20.0.1/',
+    'http://169.254.169.254/latest/meta-data', 'http://[::ffff:127.0.0.1]/', 'http://[fd00::1]/', 'http://0.0.0.0:4710/', 'file:///etc/hostname', 'não é url']) assert.match(nega2(u), /máquina local ou de rede privada/, u);
   const ok = entradasDoPedido(pedido('c1', 'webfetch', ['https://exemplo.test/doc']).data, { nome: 'webfetch', input: { url: 'https://exemplo.test/doc' } }, { cwd: CWD, porta: 45753 });
   assert.equal(ok[0].tool_name, 'WebFetch');
 });
@@ -312,4 +314,47 @@ test('W10: busca sem a chamada de origem é negada; com ela, a raiz é a pasta p
   assert.deepEqual([semPasta[0].tool_name, semPasta[0].tool_input.path, semPasta[0].tool_input.pattern], ['Grep', CWD, 'x']);
   const lista = entradasDoPedido(pedido('c5', 'list', ['src']).data, { nome: 'list', input: { path: 'src' } }, { cwd: CWD });
   assert.deepEqual([lista[0].tool_name, lista[0].tool_input.file_path], ['LS', `${CWD}/src`]);
+});
+
+test('W10: arquivo de segredo não é lido, e a busca de texto não roda em pasta que guarda segredo', () => {
+  const repo = mkdtempSync(join(tmpdir(), 'w10-segredo-'));
+  for (const d of ['src', 'docs', '.agy-sdlc', '.git']) mkdirSync(join(repo, d), { recursive: true });
+  writeFileSync(join(repo, '.env'), 'CHAVE=1');
+  writeFileSync(join(repo, 'src', 'a.js'), '1');
+  writeFileSync(join(repo, '.git', 'config'), 'x');
+  writeFileSync(join(repo, '.agy-sdlc', 'estudio-servidor.json'), '{}');
+  writeFileSync(join(repo, '.agy-sdlc', 'team.json'), '{}');
+  const o = { cwd: repo, leitura: [repo], escrita: [repo] };
+  const le = (path) => entradasDoPedido(pedido('c1', 'read', []).data, { nome: 'read', input: { path } }, o);
+  const busca = (acao, input) => entradasDoPedido(pedido('c1', acao, []).data, { nome: acao, input }, o);
+  for (const f of ['.env', '.git/config', '.agy-sdlc/estudio-servidor.json']) assert.match(le(f).negar, /segredo/, f);
+  assert.match(entradasDoPedido(pedido('c1', 'read', ['.env']).data, null, o).negar, /segredo/, 'sem a chamada, pelo arquivo declarado');
+  assert.equal(le('.agy-sdlc/team.json')[0].tool_name, 'Read');
+  assert.equal(le('src/a.js')[0].tool_name, 'Read');
+  assert.match(busca('grep', { pattern: 'CHAVE' }).negar, /guarda arquivo de segredo/, 'raiz do projeto com .env');
+  assert.match(busca('grep', { pattern: 'x', path: '.agy-sdlc' }).negar, /guarda arquivo de segredo/);
+  assert.match(busca('grep', { pattern: 'x', path: '.env' }).negar, /guarda arquivo de segredo/, 'o próprio arquivo');
+  assert.equal(busca('grep', { pattern: 'x', path: 'src' })[0].tool_name, 'Grep');
+  assert.equal(busca('grep', { pattern: 'x', path: 'docs' })[0].tool_name, 'Grep');
+  // glob e list devolvem só nomes: passam na raiz.
+  assert.equal(busca('glob', { pattern: '**/*.js' })[0].tool_name, 'Glob');
+  assert.equal(busca('list', { path: '.' })[0].tool_name, 'LS');
+});
+
+test('W10: projeto aberto por um link: a política recebe o caminho dentro da pasta da sessão e o limite do papel vale', () => {
+  const real = mkdtempSync(join(tmpdir(), 'w10-real-'));
+  const atalho = join(mkdtempSync(join(tmpdir(), 'w10-atalho-')), 'projeto');
+  symlinkSync(real, atalho);
+  mkdirSync(join(real, 'src'), { recursive: true });
+  mkdirSync(join(real, '.agy-sdlc'), { recursive: true });
+  writeFileSync(join(real, '.agy-sdlc', 'team.json'), '{}');
+  const o = { cwd: atalho, leitura: [atalho], escrita: [atalho] };
+  const w = entradasDoPedido(pedido('c1', 'edit', []).data, { nome: 'write', input: { path: 'src/novo.js', content: 'x' } }, o);
+  assert.equal(w[0].tool_input.file_path, join(atalho, 'src', 'novo.js'), 'o caminho volta para baixo da pasta da sessão');
+  const ctx = { papel: 'orquestrador', cwd: atalho, raiz: atalho, leitura: [atalho], escrita: [atalho], mcp: [], rede: [] };
+  assert.equal(decidirHook(w[0], ctx).decisao, 'negar', 'código do produto: o limite do papel nega');
+  const r = entradasDoPedido(pedido('c1', 'read', []).data, { nome: 'read', input: { path: join(real, 'src', 'a.js') } }, o);
+  assert.equal(r[0].tool_input.file_path, join(atalho, 'src', 'a.js'));
+  const g = entradasDoPedido(pedido('c1', 'grep', []).data, { nome: 'grep', input: { pattern: 'x', path: 'src' } }, o);
+  assert.equal(g[0].tool_input.path, join(atalho, 'src'));
 });

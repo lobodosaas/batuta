@@ -9,8 +9,9 @@
 // comando: opera pelo canal MCP do hub, como o Antigravity (orquestrador-agy.mjs), mais leitura, busca e escrita de
 // arquivo, que rodam dentro do servidor e passam pela política com o caminho conferido.
 // Sem E/S de rede: quem escuta o servidor e manda a resposta é hub/ponte-opencode.mjs. Formatos medidos no OpenCode 2.4.5.
-import { realpathSync } from 'node:fs';
+import { readdirSync, realpathSync, statSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
+import { SEGREDO } from './canal-orquestrador.mjs';
 import { executarPonte } from './ponte-tui.mjs';
 
 /** Regra da sessão do orquestrador: tudo pede permissão. Vale por cima das regras liberadas do agente do dono. */
@@ -26,6 +27,7 @@ const COM_PEDIDO = new Set(['shell', 'bash', 'write', 'edit', 'patch', 'apply_pa
 const SEM_SHELL = 'o orquestrador OpenCode não roda comando de shell (a senha do servidor do OpenCode ficaria ao alcance do comando). Use as ferramentas do canal batuta (MCP) para o hub e as de leitura, busca e escrita de arquivo.';
 const NAO_CONFERE = 'o arquivo da chamada não confere com o arquivo do pedido de permissão.';
 const FORA = 'fica fora das pastas do orquestrador (o projeto e os procedimentos do plugin). A política do papel não limita a pasta: sem shell, quem limita é a ponte.';
+const NEGA_SEGREDO = 'arquivo de segredo, token, chave ou do git: o orquestrador não lê.';
 const NEGA_PROCESSO = 'alcança /proc ou a raiz do sistema (o ambiente dos processos guarda a senha do servidor do OpenCode): negado.';
 
 const noCwd = (p, cwd) => (typeof p === 'string' && p && !isAbsolute(p) && cwd ? join(cwd, p) : p);
@@ -80,16 +82,72 @@ function dentroDe(p, raizes, cwd) {
   return lista.some((r) => { const rr = caminhoReal(r, cwd); return p === rr || p.startsWith(rr.endsWith(sep) ? rr : rr + sep); });
 }
 
+/**
+ * Caminho real reescrito sobre a pasta da sessão como a política a conhece. Se o projeto chega por um link, o caminho real
+ * cairia "fora do projeto" aos olhos da política e escaparia do limite do papel: aqui ele volta para baixo da pasta da sessão.
+ */
+function naPastaDaSessao(real, cwd) {
+  if (!cwd) return real;
+  const raizReal = caminhoReal(cwd, cwd), raiz = normal(cwd, cwd);
+  if (raizReal === raiz) return real;
+  return real === raizReal ? raiz : real.startsWith(raizReal + sep) ? join(raiz, real.slice(raizReal.length + 1)) : real;
+}
+
+/**
+ * Arquivos que o orquestrador não lê nem busca: a lista da leitura pelo canal (segredo, token, chave, .git, registros de
+ * servidor do hub) e, por cautela, os arquivos do portal e dos avisos do hub. O caminho conferido é o relativo ao projeto
+ * (um `.env` no nome de uma pasta acima do projeto não conta).
+ */
+const SEGREDOS = [...SEGREDO, /(^|\/)\.agy-sdlc\/[^/]*(portal|avisos)[^/]*\.json$/i];
+function ehSegredo(real, cwd) {
+  const raizReal = cwd ? caminhoReal(cwd, cwd) : null;
+  const rel = (raizReal && real.startsWith(raizReal + sep) ? real.slice(raizReal.length + 1) : real).split(sep).join('/');
+  return SEGREDOS.some((re) => re.test(rel));
+}
+
+const LIMITE_DA_VARREDURA = 20000;
+/**
+ * A pasta (ou o arquivo) de uma busca de TEXTO guarda arquivo de segredo? O grep do OpenCode entra em pasta oculta e só pula
+ * o .git (`rg --hidden`, com a pasta .git excluída por glob; medido no 2.4.5), e a resposta ao pedido não troca a pasta nem tira arquivo: ou
+ * a busca roda inteira, ou não roda. Link não é seguido (o rg também não segue). 'grande': passou do limite sem conferir tudo.
+ * @returns {'sim'|'nao'|'grande'}
+ */
+function segredoNaBusca(real, cwd) {
+  if (ehSegredo(real, cwd)) return 'sim';
+  let st; try { st = statSync(real); } catch { return 'nao'; }
+  if (!st.isDirectory()) return 'nao';
+  let vistos = 0;
+  for (const pilha = [real]; pilha.length;) {
+    const pasta = pilha.pop();
+    let itens; try { itens = readdirSync(pasta, { withFileTypes: true }); } catch { continue; }
+    for (const it of itens) {
+      if (it.name === '.git') continue;
+      if (++vistos > LIMITE_DA_VARREDURA) return 'grande';
+      const p = join(pasta, it.name);
+      if (ehSegredo(p, cwd)) return 'sim';
+      if (it.isDirectory()) pilha.push(p);
+    }
+  }
+  return 'nao';
+}
+
 /** Padrão de busca que sai da pasta da busca: absoluto, ou com `..` em algum pedaço. A pasta é o que a política confere. */
 const padraoSai = (padrao) => typeof padrao === 'string' && (isAbsolute(padrao) || /(^|[\\/])\.\.([\\/]|$)/.test(padrao));
 
-/** URL que alcança o servidor do OpenCode: máquina local na porta dele, ou as rotas de sessão, permissão e eventos. */
-function urlDoServidor(url, porta) {
+/**
+ * URL que o orquestrador não busca: a máquina local e a rede privada em QUALQUER porta (aí escutam o servidor do OpenCode
+ * do orquestrador, o Estúdio e o portal, cujo acesso é do dono), as rotas de sessão, permissão e eventos do OpenCode em
+ * qualquer nome, e o que não é http(s) ou não dá para ler como endereço. O nome é o que o `URL` normaliza (IP em decimal
+ * ou hexadecimal vira o IP de sempre).
+ */
+function urlNegada(url) {
   const u = String(url || '');
   if (/\/api\/(session|permission|event)\b/.test(u)) return true;
-  let h = null; try { h = new URL(u); } catch { return false; }
-  const local = /^(localhost|127(\.\d+){3}|\[?::1\]?|0\.0\.0\.0|\[?::\]?)$/i.test(h.hostname);
-  return local && !!porta && String(h.port || (h.protocol === 'https:' ? 443 : 80)) === String(porta);
+  let h = null; try { h = new URL(u); } catch { return true; }
+  if (!/^https?:$/.test(h.protocol)) return true;
+  const n = h.hostname.replace(/^\[|\]$/g, '').toLowerCase();
+  return n === 'localhost' || n.endsWith('.localhost') || /^(127|10|0)\./.test(n) || /^192\.168\./.test(n) || /^172\.(1[6-9]|2\d|3[01])\./.test(n) || /^169\.254\./.test(n)
+    || n === '::1' || n === '::' || /^::ffff:/.test(n) || /^f[cd][0-9a-f]{2}:/.test(n) || /^fe[89ab][0-9a-f]:/.test(n);
 }
 
 /**
@@ -98,7 +156,7 @@ function urlDoServidor(url, porta) {
  * Falha fechada: o que não se reconhece ou não se consegue conferir é negado.
  * @param {{action:string, resources?:string[], metadata?:object}} pedido
  * @param {{nome?:string, input?:object}|null} chamada
- * @param {{cwd:string, mcps?:string[], porta?:number, leitura?:string[], escrita?:string[]}} o `leitura` e `escrita`: pastas onde o
+ * @param {{cwd:string, mcps?:string[], leitura?:string[], escrita?:string[]}} o `leitura` e `escrita`: pastas onde o
  *   orquestrador lê e grava (sem a lista, a pasta da sessão); o caminho conferido é o real, com os links seguidos.
  */
 export function entradasDoPedido(pedido, chamada, o) {
@@ -116,7 +174,7 @@ export function entradasDoPedido(pedido, chamada, o) {
     if (caminhoDoProcesso(input.path, cwd)) return { negar: `a escrita ${NEGA_PROCESSO}` };
     const real = caminhoReal(input.path, cwd);
     if (!dentroDe(real, o?.escrita, cwd)) return { negar: `o arquivo ${FORA}` };
-    return [pre(cwd, 'Write', { file_path: real, content: input.content })];
+    return [pre(cwd, 'Write', { file_path: naPastaDaSessao(real, cwd), content: input.content })];
   }
   if (acao === 'read') {
     const decl = declarados(pedido, cwd);
@@ -125,12 +183,14 @@ export function entradasDoPedido(pedido, chamada, o) {
       if (decl.length && (decl.length !== 1 || decl[0] !== normal(input.path, cwd))) return { negar: NAO_CONFERE };
       const real = caminhoReal(input.path, cwd);
       if (!dentroDe(real, o?.leitura, cwd)) return { negar: `o arquivo ${FORA}` };
-      return [pre(cwd, 'Read', { file_path: real })];
+      if (ehSegredo(real, cwd)) return { negar: NEGA_SEGREDO };
+      return [pre(cwd, 'Read', { file_path: naPastaDaSessao(real, cwd) })];
     }
     if (!decl.length) return { negar: 'leitura sem arquivo declarado.' };
     const reais = decl.map((f) => caminhoReal(f, cwd));
     if (reais.some((f) => !dentroDe(f, o?.leitura, cwd))) return { negar: `o arquivo ${FORA}` };
-    return reais.map((f) => pre(cwd, 'Read', { file_path: f }));
+    if (reais.some((f) => ehSegredo(f, cwd))) return { negar: NEGA_SEGREDO };
+    return reais.map((f) => pre(cwd, 'Read', { file_path: naPastaDaSessao(f, cwd) }));
   }
   if (BUSCAS[acao]) {
     // A raiz da busca vem da chamada (o pedido traz o padrão, não a pasta); sem pasta, a ferramenta busca na do projeto.
@@ -142,11 +202,18 @@ export function entradasDoPedido(pedido, chamada, o) {
     if (filtros.some(padraoSai)) return { negar: 'o padrão da busca sai da pasta da busca (caminho absoluto ou ..): passe a pasta no campo de pasta e o padrão dentro dela.' };
     const real = caminhoReal(onde, cwd);
     if (!dentroDe(real, o?.leitura, cwd)) return { negar: `a pasta da busca ${FORA}` };
-    return [pre(cwd, BUSCAS[acao], BUSCAS[acao] === 'LS' ? { file_path: real } : { path: real, pattern: input.pattern })];
+    if (BUSCAS[acao] === 'Grep') {
+      // Busca de texto devolve o conteúdo: não roda em pasta que guarda segredo (glob e list devolvem só nomes).
+      const s = segredoNaBusca(real, cwd);
+      if (s === 'sim') return { negar: 'a pasta da busca guarda arquivo de segredo, token ou chave (a busca de texto do OpenCode entra em pasta oculta). Busque numa subpasta sem segredo, como src/, docs/ ou specs/.' };
+      if (s === 'grande') return { negar: `a pasta da busca tem mais de ${LIMITE_DA_VARREDURA} arquivos: não dá para conferir se guarda segredo. Busque numa subpasta, como src/, docs/ ou specs/.` };
+    }
+    const naSessao = naPastaDaSessao(real, cwd);
+    return [pre(cwd, BUSCAS[acao], BUSCAS[acao] === 'LS' ? { file_path: naSessao } : { path: naSessao, pattern: input.pattern })];
   }
   if (acao === 'webfetch') {
     const url = input?.url ?? pedido?.resources?.[0];
-    if (urlDoServidor(url, o?.porta)) return { negar: 'o endereço alcança o servidor do OpenCode do orquestrador: negado.' };
+    if (urlNegada(url)) return { negar: 'o endereço é da máquina local ou de rede privada (aí ficam o servidor do OpenCode do orquestrador e o Estúdio), ou não é http(s): negado.' };
     return [pre(cwd, 'WebFetch', { url })];
   }
   if (acao === 'websearch') return [pre(cwd, 'WebSearch', {})];

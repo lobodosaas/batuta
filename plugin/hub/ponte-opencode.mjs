@@ -5,8 +5,8 @@
 // Uso: node ponte-opencode.mjs <abertura.json>   (arquivo privado gravado pelo Estúdio; a senha nunca passa por argumento)
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { closeSync, mkdirSync, openSync, readdirSync, renameSync, unlinkSync } from 'node:fs';
-import { join } from 'node:path';
+import { closeSync, mkdirSync, openSync, readdirSync, realpathSync, renameSync, unlinkSync } from 'node:fs';
+import { join, resolve, sep } from 'node:path';
 import { createServer } from 'node:net';
 import { REGRAS_DA_SESSAO, criarTradutor } from './lib/ponte-opencode.mjs';
 import { anexarJsonl, gravarJson, lerJson } from './lib/util.mjs';
@@ -44,7 +44,9 @@ const log = a.log ? openSync(a.log, 'a', 0o600) : 'ignore';
 const servidor = spawn(bin[0], [...bin.slice(1), 'serve', '--stdio', '--port', String(porta), '--hostname', '127.0.0.1'], {
   cwd: a.cwd, stdio: ['pipe', log, log], windowsHide: true,
   // A configuração (canal MCP com o token, instruções) vai por ARQUIVO privado: no ambiente, os processos filhos a herdariam.
-  env: { ...ambiente, OPENCODE_SERVER_PASSWORD: senha, ...(a.arqConfig ? { OPENCODE_CONFIG: a.arqConfig } : {}), OPENCODE_DISABLE_AUTOUPDATE: '1' },
+  // A config do PROJETO (opencode.json e .opencode/) fica de fora: ela pode trazer servidor MCP, plugin e regra de permissão
+  // escritos por quem mexe no repositório (medido no 2.4.5: sem a opção, o servidor carrega os dois arquivos do projeto).
+  env: { ...ambiente, OPENCODE_SERVER_PASSWORD: senha, ...(a.arqConfig ? { OPENCODE_CONFIG: a.arqConfig } : {}), OPENCODE_CONFIG_PROJECT_DISABLE: '1', OPENCODE_DISABLE_AUTOUPDATE: '1' },
 });
 let tui = null;
 let saindo = false;
@@ -72,6 +74,18 @@ for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, () => encerrar(0)
 let pronto = false;
 for (let i = 0; i < 80 && !pronto && !saindo; i++) { await dormir(500); try { pronto = (await api('GET', '/api/session/active')).ok; } catch { /* ainda subindo */ } }
 if (!pronto) { console.error('agy-sdlc: o servidor OpenCode do orquestrador não respondeu'); encerrar(1); }
+
+// Segunda trava da config do projeto: o servidor diz quais arquivos de config carregou; nenhum pode ficar dentro do projeto
+// (se uma versão futura do OpenCode ignorar a opção acima, o orquestrador não abre). Sem conseguir conferir, também não abre.
+{
+  const real = (p) => { try { return realpathSync(p); } catch { return resolve(String(p)); } };
+  const raiz = real(a.cwd);
+  let docs = null;
+  try { const r = await api('GET', `/api/config?directory=${encodeURIComponent(a.cwd)}`); if (r.ok && Array.isArray(r.dados)) docs = r.dados; } catch { docs = null; }
+  if (!docs) { console.error('agy-sdlc: não deu para conferir a configuração que o OpenCode carregou; o orquestrador não abre'); encerrar(1); }
+  const doProjeto = (docs || []).map((d) => d?.path).filter((p) => typeof p === 'string' && p && (real(p) === raiz || real(p).startsWith(raiz + sep)));
+  if (doProjeto.length) { console.error(`agy-sdlc: o OpenCode carregou configuração de dentro do projeto (${doProjeto.slice(0, 5).join(', ')}): ela ficaria fora da política do hub; o orquestrador não abre`); encerrar(1); }
+}
 
 // Sessão: retoma a do registro se ainda existe; senão cria. Nos dois casos a regra "tudo pede permissão" é gravada de novo.
 const modelo = (() => { const m = /^([^/\s]+)\/([^#\s]+)(?:#(\S+))?$/.exec(String(a.modelo || '')); return m ? { providerID: m[1], id: m[2], ...(m[3] ? { variant: m[3] } : {}) } : null; })();

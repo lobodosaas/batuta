@@ -220,6 +220,7 @@ export function instrucoesOpencodeOrq({ repo, pluginDir = PLUGIN }) {
     'Você roda no OpenCode, aberto pelo Estúdio, como orquestrador do time. O texto abaixo foi escrito para o Antigravity; aqui as ferramentas têm outros nomes:',
     '',
     '- Ler o projeto: `read`, `grep`, `glob` e `list`. Onde o texto diz `read_file`, use `read`.',
+    '- Busca de texto (`grep`): passe uma subpasta (`src`, `docs`, `specs`, `intent`). Na raiz do projeto ela é negada quando há arquivo de segredo ou arquivos demais. Arquivo de segredo, token e `.git` não são lidos.',
     '- Canal do hub: as ferramentas do servidor MCP `batuta`. Onde o texto diz `call_mcp_tool`, chame a ferramenta do `batuta` pelo nome.',
     '- Shell é sempre negado: não tente git, node nem o hub pela linha de comando. Subagente também é negado.',
     '- Escrita direta só pela ferramenta `write`, com o arquivo inteiro, e só onde a política do orquestrador deixa. Prefira as ferramentas `escrever_*` do canal.',

@@ -203,9 +203,12 @@ export function escreverPlanejamento(repo, rel, texto, maximo = MAX_TEXTO) {
 }
 
 // ---------------------------------------------------------------- leituras
-const SEGREDO = [
+// Exportada: a ponte do OpenCode (ponte-opencode.mjs) usa a mesma lista na leitura e na busca de arquivo.
+export const SEGREDO = [
   /(^|\/)\.git(\/|$)/, /(^|\/)\.env(\.|$)/i, /\.(pem|key|p12|pfx|jks|keystore)$/i, /(^|\/)(id_rsa|id_ed25519|id_ecdsa)(\.pub)?$/i, /(^|\/)(\.npmrc|\.netrc|\.pgpass|credentials(\.json)?)$/i,
   /(^|\/)\.agy-sdlc\/(segredos|tokens?|canal|conta-e2e|orquestrador-tokens)/i, /(^|\/)\.agy-sdlc\/[^/]*(token|segred|senha|secret|credential)/i,
+  // Registros de servidor do hub (Estúdio, OpenCode do time): guardam o endereço com o token de acesso ou a senha.
+  /(^|\/)\.agy-sdlc\/[^/]*servidor[^/]*\.json$/i,
 ];
 function lerArquivo(repo, args) {
   const bruto = String(args.caminho || '').replace(/\\/g, '/');

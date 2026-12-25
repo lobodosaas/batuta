@@ -67,8 +67,10 @@ export function entradasDoPedido(pedido, chamada, o) {
     return decl.map((f) => pre(cwd, 'Read', { file_path: f }));
   }
   if (BUSCAS[acao]) {
-    const onde = noCwd(input?.path ?? (Array.isArray(pedido?.resources) ? pedido.resources[0] : undefined), cwd);
-    return [pre(cwd, BUSCAS[acao], BUSCAS[acao] === 'LS' ? { file_path: onde } : { path: onde, pattern: input?.pattern })];
+    // A raiz da busca vem da chamada (o pedido traz o padrão, não a pasta); sem pasta, a ferramenta busca na do projeto.
+    if (!input) return { negar: 'busca sem a chamada de origem: a pasta não pode ser conferida. Repita a busca.' };
+    const onde = typeof input.path === 'string' && input.path ? noCwd(input.path, cwd) : cwd;
+    return [pre(cwd, BUSCAS[acao], BUSCAS[acao] === 'LS' ? { file_path: onde } : { path: onde, pattern: input.pattern })];
   }
   if (acao === 'webfetch') return [pre(cwd, 'WebFetch', { url: input?.url ?? pedido?.resources?.[0] })];
   if (acao === 'websearch') return [pre(cwd, 'WebSearch', {})];

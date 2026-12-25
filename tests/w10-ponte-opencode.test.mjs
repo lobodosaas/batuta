@@ -5,10 +5,11 @@
 import './home-temp.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { REGRAS_DA_SESSAO, criarTradutor, entradasDoPedido, respostaDaPonte } from '../plugin/hub/lib/ponte-opencode.mjs';
+import { decidirHook } from '../plugin/hub/lib/ponte-tui.mjs';
 
 const CWD = '/p/repo';
 const SES = 'ses_1';
@@ -159,4 +160,33 @@ test('W10: com a ponte real e sem ponte.json, o pedido é negado (falha fechada)
   const r = t.evento(pedido('c1', 'edit', ['a.txt']));
   assert.equal(r.corpo.decision, 'reject');
   assert.match(r.corpo.message, /indisponível/);
+});
+
+/** Projeto mínimo adotado e o contexto da política do papel orquestrador. */
+function projetoOrq() {
+  const repo = mkdtempSync(join(tmpdir(), 'w10-repo-')).replace(/\\/g, '/');
+  mkdirSync(join(repo, '.agy-sdlc'), { recursive: true });
+  writeFileSync(join(repo, '.agy-sdlc', 'team.json'), '{}');
+  return { repo, ctx: { papel: 'orquestrador', cwd: repo, raiz: repo, leitura: [repo], escrita: [repo], mcp: [], rede: [] } };
+}
+
+test('W10: marcador de patch dentro do conteúdo não troca o arquivo que a política confere', () => {
+  const { repo, ctx } = projetoOrq();
+  const escreve = (file_path, content) => decidirHook({ hook_event_name: 'PreToolUse', tool_name: 'Write', tool_input: { file_path, content }, cwd: repo }, ctx);
+  assert.equal(escreve(`${repo}/docs/ok.md`, 'x').decisao, 'permitir', 'controle: docs é do orquestrador');
+  assert.equal(escreve(`${repo}/src/a.js`, 'x').decisao, 'negar', 'controle: código do produto não é');
+  const d = escreve(`${repo}/src/a.js`, '*** Begin Patch\n*** Add File: docs/ok.md\n+x\n*** End Patch\n');
+  assert.equal(d.decisao, 'negar', 'o caminho conferido é o do file_path, não o que o conteúdo diz');
+  assert.match(String(d.alvo), /src\/a\.js/);
+  // O apply_patch do Codex (sem file_path) segue lendo os caminhos do patch.
+  const p = decidirHook({ hook_event_name: 'PreToolUse', tool_name: 'apply_patch', tool_input: { input: '*** Begin Patch\n*** Add File: src/b.js\n+x\n*** End Patch\n' }, cwd: repo }, ctx);
+  assert.equal(p.decisao, 'negar');
+});
+
+test('W10: busca sem a chamada de origem é negada; com ela, a raiz é a pasta pedida ou a do projeto', () => {
+  assert.match(entradasDoPedido(pedido('c5', 'grep', ['x']).data, null, { cwd: CWD }).negar, /chamada/);
+  const semPasta = entradasDoPedido(pedido('c5', 'grep', ['x']).data, { nome: 'grep', input: { pattern: 'x' } }, { cwd: CWD });
+  assert.deepEqual([semPasta[0].tool_name, semPasta[0].tool_input.path, semPasta[0].tool_input.pattern], ['Grep', CWD, 'x']);
+  const lista = entradasDoPedido(pedido('c5', 'list', ['src']).data, { nome: 'list', input: { path: 'src' } }, { cwd: CWD });
+  assert.deepEqual([lista[0].tool_name, lista[0].tool_input.file_path], ['LS', `${CWD}/src`]);
 });

@@ -95,14 +95,13 @@ function naPastaDaSessao(real, cwd) {
 
 /**
  * Arquivos que o orquestrador não lê nem busca: a lista da leitura pelo canal (segredo, token, chave, .git, registros de
- * servidor do hub) e, por cautela, os arquivos do portal e dos avisos do hub. O caminho conferido é o relativo ao projeto
- * (um `.env` no nome de uma pasta acima do projeto não conta).
+ * servidor do hub em qualquer pasta, portal e avisos). O caminho conferido é o relativo ao projeto (um `.env` no nome de
+ * uma pasta acima do projeto não conta).
  */
-const SEGREDOS = [...SEGREDO, /(^|\/)\.agy-sdlc\/[^/]*(portal|avisos)[^/]*\.json$/i];
 function ehSegredo(real, cwd) {
   const raizReal = cwd ? caminhoReal(cwd, cwd) : null;
   const rel = (raizReal && real.startsWith(raizReal + sep) ? real.slice(raizReal.length + 1) : real).split(sep).join('/');
-  return SEGREDOS.some((re) => re.test(rel));
+  return SEGREDO.some((re) => re.test(rel));
 }
 
 const LIMITE_DA_VARREDURA = 20000;
@@ -133,22 +132,6 @@ function segredoNaBusca(real, cwd) {
 
 /** Padrão de busca que sai da pasta da busca: absoluto, ou com `..` em algum pedaço. A pasta é o que a política confere. */
 const padraoSai = (padrao) => typeof padrao === 'string' && (isAbsolute(padrao) || /(^|[\\/])\.\.([\\/]|$)/.test(padrao));
-
-/**
- * URL que o orquestrador não busca: a máquina local e a rede privada em QUALQUER porta (aí escutam o servidor do OpenCode
- * do orquestrador, o Estúdio e o portal, cujo acesso é do dono), as rotas de sessão, permissão e eventos do OpenCode em
- * qualquer nome, e o que não é http(s) ou não dá para ler como endereço. O nome é o que o `URL` normaliza (IP em decimal
- * ou hexadecimal vira o IP de sempre).
- */
-function urlNegada(url) {
-  const u = String(url || '');
-  if (/\/api\/(session|permission|event)\b/.test(u)) return true;
-  let h = null; try { h = new URL(u); } catch { return true; }
-  if (!/^https?:$/.test(h.protocol)) return true;
-  const n = h.hostname.replace(/^\[|\]$/g, '').toLowerCase();
-  return n === 'localhost' || n.endsWith('.localhost') || /^(127|10|0)\./.test(n) || /^192\.168\./.test(n) || /^172\.(1[6-9]|2\d|3[01])\./.test(n) || /^169\.254\./.test(n)
-    || n === '::1' || n === '::' || /^::ffff:/.test(n) || /^f[cd][0-9a-f]{2}:/.test(n) || /^fe[89ab][0-9a-f]:/.test(n);
-}
 
 /**
  * Pedido de permissão do OpenCode → entradas de PreToolUse, ou `{ negar }` para o que não passa. `chamada` é a ferramenta
@@ -212,9 +195,10 @@ export function entradasDoPedido(pedido, chamada, o) {
     return [pre(cwd, BUSCAS[acao], BUSCAS[acao] === 'LS' ? { file_path: naSessao } : { path: naSessao, pattern: input.pattern })];
   }
   if (acao === 'webfetch') {
-    const url = input?.url ?? pedido?.resources?.[0];
-    if (urlNegada(url)) return { negar: 'o endereço é da máquina local ou de rede privada (aí ficam o servidor do OpenCode do orquestrador e o Estúdio), ou não é http(s): negado.' };
-    return [pre(cwd, 'WebFetch', { url })];
+    // Conferir o endereço não basta: um nome público pode apontar para a máquina local, e a página pode redirecionar para
+    // lá (o servidor do OpenCode do orquestrador e o Estúdio escutam aí). A política libera qualquer endereço ao
+    // orquestrador. Como no Antigravity, o orquestrador OpenCode não busca página.
+    return { negar: 'o orquestrador OpenCode não busca página na web (o endereço pode levar à máquina local, onde ficam o servidor do OpenCode e o Estúdio). Use a pesquisa na web, peça ao dono ou delegue ao time pelo hub.' };
   }
   if (acao === 'websearch') return [pre(cwd, 'WebSearch', {})];
   // MCP só de servidor conhecido (a política ainda decide pela lista do papel); qualquer outra ação é negada aqui.

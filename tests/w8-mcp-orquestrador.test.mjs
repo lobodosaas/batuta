@@ -180,7 +180,11 @@ test('W8: ler_arquivo lê dentro do projeto e recusa segredo, token, .git e fuga
   writeFileSync(join(t.repo, '.agy-sdlc', 'token-estudio.txt'), 'abc');
   writeFileSync(join(t.repo, '.env'), 'API_KEY=sk-123456789012');
   writeFileSync(join(t.repo, 'chave.pem'), 'x');
-  for (const c of ['.agy-sdlc/segredos/conta.json', '.agy-sdlc/token-estudio.txt', '.env', 'chave.pem', '.git/config', '../fora.txt', 'nao-existe.txt']) assert.equal(chamar('ler_arquivo', { caminho: c }).ok, false, c);
+  // Registros de servidor do hub (endereço com token ou senha): o do OpenCode do time fica na pasta do run.
+  mkdirSync(join(t.repo, 'specs', 'x', 'runs', 'r', 'dev-1'), { recursive: true });
+  writeFileSync(join(t.repo, 'specs', 'x', 'runs', 'r', 'dev-1', 'opencode-servidor.json'), '{"senha":"x"}');
+  writeFileSync(join(t.repo, '.agy-sdlc', 'estudio-servidor.json'), '{"url":"x"}');
+  for (const c of ['.agy-sdlc/segredos/conta.json', '.agy-sdlc/token-estudio.txt', '.env', 'chave.pem', '.git/config', '../fora.txt', 'nao-existe.txt', 'specs/x/runs/r/dev-1/opencode-servidor.json', '.agy-sdlc/estudio-servidor.json']) assert.equal(chamar('ler_arquivo', { caminho: c }).ok, false, c);
   assert.match(chamar('ler_arquivo', { caminho: '.agy-sdlc/segredos/conta.json' }).texto, /segredo/);
   writeFileSync(join(t.repo, 'grande.txt'), 'a'.repeat(300000));
   assert.match(chamar('ler_arquivo', { caminho: 'grande.txt' }).texto, /cortado/);

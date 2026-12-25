@@ -222,7 +222,7 @@ export function instrucoesOpencodeOrq({ repo, pluginDir = PLUGIN }) {
     '- Ler o projeto: `read`, `grep`, `glob` e `list`. Onde o texto diz `read_file`, use `read`.',
     '- Busca de texto (`grep`): passe uma subpasta (`src`, `docs`, `specs`, `intent`). Na raiz do projeto ela é negada quando há arquivo de segredo ou arquivos demais. Arquivo de segredo, token e `.git` não são lidos.',
     '- Canal do hub: as ferramentas do servidor MCP `batuta`. Onde o texto diz `call_mcp_tool`, chame a ferramenta do `batuta` pelo nome.',
-    '- Shell é sempre negado: não tente git, node nem o hub pela linha de comando. Subagente também é negado.',
+    '- Shell é sempre negado: não tente git, node nem o hub pela linha de comando. Subagente e busca de página na web (`webfetch`) também são negados.',
     '- Escrita direta só pela ferramenta `write`, com o arquivo inteiro, e só onde a política do orquestrador deixa. Prefira as ferramentas `escrever_*` do canal.',
     '- Cada ferramenta passa pela política do hub antes de rodar e a negação traz o motivo. Não insista no que foi negado: siga pelo canal ou deixe a pendência ao dono.',
     '- Use uma conversa só. Conversa nova se abre pelo Estúdio (abrir sessão nova na tela do OpenCode fecha o orquestrador).',

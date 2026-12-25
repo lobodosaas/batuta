@@ -191,13 +191,11 @@ test('W10: leitura, busca e escrita que alcançam /proc ou a raiz do sistema sã
   assert.equal(regex[0].tool_name, 'Grep', 'no grep o pattern é a expressão procurada, não um caminho');
 });
 
-test('W10: fetch para a máquina local, rede privada ou as rotas do OpenCode é negado, em qualquer porta', () => {
-  const nega2 = (url) => entradasDoPedido(pedido('c1', 'webfetch', [url]).data, { nome: 'webfetch', input: { url } }, { cwd: CWD }).negar || '';
-  for (const u of ['http://127.0.0.1:45753/api/session', 'http://localhost:45753/', 'http://[::1]:45753/x', 'http://exemplo.test/api/permission/saved',
-    'http://127.0.0.1:4710/?t=abc', 'http://localhost/', 'http://2130706433:4710/', 'http://0x7f.1/', 'http://app.localhost:3000/', 'http://192.168.0.10/', 'http://10.1.2.3/', 'http://172.20.0.1/',
-    'http://169.254.169.254/latest/meta-data', 'http://[::ffff:127.0.0.1]/', 'http://[fd00::1]/', 'http://0.0.0.0:4710/', 'file:///etc/hostname', 'não é url']) assert.match(nega2(u), /máquina local ou de rede privada/, u);
-  const ok = entradasDoPedido(pedido('c1', 'webfetch', ['https://exemplo.test/doc']).data, { nome: 'webfetch', input: { url: 'https://exemplo.test/doc' } }, { cwd: CWD, porta: 45753 });
-  assert.equal(ok[0].tool_name, 'WebFetch');
+test('W10: busca de página na web é negada por inteiro (endereço público também: pode apontar ou redirecionar para a máquina local)', () => {
+  for (const u of ['http://127.0.0.1:45753/api/session', 'http://localhost.:4710/?t=abc', 'https://exemplo.test/doc', 'file:///etc/hostname']) {
+    assert.match(entradasDoPedido(pedido('c1', 'webfetch', [u]).data, { nome: 'webfetch', input: { url: u } }, { cwd: CWD }).negar, /não busca página na web/, u);
+  }
+  assert.match(entradasDoPedido(pedido('c1', 'webfetch', ['https://exemplo.test/doc']).data, null, { cwd: CWD }).negar, /não busca página na web/, 'sem a chamada');
 });
 
 test('W10: permissão liberada por fora da ponte é violação; a que a ponte liberou e as recusas não são', () => {
@@ -327,7 +325,12 @@ test('W10: arquivo de segredo não é lido, e a busca de texto não roda em past
   const o = { cwd: repo, leitura: [repo], escrita: [repo] };
   const le = (path) => entradasDoPedido(pedido('c1', 'read', []).data, { nome: 'read', input: { path } }, o);
   const busca = (acao, input) => entradasDoPedido(pedido('c1', acao, []).data, { nome: acao, input }, o);
-  for (const f of ['.env', '.git/config', '.agy-sdlc/estudio-servidor.json']) assert.match(le(f).negar, /segredo/, f);
+  // O registro do servidor do OpenCode do time fica na pasta do run, fora da pasta do hub.
+  mkdirSync(join(repo, 'specs', 'x', 'runs', 'r', 'dev-1'), { recursive: true });
+  writeFileSync(join(repo, 'specs', 'x', 'runs', 'r', 'dev-1', 'opencode-servidor.json'), '{}');
+  writeFileSync(join(repo, '.agy-sdlc', 'portal.json'), '{}');
+  for (const f of ['.env', '.git/config', '.agy-sdlc/estudio-servidor.json', '.agy-sdlc/portal.json', 'specs/x/runs/r/dev-1/opencode-servidor.json']) assert.match(le(f).negar, /segredo/, f);
+  assert.match(busca('grep', { pattern: 'senha', path: 'specs' }).negar, /guarda arquivo de segredo/, 'registro de servidor dentro de specs');
   assert.match(entradasDoPedido(pedido('c1', 'read', ['.env']).data, null, o).negar, /segredo/, 'sem a chamada, pelo arquivo declarado');
   assert.equal(le('.agy-sdlc/team.json')[0].tool_name, 'Read');
   assert.equal(le('src/a.js')[0].tool_name, 'Read');

@@ -18,6 +18,8 @@ if (!a?.cwd || !a?.arqPonte) { console.error('agy-sdlc: abertura do orquestrador
 const ambiente = { ...process.env };
 const bin = Array.isArray(a.bin) && a.bin.length ? a.bin : ['opencode'];
 const senha = randomBytes(18).toString('hex');
+// Ambiente dos DOIS processos do OpenCode (servidor e tela): a senha, sem config do projeto e sem atualização automática.
+const ambienteOc = { ...ambiente, OPENCODE_SERVER_PASSWORD: senha, OPENCODE_CONFIG_PROJECT_DISABLE: '1', OPENCODE_DISABLE_AUTOUPDATE: '1' };
 const dormir = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const portaLivre = () => new Promise((ok, erro) => {
@@ -46,7 +48,7 @@ const servidor = spawn(bin[0], [...bin.slice(1), 'serve', '--stdio', '--port', S
   // A configuração (canal MCP com o token, instruções) vai por ARQUIVO privado: no ambiente, os processos filhos a herdariam.
   // A config do PROJETO (opencode.json e .opencode/) fica de fora: ela pode trazer servidor MCP, plugin e regra de permissão
   // escritos por quem mexe no repositório (medido no 2.4.5: sem a opção, o servidor carrega os dois arquivos do projeto).
-  env: { ...ambiente, OPENCODE_SERVER_PASSWORD: senha, ...(a.arqConfig ? { OPENCODE_CONFIG: a.arqConfig } : {}), OPENCODE_CONFIG_PROJECT_DISABLE: '1', OPENCODE_DISABLE_AUTOUPDATE: '1' },
+  env: { ...ambienteOc, ...(a.arqConfig ? { OPENCODE_CONFIG: a.arqConfig } : {}) },
 });
 let tui = null;
 let saindo = false;
@@ -223,6 +225,6 @@ if (a.entrada) {
 })();
 
 // A TUI do OpenCode, no terminal do card, ligada ao servidor do projeto e à sessão do orquestrador.
-tui = spawn(bin[0], [...bin.slice(1), '--server', url, '--session', sessao, a.cwd], { cwd: a.cwd, stdio: 'inherit', windowsHide: true, env: { ...ambiente, OPENCODE_SERVER_PASSWORD: senha } });
+tui = spawn(bin[0], [...bin.slice(1), '--server', url, '--session', sessao, a.cwd], { cwd: a.cwd, stdio: 'inherit', windowsHide: true, env: ambienteOc });
 tui.once('exit', (c) => encerrar(c ?? 0));
 tui.once('error', (e) => { console.error(`agy-sdlc: não deu para abrir o OpenCode (${e.message})`); encerrar(1); });

@@ -1,16 +1,17 @@
 // Configuração do orquestrador (W9): harness, modelo e esforço, como os outros papéis do painel Time.
-//   team.json → "orquestrador": { "motor": "claude" | "codex" | "agy", "modelo": "...", "esforco": "..." }
+//   team.json → "orquestrador": { "motor": "claude" | "codex" | "agy" | "opencode", "modelo": "...", "esforco": "..." }
 // Sem a chave o orquestrador é o Claude Code de sempre: modelo de estudio.modelo_claude e esforço de estudio.esforco_orq
 // (projeto antigo continua igual). O Antigravity sobe como orquestrador só com o canal MCP (persona sem shell nem escrita; E6-7).
+// O OpenCode 2.x também sobe sem shell, pelo canal MCP, com a política respondendo aos pedidos de permissão do servidor dele (W10).
 import { NIVEIS_ORQ } from '../hub/lib/motores.mjs';
 import { NIVEIS_HARNESS } from '../hub/lib/harness-tui.mjs';
 import { orquestradorDoTeam } from '../hub/lib/capacidades.mjs';
 
-export const MOTORES_ORQ = ['claude', 'codex', 'agy'];
+export const MOTORES_ORQ = ['claude', 'codex', 'agy', 'opencode'];
 /** Harness que o Estúdio já sabe subir como orquestrador. */
-export const MOTORES_ORQ_SUPORTADOS = ['claude', 'codex', 'agy'];
-export const NOME_HARNESS = { claude: 'Claude Code', codex: 'Codex', agy: 'Antigravity' };
-export const MARCA_HARNESS = { claude: 'Claude', codex: 'Codex', agy: 'agy' }; // o que o card usa para a marca
+export const MOTORES_ORQ_SUPORTADOS = ['claude', 'codex', 'agy', 'opencode'];
+export const NOME_HARNESS = { claude: 'Claude Code', codex: 'Codex', agy: 'Antigravity', opencode: 'OpenCode' };
+export const MARCA_HARNESS = { claude: 'Claude', codex: 'Codex', agy: 'agy', opencode: 'OpenCode' }; // o que o card usa para a marca
 const MODELO = /^[A-Za-z0-9][\w.[\]/:-]{0,119}$/;
 
 /** Níveis de esforço que o harness aceita para o orquestrador. */

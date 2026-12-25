@@ -42,7 +42,7 @@ test('R2: com reserva que serve (outro harness, pela ponte): troca, e ainda agen
 });
 
 test('R2: reserva igual ao principal ou que não serve não troca: espera', () => {
-  for (const reserva of [{ harness: 'claude' }, { harness: 'opencode' }, { harness: 'xpto' }]) {
+  for (const reserva of [{ harness: 'claude' }, { harness: 'xpto' }]) {
     const d = decidirCotaOrquestrador({ team: { orquestrador: { harness: 'claude', reserva } }, resetMs: 600000, agora: AGORA });
     assert.equal(d.acao, 'esperar', JSON.stringify(reserva));
   }

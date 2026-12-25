@@ -6,10 +6,10 @@ import { createHash, randomUUID } from 'node:crypto';
 import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, win32 } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { lerJson } from '../hub/lib/util.mjs';
+import { gravarJson, lerJson } from '../hub/lib/util.mjs';
 import { comSandboxWindows, ligarAuth, prepararCodexHome } from '../hub/lib/adaptadores.mjs';
-import { ajustarEsforco, normalizarModelos } from '../hub/lib/motores.mjs';
-import { NIVEIS_HARNESS, binDoHarness, prepararHarness, raizTui, toml } from '../hub/lib/harness-tui.mjs';
+import { ajustarEsforco, normalizarModelos, opencodeBin } from '../hub/lib/motores.mjs';
+import { NIVEIS_HARNESS, binDoHarness, pastaConfigTui, prepararHarness, raizTui, toml } from '../hub/lib/harness-tui.mjs';
 import { raizWorktrees } from '../hub/lib/worktrees.mjs';
 import { sondarSandboxCodex } from '../hub/lib/sandbox-codex.mjs';
 import { MOTORES_ORQ_SUPORTADOS, NOME_HARNESS, configOrq } from './orq-config.mjs';
@@ -196,6 +196,93 @@ function montarComandoOrqAgy(o) {
   };
 }
 
+/** Servidores MCP dos arquivos --mcp-config (formato do Claude) → chave `mcp` da config do OpenCode. */
+export function mcpsParaOpencode(arquivos) {
+  const mcp = {};
+  for (const arq of arquivos) {
+    for (const [nome, def] of Object.entries(lerJson(arq, {}).mcpServers || {})) {
+      if (!/^[\w-]+$/.test(nome)) continue;
+      if (def.url) mcp[nome] = { type: 'remote', url: def.url, enabled: true };
+      else if (def.command) mcp[nome] = { type: 'local', command: [def.command, ...(def.args || [])], environment: def.env || {}, enabled: true };
+    }
+  }
+  return mcp;
+}
+
+/** Instruções do orquestrador OpenCode: a persona do orquestrador sem shell (a do Antigravity) com as ferramentas do OpenCode. */
+export function instrucoesOpencodeOrq({ repo, pluginDir = PLUGIN }) {
+  const persona = semFrontmatter(readFileSync(join(pluginDir, 'agy-plugin', 'agents', 'sdlc-orquestrador.md'), 'utf8')).split('{{PROCEDIMENTOS}}').join(join(pluginDir, 'procedimentos').replace(/\\/g, '/'));
+  return [
+    '# Orquestrador do agy-sdlc (OpenCode)',
+    '',
+    `Projeto: ${repo}`,
+    '',
+    'Você roda no OpenCode, aberto pelo Estúdio, como orquestrador do time. O texto abaixo foi escrito para o Antigravity; aqui as ferramentas têm outros nomes:',
+    '',
+    '- Ler o projeto: `read`, `grep`, `glob` e `list`. Onde o texto diz `read_file`, use `read`.',
+    '- Canal do hub: as ferramentas do servidor MCP `batuta`. Onde o texto diz `call_mcp_tool`, chame a ferramenta do `batuta` pelo nome.',
+    '- Shell é sempre negado: não tente git, node nem o hub pela linha de comando. Subagente também é negado.',
+    '- Escrita direta só pela ferramenta `write`, com o arquivo inteiro, e só onde a política do orquestrador deixa. Prefira as ferramentas `escrever_*` do canal.',
+    '- Cada ferramenta passa pela política do hub antes de rodar e a negação traz o motivo. Não insista no que foi negado: siga pelo canal ou deixe a pendência ao dono.',
+    '- Use uma conversa só. Conversa nova se abre pelo Estúdio (abrir sessão nova na tela do OpenCode fecha o orquestrador).',
+    '',
+    persona,
+    '',
+  ].join('\n');
+}
+
+/**
+ * OpenCode 2.x como orquestrador (W10). Sem hook de pré-ferramenta: o Estúdio abre hub/ponte-opencode.mjs, que sobe um servidor
+ * OpenCode só do projeto, cria a sessão com tudo pedindo permissão, responde cada pedido pela política do papel orquestrador e abre
+ * a TUI nessa sessão. Sem shell (a senha do servidor ficaria ao alcance do comando): o orquestrador opera pelo canal MCP do hub, como
+ * o Antigravity. O id da sessão nasce no servidor; a ponte o grava em `registroOc` e o Estúdio o copia para orquestrador.json.
+ */
+function montarComandoOrqOpencode(o) {
+  const { repo, team = {}, reg = {}, nova = false, nomeProj = 'projeto', pluginDir = PLUGIN, mcpArquivos = [], c } = o;
+  const mcp = mcpsParaOpencode(mcpArquivos);
+  if (!mcp.batuta) return { ok: false, codigo: 'canal', erro: 'o OpenCode como orquestrador precisa do canal MCP do Estúdio (ele não tem shell: sem o canal não alcança o hub)' };
+  const harnessAntes = reg.sessionId || reg.harness ? (reg.harness || 'claude') : null;
+  const trocou = !!harnessAntes && harnessAntes !== 'opencode' && !!reg.sessionId;
+  // A ponte confere no servidor se a sessão ainda existe; se não, abre uma nova e grava o id novo no registro.
+  const retomar = !nova && !trocou && /^ses_[A-Za-z0-9]{6,80}$/.test(String(reg.sessionId || ''));
+  const aviso = trocou ? `o orquestrador agora é ${NOME_HARNESS.opencode} (era ${NOME_HARNESS[harnessAntes] || harnessAntes}): a conversa anterior não segue, esta é nova` : null;
+  const nome = `orquestrador-${nomeProj}`;
+  const runDir = runDoOrq(repo);
+  const cfg = pastaConfigTui('orq', runDir);
+  mkdirSync(cfg, { recursive: true, mode: 0o700 });
+  const arqPonte = join(cfg, 'ponte.json');
+  const eventos = join(cfg, 'ponte.jsonl');
+  writeFileSync(eventos, '');
+  const rede = Array.isArray(team.rede_permitida) ? team.rede_permitida : [];
+  const procedimentos = join(pluginDir, 'procedimentos');
+  // Pastas do orquestrador: a política do papel não limita a pasta (o Claude Code do dono lê e grava onde ele alcança); no OpenCode,
+  // sem shell, a ponte confere o caminho real contra estas listas.
+  const leitura = [repo, runDir, procedimentos, join(pluginDir, 'templates')];
+  const escrita = [repo];
+  const ctx = { papel: 'orquestrador', cwd: repo, raiz: repo, leitura, escrita, mcp: [], rede, runDir };
+  gravarJson(arqPonte, { harness: 'opencode', runDir, cwd: repo, ctx, eventos, eventosRun: join(runDir, 'eventos.jsonl') }, { privado: true });
+  const arqInstrucoes = join(cfg, 'opencode-orquestrador.md');
+  writeFileSync(arqInstrucoes, instrucoesOpencodeOrq({ repo, pluginDir }));
+  // A config leva o token do canal: fica ao lado do arquivo do canal (fora do projeto e do que o orquestrador lê), privada.
+  const arqCanal = mcpArquivos.find((a) => lerJson(a, {}).mcpServers?.batuta);
+  const arqConfig = arqCanal.replace(/\.json$/i, '') + '-opencode.json';
+  gravarJson(arqConfig, { $schema: 'https://opencode.ai/config.json', mcp, instructions: [arqInstrucoes] }, { privado: true });
+  try { chmodSync(arqConfig, 0o600); } catch { /* Windows */ }
+  const registroOc = join(cfg, 'opencode-sessao.json');
+  const entrada = join(cfg, 'entrada');
+  const abertura = join(cfg, 'abertura.json');
+  const modelo = o.semModelo ? null : (c.modelo || null);
+  gravarJson(abertura, {
+    cwd: repo, arqPonte, sessao: retomar ? reg.sessionId : null, titulo: nome, modelo, arqConfig, mcps: Object.keys(mcp), registro: registroOc, entrada, leitura, escrita,
+    log: join(cfg, 'opencode-servidor.log'), eventosRun: join(runDir, 'eventos.jsonl'), bin: o.opencodeBin || opencodeBin(),
+  }, { privado: true });
+  return {
+    ok: true, motor: 'opencode', cmd: process.execPath, args: [join(pluginDir, 'hub', 'ponte-opencode.mjs'), abertura], env: {}, retomar, sessionId: retomar ? reg.sessionId : null, aviso,
+    rotulo: `${NOME_HARNESS.opencode}${modelo ? ` · ${modelo}` : ''} · sem shell`, eventos, cfg, codexHome: null, registroOc, entrada,
+    reg: { harness: 'opencode', sessionId: retomar ? reg.sessionId : null, nome, ...(retomar ? {} : { criada: new Date().toISOString() }), ...(reg.sessionId && !retomar ? { anterior: reg.sessionId } : {}) },
+  };
+}
+
 /**
  * Comando de abertura do orquestrador.
  * @param {object} o { repo, team, reg (orquestrador.json), nova, nomeProj, pluginInstalado, pluginDir, mcpArquivos (configs MCP: canal e navegador),
@@ -206,9 +293,10 @@ function montarComandoOrqAgy(o) {
 export function montarComandoOrq(o) {
   const { repo, team = {}, reg = {}, nova = false, nomeProj = 'projeto', pluginInstalado = true, pluginDir = PLUGIN, mcpArquivos = [], home = process.env.HOME || process.env.USERPROFILE || '', plataforma = process.platform } = o;
   const c = configOrq(team);
-  if (!MOTORES_ORQ_SUPORTADOS.includes(c.motor)) return { ok: false, codigo: 'motor', erro: `o motor ${c.motor} não pode ser o orquestrador: escolha Claude Code, Codex ou Antigravity no painel Time` };
+  if (!MOTORES_ORQ_SUPORTADOS.includes(c.motor)) return { ok: false, codigo: 'motor', erro: `o motor ${c.motor} não pode ser o orquestrador: escolha Claude Code, Codex, Antigravity ou OpenCode no painel Time` };
   const motor = c.motor;
   if (motor === 'agy') return montarComandoOrqAgy({ ...o, c });
+  if (motor === 'opencode') return montarComandoOrqOpencode({ ...o, c });
   // Harness mudou desde a última sessão: a conversa é nova (o id de um harness não vale no outro), com aviso.
   const harnessAntes = reg.sessionId ? (reg.harness || 'claude') : null;
   const trocou = !!harnessAntes && harnessAntes !== motor;

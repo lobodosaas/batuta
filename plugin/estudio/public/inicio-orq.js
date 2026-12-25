@@ -2,7 +2,7 @@
 // O harness efetivo vem do painel Time (ou da reserva); os perfis só trocam o provedor do Claude Code.
 (() => {
   'use strict';
-  const HARNESS = { claude: 'Claude Code', codex: 'Codex', agy: 'Antigravity' };
+  const HARNESS = { claude: 'Claude Code', codex: 'Codex', agy: 'Antigravity', opencode: 'OpenCode' };
   const NIVEIS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
   const SUFIXO = new RegExp(`-(${NIVEIS.join('|')})$`);
   const MARCA_ZOOM = Symbol('corrigidoZoom');

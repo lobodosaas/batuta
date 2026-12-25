@@ -13,7 +13,8 @@ export const ehTecla = (d) => d.replace(RESPOSTA, '') !== '';
 
 /** Evidência de que a tela do Claude abriu (caixa de digitação ou a linha de modo), no que saiu desde o início. */
 // Antigravity: a caixa é a linha `>` entre duas réguas e o rodapé traz `? for shortcuts` quando está parado (`esc to cancel` e `Generating` quando trabalha).
-export const tuiPronta = (saida) => /❯|›|bypass permissions on|\? for shortcuts|OpenAI Codex|Ask Codex/.test(saida);
+// OpenCode: o rodapé parado traz `ctrl+p commands` (os espaços podem sair como movimento do cursor).
+export const tuiPronta = (saida) => /❯|›|bypass permissions on|\? for shortcuts|OpenAI Codex|Ask Codex|ctrl\+p\s*commands/.test(saida);
 
 /** O texto colado continua na caixa, esperando o Enter? Colagem longa aparece recolhida em "[Pasted text ...]". */
 export function naCaixa(tela, inicio) {
@@ -28,7 +29,8 @@ export function naCaixa(tela, inicio) {
 const PERGUNTA_COMPACTA = /trustthisfolder\?|trustandcontinue|folderaccess|hooksneedreview|allowcommand\?|wouldyouliketo(?:run|make)|backtoagentcommandcenter|couldn'tsetupyoursandbox|usecodexwithnon-adminsandbox|trysettingupadminsandbox|enterselect·?escback/i;
 // Antigravity: o rodapé de trabalho tem `esc to cancel`, que NÃO é pergunta; as dele são a permissão de ferramenta e de arquivo.
 const PERGUNTA_AGY = /Allow (?:calling this tool|access to this file)\?|Do you want to (?:proceed|allow)|Trust this folder\?|Always allow/i;
-export const perguntaNaTela = (tela, harness = null) => harness === 'agy' ? PERGUNTA_AGY.test(String(tela).slice(-1500)) : PERGUNTA_COMPACTA.test(String(tela).slice(-1500).replace(/\s+/g, '')) || /Enter to (?:select|confirm|continue)|Esc to cancel|❯\s*\d+\.\s|›\s*\d+\.\s|Allow command\?|Would you like to (?:run|make)|Hooks need review|Trust this folder\?|enter select · esc back|Couldn't set up your sandbox/i.test(String(tela).slice(-1500));
+// OpenCode: quem responde aos pedidos de permissão é a ponte do hub, e a mensagem automática entra pela API da sessão, não pela tela.
+export const perguntaNaTela = (tela, harness = null) => harness === 'opencode' ? false : harness === 'agy' ? PERGUNTA_AGY.test(String(tela).slice(-1500)) : PERGUNTA_COMPACTA.test(String(tela).slice(-1500).replace(/\s+/g, '')) || /Enter to (?:select|confirm|continue)|Esc to cancel|❯\s*\d+\.\s|›\s*\d+\.\s|Allow command\?|Would you like to (?:run|make)|Hooks need review|Trust this folder\?|enter select · esc back|Couldn't set up your sandbox/i.test(String(tela).slice(-1500));
 
 // Login do Codex vencido/sem sessão: a tela de login inteira do CLI ou o erro de refresh token com o pedido de logar de
 // novo. Frases soltas não bastam (uma conversa comum pode citá-las). A TUI redesenha com cursor: vale sem espaços. Só no

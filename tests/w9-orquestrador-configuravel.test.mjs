@@ -129,7 +129,7 @@ test('W9: Antigravity sobe só com o canal MCP (E6-7b); sem o token do canal é 
   const agy = montarComandoOrq(base(projeto({}), { orquestrador: { motor: 'agy' } }));
   assert.equal(agy.ok, false);
   assert.equal(agy.codigo, 'canal');
-  const oc = montarComandoOrq(base(projeto({}), { orquestrador: { motor: 'opencode' } }));
+  const oc = montarComandoOrq(base(projeto({}), { orquestrador: { motor: 'xpto' } }));
   assert.equal(oc.ok, false);
   assert.match(oc.erro, /não pode ser o orquestrador/);
   assert.match(oc.erro, /Antigravity/);
@@ -203,7 +203,7 @@ test('W9: painel Time: configTime e salvarTime levam harness, modelo e esforço 
   const repo = projeto({ estudio: { esforco_orq: 'high', modelo_claude: 'opus' } });
   let c = configTime(repo);
   assert.deepEqual([c.orquestrador.motor, c.orquestrador.modelo, c.orquestrador.esforco], ['claude', 'opus', 'high']);
-  assert.deepEqual(c.orquestrador.motores, ['claude', 'codex', 'agy']);
+  assert.deepEqual(c.orquestrador.motores, ['claude', 'codex', 'agy', 'opencode']);
   assert.ok(c.orquestrador.niveis.codex.includes('ultra') && !c.orquestrador.niveis.claude.includes('ultra'));
   salvarTime(repo, { orquestrador: { motor: 'codex', modelo: 'gpt-5.5', esforco: 'xhigh' } });
   const t = JSON.parse(readFileSync(join(repo, '.agy-sdlc', 'team.json'), 'utf8'));
@@ -211,7 +211,7 @@ test('W9: painel Time: configTime e salvarTime levam harness, modelo e esforço 
   assert.equal(t.estudio?.esforco_orq, undefined, 'o esforço antigo migrou');
   c = configTime(repo);
   assert.deepEqual([c.orquestrador.motor, c.orquestrador.modelo, c.orquestrador.esforco], ['codex', 'gpt-5.5', 'xhigh']);
-  assert.throws(() => salvarTime(repo, { orquestrador: { motor: 'opencode' } }), /motor do orquestrador inválido/);
+  assert.throws(() => salvarTime(repo, { orquestrador: { motor: 'xpto' } }), /motor do orquestrador inválido/);
   assert.throws(() => salvarTime(repo, { orquestrador: { motor: 'claude', esforco: 'ultra' } }), /esforço do orquestrador inválido/);
   salvarTime(repo, { orquestrador: { motor: 'agy' } }); // a escolha fica no painel; a recusa vem ao abrir
   assert.equal(JSON.parse(readFileSync(join(repo, '.agy-sdlc', 'team.json'), 'utf8')).orquestrador.motor, 'agy');

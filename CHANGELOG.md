@@ -2,6 +2,15 @@
 
 Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões: [SemVer](https://semver.org/lang/pt-BR/). Cada versão tem uma tag `vX.Y.Z` na `main`.
 
+## [Não lançado]
+
+### Adicionado
+- **OpenCode 2 como orquestrador.** No painel Time dá para escolher o OpenCode para o orquestrador e para a reserva. Ele abre no card sem shell: fala com o hub pelas ferramentas do canal, lê e procura arquivos do projeto e grava só onde o papel deixa. Cada ação pede permissão ao Estúdio antes de rodar, e a resposta vem da mesma política do Claude Code e do Codex. Se alguém liberar uma ação por fora (na tela do OpenCode ou pela API dele), o orquestrador fecha e avisa.
+
+### Corrigido
+- **O time roda no OpenCode 2.** O `opencode acp` da versão 2 não aceita `--port` nem `--hostname` e o agente não abria. O hub agora abre sem o servidor nesse caso e escolhe o modelo pela opção da sessão.
+- **Arquivo com texto de patch não engana mais a política.** Um arquivo cujo conteúdo trazia `*** Add File: docs/x` era conferido como se o destino fosse `docs/x`, e a escrita no caminho real passava. Vale para Claude Code e Codex.
+
 ## [0.61.2] - 2026-12-19
 
 ### Corrigido

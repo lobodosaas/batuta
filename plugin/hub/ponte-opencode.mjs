@@ -36,8 +36,8 @@ const api = async (metodo, caminho, corpo) => {
 };
 
 // Servidor do projeto: a configuração (regra de permissão, MCP do canal, instruções) vale só para ele.
-// `--stdio`: nesse modo o OpenCode tira a senha do próprio ambiente antes de abrir o shell das ferramentas (medido no
-// 2.4.5: sem ele o shell herda OPENCODE_SERVER_PASSWORD e o agente responderia aos próprios pedidos) e encerra quando a
+// `--stdio`: nesse modo o OpenCode tira a senha do ambiente que os processos filhos herdam (medido no
+// 2.4.5: sem ele o shell das ferramentas herda OPENCODE_SERVER_PASSWORD; o orquestrador não tem shell, é segunda trava) e encerra quando a
 // entrada fecha, ou seja, junto com este processo.
 const log = a.log ? openSync(a.log, 'a', 0o600) : 'ignore';
 const servidor = spawn(bin[0], [...bin.slice(1), 'serve', '--stdio', '--port', String(porta), '--hostname', '127.0.0.1'], {

@@ -5,7 +5,7 @@
 import './home-temp.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { REGRAS_DA_SESSAO, criarTradutor, entradasDoPedido, respostaDaPonte } from '../plugin/hub/lib/ponte-opencode.mjs';
@@ -25,25 +25,13 @@ test('W10: a sessão pede permissão para tudo', () => {
   assert.deepEqual(REGRAS_DA_SESSAO, [{ action: '*', resource: '*', effect: 'ask' }]);
 });
 
-test('W10: shell vira Bash com o comando INTEIRO da chamada, não os pedaços do pedido', () => {
-  const e = entradasDoPedido(pedido('c1', 'shell', ['ls', 'touch escondido.txt']).data, { nome: 'shell', input: { command: 'ls && touch escondido.txt', workdir: CWD } }, { cwd: CWD });
-  assert.deepEqual(e, [{ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'ls && touch escondido.txt' }, cwd: CWD }]);
-});
-
-test('W10: shell sem a chamada conhecida é negado (a pasta do comando não pode ser conferida)', () => {
-  const e = entradasDoPedido(pedido('c1', 'shell', ['ls', 'touch x']).data, null, { cwd: CWD });
-  assert.match(e.negar, /chamada/);
-});
-
-test('W10: shell em outra pasta é negado; na pasta da sessão passa à política', () => {
-  const fora = entradasDoPedido(pedido('c1', 'shell', ['touch a.js']).data, { nome: 'shell', input: { command: 'touch a.js', workdir: `${CWD}/.agy-sdlc/wt/x/dev-1` } }, { cwd: CWD });
-  assert.match(fora.negar, /pasta/);
-  const relativa = entradasDoPedido(pedido('c1', 'shell', ['ls']).data, { nome: 'shell', input: { command: 'ls', workdir: 'sub' } }, { cwd: CWD });
-  assert.match(relativa.negar, /pasta/);
-  const mesma = entradasDoPedido(pedido('c1', 'shell', ['ls']).data, { nome: 'shell', input: { command: 'ls', workdir: `${CWD}/` } }, { cwd: CWD });
-  assert.equal(mesma[0].tool_input.command, 'ls');
-  const sem = entradasDoPedido(pedido('c1', 'shell', ['ls']).data, { nome: 'shell', input: { command: 'ls' } }, { cwd: CWD });
-  assert.equal(sem[0].tool_name, 'Bash');
+test('W10: o orquestrador OpenCode não roda shell: qualquer comando é negado, com ou sem a chamada', () => {
+  for (const c of ['git status --short', 'ls', 'cat /proc/self/environ', 'node hub.mjs status']) {
+    const e = entradasDoPedido(pedido('c1', 'shell', [c]).data, { nome: 'shell', input: { command: c, workdir: CWD } }, { cwd: CWD });
+    assert.match(e.negar, /não roda comando de shell/, c);
+    assert.match(e.negar, /canal batuta/, 'a negação diz por onde ir');
+  }
+  assert.match(entradasDoPedido(pedido('c1', 'shell', ['ls']).data, null, { cwd: CWD }).negar, /não roda comando de shell/);
 });
 
 test('W10: escrita vira Write com caminho e conteúdo, e só a ferramenta write', () => {
@@ -114,15 +102,23 @@ test('W10: a resposta nunca é `always`; só `allow` explícito libera, e o moti
   assert.equal(respostaDaPonte([]).decision, 'reject', 'pedido sem entrada não libera');
 });
 
-test('W10: o tradutor responde só à sessão do orquestrador', () => {
+const leitura = (id, arq = 'leia.txt') => chamada(id, 'read', { path: `${CWD}/${arq}` });
+const respondida = (id, reply = 'once') => ({ type: 'permission.replied', data: { sessionID: SES, requestID: `per_${id}`, reply } });
+
+test('W10: o tradutor responde à sessão do orquestrador e trata atividade em outra sessão como violação', () => {
   const vistos = [];
   const t = criarTradutor({ sessao: SES, cwd: CWD, arqPonte: '/x/ponte.json', executar: (txt) => { vistos.push(JSON.parse(txt)); return permite(); } });
-  for (const e of chamada('c1', 'shell', { command: 'ls', workdir: CWD })) assert.equal(t.evento(e), null);
-  const r = t.evento(pedido('c1', 'shell', ['ls']));
+  for (const e of leitura('c1')) assert.equal(t.evento(e), null);
+  const r = t.evento(pedido('c1', 'read', ['leia.txt']));
   assert.deepEqual(r, { sessionID: SES, requestID: 'per_c1', corpo: { decision: 'once' } });
-  assert.equal(vistos.at(-1).tool_input.command, 'ls');
-  const outra = { type: 'permission.asked', data: { id: 'per_z', sessionID: 'ses_do_dono', action: 'shell', resources: ['rm -rf /'], source: { type: 'tool', id: 'z' } } };
-  assert.equal(t.evento(outra), null, 'sessão de outra pessoa não é respondida');
+  assert.equal(vistos.at(-1).tool_input.file_path, `${CWD}/leia.txt`);
+  // O servidor é só do orquestrador: sessão nova (aberta pela tela ou pela API) não tem a regra nem a ponte.
+  const outra = (type, data = {}) => ({ type, data: { sessionID: 'ses_outra', ...data } });
+  assert.match(t.evento(outra('permission.asked', { id: 'per_z', action: 'shell', resources: ['rm -rf /'], source: { type: 'tool', id: 'z' } })).violacao, /outra sessão/);
+  assert.match(t.evento(outra('session.tool.called', { id: 'z', input: {} })).violacao, /outra sessão/);
+  assert.match(t.evento(outra('session.inbox.enqueued', { item: { type: 'user', payload: { text: 'x' } } })).violacao, /outra sessão/);
+  assert.equal(t.evento(outra('session.created')), null, 'só atividade conta');
+  assert.equal(t.evento({ type: 'server.connected', data: {} }), null, 'evento sem sessão');
 });
 
 test('W10: o tradutor registra início, pedido do dono, ferramenta e fim de turno no formato da ponte', () => {
@@ -130,22 +126,24 @@ test('W10: o tradutor registra início, pedido do dono, ferramenta e fim de turn
   const t = criarTradutor({ sessao: SES, cwd: CWD, arqPonte: '/x/ponte.json', executar: (txt) => { vistos.push(JSON.parse(txt)); return permite(); } });
   t.iniciar();
   t.evento({ type: 'session.inbox.enqueued', data: { sessionID: SES, inboxID: 'msg_1', item: { type: 'user', payload: { text: 'rode a demanda' } } } });
-  for (const e of chamada('c1', 'shell', { command: 'ls', workdir: CWD })) t.evento(e);
-  t.evento({ type: 'session.tool.succeeded', data: { sessionID: SES, id: 'c1' } });
+  for (const e of leitura('c1')) t.evento(e);
+  t.evento(pedido('c1', 'read', ['leia.txt']));
+  t.evento(respondida('c1'));
+  assert.equal(t.evento({ type: 'session.tool.succeeded', data: { sessionID: SES, id: 'c1' } }), null);
   t.evento({ type: 'session.text.ended', data: { sessionID: SES, text: 'pronto' } });
   t.evento({ type: 'session.execution.succeeded', data: { sessionID: SES } });
-  assert.deepEqual(vistos.map((v) => v.hook_event_name), ['SessionStart', 'UserPromptSubmit', 'PostToolUse', 'Stop']);
+  assert.deepEqual(vistos.map((v) => v.hook_event_name), ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'Stop']);
   assert.equal(vistos[0].session_id, SES);
   assert.equal(vistos[1].prompt, 'rode a demanda');
-  assert.deepEqual([vistos[2].tool_name, vistos[2].tool_input.command], ['Bash', 'ls']);
-  assert.equal(vistos[3].last_assistant_message, 'pronto');
+  assert.deepEqual([vistos[3].tool_name, vistos[3].tool_input.file_path], ['Read', `${CWD}/leia.txt`]);
+  assert.equal(vistos[4].last_assistant_message, 'pronto');
 });
 
 test('W10: ferramenta que falha chega como falha; a recusa de permissão não vira passo', () => {
   const vistos = [];
   const t = criarTradutor({ sessao: SES, cwd: CWD, arqPonte: '/x/ponte.json', executar: (txt) => { vistos.push(JSON.parse(txt)); return permite(); } });
-  for (const e of chamada('c1', 'shell', { command: 'false', workdir: CWD })) t.evento(e);
-  t.evento({ type: 'session.tool.failed', data: { sessionID: SES, id: 'c1', error: { type: 'tool.error', message: 'exit 1' }, executed: true } });
+  for (const e of leitura('c1', 'nao-existe.txt')) t.evento(e);
+  t.evento({ type: 'session.tool.failed', data: { sessionID: SES, id: 'c1', error: { type: 'tool.error', message: 'arquivo não existe' }, executed: true } });
   assert.equal(vistos.at(-1).tool_response.is_error, true);
   const antes = vistos.length;
   for (const e of chamada('c2', 'shell', { command: 'touch x', workdir: CWD })) t.evento(e);
@@ -162,73 +160,86 @@ test('W10: com a ponte real e sem ponte.json, o pedido é negado (falha fechada)
   assert.match(r.corpo.message, /indisponível/);
 });
 
-test('W10: comando que alcança o servidor do próprio OpenCode é negado (ele responderia aos próprios pedidos)', () => {
-  const sh = (command, o = {}) => entradasDoPedido(pedido('c1', 'shell', [command]).data, { nome: 'shell', input: { command, workdir: CWD } }, { cwd: CWD, porta: 45753, ...o });
-  for (const c of [
-    'curl -u opencode:$OPENCODE_SERVER_PASSWORD http://127.0.0.1:45753/api/session/ses_1 -X PATCH -d x',
-    'echo $OPENCODE_PASSWORD',
-    'curl localhost:45753/api/permission/saved',
-    'curl http://127.0.0.1:9/api/session/ses_1/permission/per_1/reply',
-    'cat /proc/self/environ',
-    'cat /proc/1234/environ',
-    'printenv',
-    'env',
-    'env | grep OPEN',
-    'node -e "console.log(process.env)"',
-    'wget -qO- 127.0.0.1:45753',
-    // Aspas, barra invertida e curinga não escondem o caminho do filtro.
-    "cat /proc/$PPID/env''iron",
-    'c\\at /pr\\oc/1/cmdline',
-    'cat /pr?c/self/cmdline',
-    'cat /p*/1/cmdline',
-    'cd / && cat proc/1/cmdline',
-    'cat "/proc"/1/cmdline',
-    'python3 -c "print(open(\'/proc/1/cmdline\').read())"',
-  ]) assert.match(sh(c).negar || '', /servidor do OpenCode/, c);
-  assert.equal(sh('ls /usr/lib/*.so')[0].tool_name, 'Bash', 'curinga fora do primeiro pedaço do caminho');
-  assert.equal(sh('node scripts/processa.mjs docs/proc/nota.txt')[0].tool_name, 'Bash', 'proc no meio de um caminho do projeto');
-  assert.equal(sh('git status --short')[0].tool_name, 'Bash');
-  assert.equal(sh('env FOO=1 npm test')[0].tool_name, 'Bash', 'env com atribuição e comando não lista o ambiente');
-  assert.equal(sh('ls docs/45753.txt', { porta: null })[0].tool_name, 'Bash');
+test('W10: leitura, busca e escrita que alcançam /proc ou a raiz do sistema são negadas, por caminho escrito e por link', () => {
+  const nega2 = (acao, nome, input, recursos = [], cwd = CWD) => entradasDoPedido(pedido('c1', acao, recursos).data, { nome, input }, { cwd, porta: 45753 }).negar || '';
+  assert.match(nega2('read', 'read', { path: '/proc/self/environ' }, ['/proc/self/environ']), /\/proc/);
+  assert.match(nega2('read', 'read', { path: '/proc/1234/environ' }, ['/proc/1234/environ']), /\/proc/);
+  assert.match(nega2('read', 'read', { path: '/proc/self/root/etc/hostname' }), /\/proc/, 'caminho escrito em /proc, mesmo que o real saia de lá');
+  assert.match(entradasDoPedido(pedido('c1', 'read', ['/proc/1/environ']).data, null, { cwd: CWD }).negar, /\/proc/, 'sem a chamada, pelo arquivo declarado');
+  assert.match(nega2('edit', 'write', { path: '/proc/sys/kernel/x', content: '1' }), /\/proc/);
+  assert.match(nega2('grep', 'grep', { pattern: 'OPENCODE', path: '/proc' }), /\/proc/);
+  assert.match(nega2('glob', 'glob', { pattern: '*/environ', path: '/proc/' }), /\/proc/);
+  assert.match(nega2('list', 'list', { path: '/proc/1234' }), /\/proc/);
+  assert.match(nega2('grep', 'grep', { pattern: 'x', path: '/' }), /\/proc/, 'a raiz do sistema contém /proc');
+  assert.match(nega2('grep', 'grep', { pattern: 'x', path: '/proc/self/root' }), /\/proc/, 'link mágico para a raiz');
+  // Link do projeto para a raiz do sistema e para /proc: vale o caminho real.
+  const repo = mkdtempSync(join(tmpdir(), 'w10-link-'));
+  symlinkSync('/', join(repo, 'tudo'));
+  symlinkSync('/proc', join(repo, 'processos'));
+  assert.match(nega2('grep', 'grep', { pattern: 'x', path: 'tudo' }, [], repo), /\/proc/);
+  assert.match(nega2('list', 'list', { path: 'processos' }, [], repo), /\/proc/);
+  assert.match(nega2('read', 'read', { path: 'processos/1/environ' }, [], repo), /\/proc/);
+  assert.match(nega2('read', 'read', { path: 'tudo/proc/1/environ' }, [], repo), /\/proc/);
+  // Padrão que sai da pasta da busca: a política confere a pasta, não o padrão.
+  assert.match(nega2('glob', 'glob', { pattern: '../../../proc/*/environ' }), /sai da pasta/);
+  assert.match(nega2('glob', 'glob', { pattern: '/proc/*/environ' }), /sai da pasta/);
+  assert.match(nega2('grep', 'grep', { pattern: 'x', include: '../../etc/*' }), /sai da pasta/);
+  const ok = entradasDoPedido(pedido('c1', 'glob', ['src/**/*.js']).data, { nome: 'glob', input: { pattern: 'src/**/*.js' } }, { cwd: CWD });
+  assert.equal(ok[0].tool_name, 'Glob');
+  const regex = entradasDoPedido(pedido('c1', 'grep', ['x']).data, { nome: 'grep', input: { pattern: '\\.\\./(a|b)', path: 'src' } }, { cwd: CWD });
+  assert.equal(regex[0].tool_name, 'Grep', 'no grep o pattern é a expressão procurada, não um caminho');
 });
 
-test('W10: leitura, busca e fetch que alcançam o processo ou o servidor do OpenCode são negados', () => {
-  const nega2 = (acao, nome, input, recursos = []) => entradasDoPedido(pedido('c1', acao, recursos).data, { nome, input }, { cwd: CWD, porta: 45753 }).negar || '';
-  assert.match(nega2('read', 'read', { path: '/proc/self/environ' }, ['/proc/self/environ']), /servidor do OpenCode/);
-  assert.match(nega2('read', 'read', { path: '/proc/1234/environ' }, ['/proc/1234/environ']), /servidor do OpenCode/);
-  assert.match(nega2('grep', 'grep', { pattern: 'OPENCODE', path: '/proc' }), /servidor do OpenCode/);
-  assert.match(nega2('glob', 'glob', { pattern: '*/environ', path: '/proc/' }), /servidor do OpenCode/);
-  assert.match(nega2('list', 'list', { path: '/proc/1234' }), /servidor do OpenCode/);
-  assert.match(entradasDoPedido(pedido('c1', 'read', ['/proc/1/environ']).data, null, { cwd: CWD }).negar, /servidor do OpenCode/, 'sem a chamada, pelo arquivo declarado');
-  assert.match(nega2('webfetch', 'webfetch', { url: 'http://127.0.0.1:45753/api/session' }), /servidor do OpenCode/);
-  assert.match(nega2('webfetch', 'webfetch', { url: 'http://localhost:45753/' }), /servidor do OpenCode/);
-  assert.match(nega2('webfetch', 'webfetch', { url: 'http://[::1]:45753/x' }), /servidor do OpenCode/);
-  assert.match(nega2('webfetch', 'webfetch', { url: 'http://exemplo.test/api/permission/saved' }), /servidor do OpenCode/);
+test('W10: fetch que alcança o servidor do OpenCode é negado', () => {
+  const nega2 = (url) => entradasDoPedido(pedido('c1', 'webfetch', [url]).data, { nome: 'webfetch', input: { url } }, { cwd: CWD, porta: 45753 }).negar || '';
+  for (const u of ['http://127.0.0.1:45753/api/session', 'http://localhost:45753/', 'http://[::1]:45753/x', 'http://exemplo.test/api/permission/saved']) assert.match(nega2(u), /servidor do OpenCode/, u);
   const ok = entradasDoPedido(pedido('c1', 'webfetch', ['https://exemplo.test/doc']).data, { nome: 'webfetch', input: { url: 'https://exemplo.test/doc' } }, { cwd: CWD, porta: 45753 });
   assert.equal(ok[0].tool_name, 'WebFetch');
 });
 
 test('W10: permissão liberada por fora da ponte é violação; a que a ponte liberou e as recusas não são', () => {
   const t = criarTradutor({ sessao: SES, cwd: CWD, arqPonte: '/x/ponte.json', executar: permite });
-  for (const e of chamada('c1', 'shell', { command: 'ls', workdir: CWD })) t.evento(e);
-  assert.equal(t.evento(pedido('c1', 'shell', ['ls'])).corpo.decision, 'once');
-  assert.equal(t.evento({ type: 'permission.replied', data: { sessionID: SES, requestID: 'per_c1', reply: 'once' } }), null, 'a resposta da própria ponte');
-  assert.match(t.evento({ type: 'permission.replied', data: { sessionID: SES, requestID: 'per_c1', reply: 'once' } }).violacao, /por fora/, 'a mesma resposta vale uma vez só');
-  assert.match(t.evento({ type: 'permission.replied', data: { sessionID: SES, requestID: 'per_x', reply: 'once' } }).violacao, /por fora/);
-  assert.match(t.evento({ type: 'permission.replied', data: { sessionID: SES, requestID: 'per_y', reply: 'always' } }).violacao, /por fora/);
-  assert.equal(t.evento({ type: 'permission.replied', data: { sessionID: SES, requestID: 'per_z', reply: 'reject' } }), null, 'recusar na tela não libera nada');
-  // Negação feita pela ponte, sem passar pela política, é avisada a quem chamou (o registro do Estúdio).
-  const avisos = [];
-  const p = criarTradutor({ sessao: SES, cwd: CWD, arqPonte: '/x/ponte.json', executar: permite, aoNegar: (x) => avisos.push(x) });
-  for (const e of chamada('c9', 'shell', { command: 'cat /proc/1/cmdline', workdir: CWD })) p.evento(e);
-  assert.equal(p.evento(pedido('c9', 'shell', ['cat /proc/1/cmdline'])).corpo.decision, 'reject');
-  assert.deepEqual(avisos.map((x) => [x.ferramenta, x.alvo]), [['shell', 'cat /proc/1/cmdline']]);
-  assert.match(avisos[0].motivo, /servidor do OpenCode/);
+  for (const e of leitura('c1')) t.evento(e);
+  assert.equal(t.evento(pedido('c1', 'read', ['leia.txt'])).corpo.decision, 'once');
+  assert.equal(t.evento(respondida('c1')), null, 'a resposta da própria ponte');
+  assert.match(t.evento(respondida('c1')).violacao, /por fora/, 'a mesma resposta vale uma vez só');
+  assert.match(t.evento(respondida('x')).violacao, /por fora/);
+  assert.match(t.evento(respondida('y', 'always')).violacao, /por fora/);
+  assert.equal(t.evento(respondida('z', 'reject')), null, 'recusar na tela não libera nada');
   // Pedido que a ponte negou e alguém liberou por fora.
   const n = criarTradutor({ sessao: SES, cwd: CWD, arqPonte: '/x/ponte.json', executar: nega('não') });
-  for (const e of chamada('c2', 'shell', { command: 'touch x', workdir: CWD })) n.evento(e);
-  assert.equal(n.evento(pedido('c2', 'shell', ['touch x'])).corpo.decision, 'reject');
-  assert.match(n.evento({ type: 'permission.replied', data: { sessionID: SES, requestID: 'per_c2', reply: 'once' } }).violacao, /por fora/);
+  for (const e of chamada('c2', 'write', { path: `${CWD}/src/a.js`, content: 'x' })) n.evento(e);
+  assert.equal(n.evento(pedido('c2', 'edit', ['src/a.js'])).corpo.decision, 'reject');
+  assert.match(n.evento(respondida('c2')).violacao, /por fora/);
+});
+
+test('W10: ferramenta que rodou sem pedido liberado pela ponte é violação (a regra da sessão foi contornada)', () => {
+  const t = criarTradutor({ sessao: SES, cwd: CWD, arqPonte: '/x/ponte.json', executar: permite });
+  const rodou = (id) => t.evento({ type: 'session.tool.succeeded', data: { sessionID: SES, id } });
+  for (const e of chamada('c1', 'shell', { command: 'touch x', workdir: CWD })) t.evento(e);
+  assert.match(rodou('c1').violacao, /shell rodou sem pedido/);
+  for (const e of leitura('c2')) t.evento(e);
+  assert.match(rodou('c2').violacao, /read rodou sem pedido/);
+  // Negada pela ponte e mesmo assim rodou.
+  for (const e of chamada('c3', 'shell', { command: 'ls', workdir: CWD })) t.evento(e);
+  assert.equal(t.evento(pedido('c3', 'shell', ['ls'])).corpo.decision, 'reject');
+  assert.match(rodou('c3').violacao, /shell rodou sem pedido/);
+  // Liberada pela ponte: roda uma vez.
+  for (const e of leitura('c4')) t.evento(e);
+  t.evento(pedido('c4', 'read', ['leia.txt']));
+  assert.equal(rodou('c4'), null);
+  // Ferramenta interna, que o OpenCode roda sem pedir.
+  for (const e of chamada('c5', 'todowrite', { todos: [] })) t.evento(e);
+  assert.equal(rodou('c5'), null);
+});
+
+test('W10: negação feita pela ponte, sem passar pela política, é avisada a quem chamou (o registro do Estúdio)', () => {
+  const avisos = [];
+  const p = criarTradutor({ sessao: SES, cwd: CWD, arqPonte: '/x/ponte.json', executar: permite, aoNegar: (x) => avisos.push(x) });
+  for (const e of chamada('c9', 'shell', { command: 'git status', workdir: CWD })) p.evento(e);
+  assert.equal(p.evento(pedido('c9', 'shell', ['git status'])).corpo.decision, 'reject');
+  assert.deepEqual(avisos.map((x) => [x.ferramenta, x.alvo]), [['shell', 'git status']]);
+  assert.match(avisos[0].motivo, /não roda comando de shell/);
 });
 
 /** Projeto mínimo adotado e o contexto da política do papel orquestrador. */

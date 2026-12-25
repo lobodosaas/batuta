@@ -333,6 +333,12 @@ export function mcpsGlobaisOpencode() {
   return [...nomes];
 }
 
+/** Ferramentas MCP chamadas por um código do `execute` do OpenCode 2.x ("tools.batuta.entregar_resultado(...)" → "tools.batuta.entregar_resultado"): só os nomes, até 3. */
+export function chamadasDoCodigo(codigo) {
+  const nomes = [...new Set([...String(codigo).matchAll(/\btools\.([A-Za-z_][\w.]*)\s*\(/g)].map((m) => `tools.${m[1]}`))];
+  return nomes.slice(0, 3).join(', ').slice(0, 120);
+}
+
 /** Texto da persona (sem o cabeçalho YAML), para o motor que não carrega personas por nome. */
 export function textoPersona(persona) {
   const arq = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'agy-plugin', 'agents', `${persona}.md`);

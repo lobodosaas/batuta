@@ -7,7 +7,7 @@ import { criarAvisosDeNegacao, explicarNegacao } from './aviso-negacao.mjs';
 import { agora, anexarJsonl, gravarJson, gravarTexto, lerJson, lerJsonl } from './util.mjs';
 import { alertar } from './alertas.mjs';
 import { registrarNegacao } from './negacoes.mjs';
-import { ARQ_SERVIDOR_OC, COTA, MOTORES_ADAPTADOR, ehErroAuth, mensagemQueda, acpDe, avisoDeCota, limiteDoUpdate, resetDaCota, ajustarEsforco, niveisAgy, separarSufixoAgy, textoPersona } from './motores.mjs';
+import { ARQ_SERVIDOR_OC, COTA, MOTORES_ADAPTADOR, ehErroAuth, mensagemQueda, acpDe, avisoDeCota, limiteDoUpdate, resetDaCota, chamadasDoCodigo, ajustarEsforco, niveisAgy, separarSufixoAgy, textoPersona } from './motores.mjs';
 import { SESSAO_ACP } from './adaptadores.mjs';
 import { randomBytes } from 'node:crypto';
 import { mascarar } from './mascarar.mjs';
@@ -85,6 +85,7 @@ async function rodarSessao(o, abertos, info) {
   let ultimoEvento = Date.now();
   let opcoesConfig = []; // configOptions do ACP (o OpenCode mostra "effort" depois que o modelo é escolhido)
   let idsModelos = []; // ids de modelo que a sessão aceita (no agy, o esforço vem no fim do id)
+  const passosAbertos = new Map(); // toolCallId → nome, título e chamadas do passo (os updates seguintes vêm incompletos)
   let textoAtual = '';
   let textoTurno = '';
   let textoAnterior = ''; // o turno antes deste: a recusa conta só nele e no turno da cobrança
@@ -97,6 +98,7 @@ async function rodarSessao(o, abertos, info) {
   const ESPERA_API = (process.env.AGY_SDLC_ESPERA_API || '10,30,60').split(',').map(Number);
   let tentativasApi = 0;
 
+  let semServidor = false; // o `opencode acp` recusou --port/--hostname (OpenCode 2.x): abre sem servidor
   const avisosNegacao = []; // explicações de negação do turno, ainda não entregues ao agente
   const avisoDeNegacao = criarAvisosDeNegacao(); // uma explicação por regra por execução
   // F31: negações do turno em curso (com a explicação, mesmo a repetida) e quando a última aconteceu: se o motor encerra a sessão
@@ -106,7 +108,7 @@ async function rodarSessao(o, abertos, info) {
   const JANELA_NEGACAO_MS = 30000;
   const abrir = () => {
     let servidor = null;
-    if (motor === 'opencode' && process.env.AGY_SDLC_OC_SERVIDOR !== '0') {
+    if (motor === 'opencode' && !semServidor && process.env.AGY_SDLC_OC_SERVIDOR !== '0') {
       servidor = { porta: 47100 + Math.floor(Math.random() * 1800), senha: randomBytes(18).toString('hex') };
       gravarJson(join(runDir, ARQ_SERVIDOR_OC), { url: `http://127.0.0.1:${servidor.porta}`, senha: servidor.senha, cwd, criado: agora() });
     }
@@ -143,8 +145,12 @@ async function rodarSessao(o, abertos, info) {
       if (tipo === 'tool_call' || tipo === 'tool_call_update') {
         textoFinal = '';
         flushTexto();
+        // OpenCode 2.x: o update final não repete nome nem título, e o `execute` (code mode) leva o código só no rawInput do update em andamento.
+        const ant = passosAbertos.get(u.toolCallId) || {};
+        const reg = { ferramenta: u.name || ant.ferramenta || u.kind || '', base: u.title || ant.base || '', chamadas: (typeof u.rawInput?.code === 'string' && chamadasDoCodigo(u.rawInput.code)) || ant.chamadas || '' };
+        if (u.toolCallId) passosAbertos.set(u.toolCallId, reg);
         if (tipo === 'tool_call' || u.status === 'completed' || u.status === 'failed') {
-          anexarJsonl(eventos, { tipo: 'passo', ferramenta: u.name || u.kind || '', titulo: mascarar(u.title), status: u.status || 'pending', toolCallId: u.toolCallId });
+          anexarJsonl(eventos, { tipo: 'passo', ferramenta: reg.ferramenta, titulo: mascarar(reg.chamadas ? `${reg.base || 'execute'}: ${reg.chamadas}` : reg.base), status: u.status || 'pending', toolCallId: u.toolCallId });
           if (u.status === 'failed') { const saida = JSON.stringify(u.content || u.rawOutput || ''); if (/EPERM|operation not permitted|UnauthorizedAccess|Access is denied|EACCES/i.test(saida)) alertar(runDir, 'sandbox', mascarar(`${u.title || ''}: ${saida}`).slice(0, 600)); }
         }
       }
@@ -235,13 +241,19 @@ async function rodarSessao(o, abertos, info) {
     if (!modelos[iModelo]) return;
     const alvo = idDoAgy(modelos[iModelo]);
     try {
-      await cliente.call('session/set_model', { sessionId: sessao.sessionId, modelId: alvo.id }, 30000);
+      // OpenCode 2.x: sem session/set_model; o modelo é a opção "model" da sessão (anunciada no session/new). Versão antiga: set_model.
+      if (motor === 'opencode' && opcoesConfig.some((x) => x.id === 'model')) {
+        const r = await cliente.setConfig(sessao.sessionId, 'model', alvo.id);
+        if (Array.isArray(r?.configOptions)) opcoesConfig = r.configOptions;
+        const atual = opcoesConfig.find((x) => x.id === 'model')?.currentValue;
+        if (atual && atual !== alvo.id) throw new Error(`o motor ficou em ${atual}`);
+      } else await cliente.call('session/set_model', { sessionId: sessao.sessionId, modelId: alvo.id }, 30000);
       sessao.modelo = alvo.id;
       anexarJsonl(eventos, { tipo: 'modelo', modelo: alvo.id });
       if (alvo.nivel) registrarEsforco(alvo.nivel, alvo.niveis);
       else if (motor === 'agy' && o.esforco) registrarEsforco(null, []);
       await aplicarEsforcoOpencode();
-    } catch (e) { anexarJsonl(eventos, { tipo: 'erro', fase: 'modelo', erro: `set_model ${alvo.id}: ${e.message}` }); }
+    } catch (e) { anexarJsonl(eventos, { tipo: 'erro', fase: 'modelo', erro: `${motor === 'opencode' && opcoesConfig.some((x) => x.id === 'model') ? 'set_config_option model' : 'set_model'} ${alvo.id}: ${e.message}` }); }
   };
 
   let proximoPrompt = o.prompt;
@@ -250,7 +262,18 @@ async function rodarSessao(o, abertos, info) {
   const ESPERA_LOCK = (process.env.AGY_SDLC_OC_ESPERA_LOCK || '1500,4000').split(',').map(Number);
   let tentativasLock = 0;
   while (true) try {
-    await cliente.initialize();
+    try { await cliente.initialize(); } catch (e) {
+      // OpenCode 2.x: `acp` não aceita --port/--hostname e sai antes do initialize. Reabre uma vez sem servidor (o card perde o "attach").
+      await new Promise((r) => setTimeout(r, 150)); // o stderr pode chegar depois do exit
+      const motivo = /Unrecognized flag: --(?:port|hostname)[^\n]*/.exec(cliente.stderr)?.[0];
+      if (motor !== 'opencode' || semServidor || !motivo) throw e;
+      anexarJsonl(eventos, { tipo: 'servidor_indisponivel', motivo });
+      semServidor = true;
+      cliente.kill();
+      try { unlinkSync(join(runDir, ARQ_SERVIDOR_OC)); } catch { /* sem arquivo */ }
+      cliente = abrir();
+      await cliente.initialize();
+    }
     let s = null;
     if (retomar) {
       try {
@@ -274,7 +297,7 @@ async function rodarSessao(o, abertos, info) {
     }
     if (!s) s = await cliente.newSession(cwd, mcp, metaDaSessao);
     sessao.sessionId = s.sessionId;
-    sessao.modelo_padrao_acp = s.models?.currentModelId || null;
+    sessao.modelo_padrao_acp = s.models?.currentModelId || (s.configOptions || []).find((x) => x.id === 'model')?.currentValue || null; // OpenCode 2.x: o padrão vem na opção "model"
     idsModelos = (s.models?.availableModels || []).map((m) => m.modelId).filter(Boolean);
     if (Array.isArray(s.configOptions)) opcoesConfig = s.configOptions;
     if (ehAdaptador) { await prenderModo(); await aplicarModelo(true); } // sempre: o load não guarda modo, modelo nem esforço

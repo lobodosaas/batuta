@@ -29,30 +29,72 @@ test('W10: shell vira Bash com o comando INTEIRO da chamada, não os pedaços do
   assert.deepEqual(e, [{ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'ls && touch escondido.txt' }, cwd: CWD }]);
 });
 
-test('W10: shell sem a chamada conhecida junta os pedaços (nada passa sem ser lido)', () => {
+test('W10: shell sem a chamada conhecida é negado (a pasta do comando não pode ser conferida)', () => {
   const e = entradasDoPedido(pedido('c1', 'shell', ['ls', 'touch x']).data, null, { cwd: CWD });
-  assert.equal(e[0].tool_input.command, 'ls && touch x');
+  assert.match(e.negar, /chamada/);
 });
 
-test('W10: escrita vira Write com caminho e conteúdo; edição sem conteúdo leva os arquivos do pedido', () => {
+test('W10: shell em outra pasta é negado; na pasta da sessão passa à política', () => {
+  const fora = entradasDoPedido(pedido('c1', 'shell', ['touch a.js']).data, { nome: 'shell', input: { command: 'touch a.js', workdir: `${CWD}/.agy-sdlc/wt/x/dev-1` } }, { cwd: CWD });
+  assert.match(fora.negar, /pasta/);
+  const relativa = entradasDoPedido(pedido('c1', 'shell', ['ls']).data, { nome: 'shell', input: { command: 'ls', workdir: 'sub' } }, { cwd: CWD });
+  assert.match(relativa.negar, /pasta/);
+  const mesma = entradasDoPedido(pedido('c1', 'shell', ['ls']).data, { nome: 'shell', input: { command: 'ls', workdir: `${CWD}/` } }, { cwd: CWD });
+  assert.equal(mesma[0].tool_input.command, 'ls');
+  const sem = entradasDoPedido(pedido('c1', 'shell', ['ls']).data, { nome: 'shell', input: { command: 'ls' } }, { cwd: CWD });
+  assert.equal(sem[0].tool_name, 'Bash');
+});
+
+test('W10: escrita vira Write com caminho e conteúdo, e só a ferramenta write', () => {
   const w = entradasDoPedido(pedido('c2', 'edit', ['criado.txt']).data, { nome: 'write', input: { path: `${CWD}/criado.txt`, content: 'ola' } }, { cwd: CWD });
   assert.deepEqual(w, [{ hook_event_name: 'PreToolUse', tool_name: 'Write', tool_input: { file_path: `${CWD}/criado.txt`, content: 'ola' }, cwd: CWD }]);
+  const comArquivos = entradasDoPedido(pedido('c2', 'edit', ['criado.txt'], { metadata: { files: [{ file: 'criado.txt' }] } }).data, { nome: 'write', input: { path: `${CWD}/criado.txt`, content: 'ola' } }, { cwd: CWD });
+  assert.equal(comArquivos[0].tool_name, 'Write');
+});
+
+test('W10: edição cujo conteúdo novo não dá para ler é negada (a política confere o conteúdo)', () => {
   const p = entradasDoPedido(pedido('c3', 'edit', ['a.js', 'docs/b.md'], { metadata: { files: [{ file: 'a.js' }, { file: 'docs/b.md' }] } }).data, { nome: 'patch', input: { patch: '...' } }, { cwd: CWD });
-  assert.deepEqual(p.map((x) => [x.tool_name, x.tool_input.file_path]), [['Edit', `${CWD}/a.js`], ['Edit', `${CWD}/docs/b.md`]]);
+  assert.match(p.negar, /write/);
+  const semChamada = entradasDoPedido(pedido('c3', 'edit', ['a.js']).data, null, { cwd: CWD });
+  assert.match(semChamada.negar, /write/);
+  const outroNome = entradasDoPedido(pedido('c3', 'edit', ['a.js']).data, { nome: 'edit', input: { path: `${CWD}/a.js`, content: 'x' } }, { cwd: CWD });
+  assert.match(outroNome.negar, /write/, 'path e content em outra ferramenta não viram Write');
+});
+
+test('W10: caminho da chamada diferente do arquivo do pedido é negado (escrita e leitura)', () => {
+  const w = entradasDoPedido(pedido('c2', 'edit', ['VISION.md']).data, { nome: 'write', input: { path: `${CWD}/docs/ok.md`, content: 'x' } }, { cwd: CWD });
+  assert.match(w.negar, /não confere/);
+  const dois = entradasDoPedido(pedido('c2', 'edit', ['docs/ok.md'], { metadata: { files: [{ file: 'docs/ok.md' }, { file: 'VISION.md' }] } }).data, { nome: 'write', input: { path: `${CWD}/docs/ok.md`, content: 'x' } }, { cwd: CWD });
+  assert.match(dois.negar, /não confere/);
+  const r = entradasDoPedido(pedido('c4', 'read', ['.agy-sdlc/segredos/x']).data, { nome: 'read', input: { path: `${CWD}/leia.txt` } }, { cwd: CWD });
+  assert.match(r.negar, /não confere/);
 });
 
 test('W10: leitura e busca usam o caminho do pedido', () => {
   const r = entradasDoPedido(pedido('c4', 'read', ['leia.txt']).data, { nome: 'read', input: { path: `${CWD}/leia.txt` } }, { cwd: CWD });
   assert.deepEqual(r[0], { hook_event_name: 'PreToolUse', tool_name: 'Read', tool_input: { file_path: `${CWD}/leia.txt` }, cwd: CWD });
+  const semChamada = entradasDoPedido(pedido('c4', 'read', ['a.txt', 'b.txt']).data, null, { cwd: CWD });
+  assert.deepEqual(semChamada.map((x) => x.tool_input.file_path), [`${CWD}/a.txt`, `${CWD}/b.txt`]);
   const g = entradasDoPedido(pedido('c5', 'grep', ['src']).data, { nome: 'grep', input: { pattern: 'x', path: 'src' } }, { cwd: CWD });
   assert.deepEqual([g[0].tool_name, g[0].tool_input.path], ['Grep', `${CWD}/src`]);
 });
 
-test('W10: ferramenta MCP leva o nome no formato da política; servidor desconhecido não ganha nome de MCP', () => {
+test('W10: ferramenta MCP de servidor conhecido leva o nome da política; o resto é negado aqui mesmo', () => {
   const m = entradasDoPedido(pedido('c6', 'batuta_entregar_resultado', ['*']).data, { nome: 'execute', input: { code: 'tools.batuta.entregar_resultado({})' } }, { cwd: CWD, mcps: ['batuta', 'navegador'] });
   assert.equal(m[0].tool_name, 'mcp__batuta__entregar_resultado');
+  const longo = entradasDoPedido(pedido('c6', 'batuta_x_y', ['*']).data, null, { cwd: CWD, mcps: ['batuta', 'batuta_x'] });
+  assert.equal(longo[0].tool_name, 'mcp__batuta_x__y', 'o servidor de nome mais longo ganha');
   const d = entradasDoPedido(pedido('c7', 'kaneo_whoami', ['*']).data, null, { cwd: CWD, mcps: ['batuta'] });
-  assert.equal(d[0].tool_name, 'kaneo_whoami', 'vai como está: a política nega o que não reconhece');
+  assert.match(d.negar, /não reconhecid/);
+  assert.match(entradasDoPedido(pedido('c7', 'batuta_', ['*']).data, null, { cwd: CWD, mcps: ['batuta'] }).negar, /não reconhecid/);
+  assert.match(entradasDoPedido(pedido('c7', 'acao_nova', ['*']).data, null, { cwd: CWD }).negar, /não reconhecid/);
+});
+
+test('W10: pergunta ao dono e lista de tarefas são internas (não leem, não escrevem, não rodam comando)', () => {
+  for (const a of ['question', 'todowrite', 'todoread']) {
+    const e = entradasDoPedido(pedido('c9', a, ['*']).data, null, { cwd: CWD });
+    assert.equal(e[0].tool_name, 'TodoWrite', a);
+  }
 });
 
 test('W10: subagente é negado sem consultar a política (o orquestrador delega pelo hub)', () => {

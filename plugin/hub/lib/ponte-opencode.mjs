@@ -3,14 +3,17 @@
 // vira a MESMA entrada de hook de Claude e Codex (ponte-tui.mjs → executarPonte → política do papel), e os outros eventos
 // viram os passos que o Estúdio já acompanha (início, pedido do dono, ferramenta, fim de turno).
 // Sem E/S de rede: quem escuta o servidor e manda a resposta é hub/ponte-opencode.mjs. Formatos medidos no OpenCode 2.4.5.
-import { isAbsolute, join } from 'node:path';
+import { isAbsolute, join, resolve } from 'node:path';
 import { executarPonte } from './ponte-tui.mjs';
 
 /** Regra da sessão do orquestrador: tudo pede permissão. Vale por cima das regras liberadas do agente do dono. */
 export const REGRAS_DA_SESSAO = [{ action: '*', resource: '*', effect: 'ask' }];
 
 const BUSCAS = { glob: 'Glob', grep: 'Grep', list: 'LS' };
+/** Ações internas do OpenCode que não leem arquivo, não escrevem nem rodam comando (como as INTERNAS da ponte-tui). */
+const INTERNAS_OC = new Set(['question', 'todowrite', 'todoread']);
 const noCwd = (p, cwd) => (typeof p === 'string' && p && !isAbsolute(p) && cwd ? join(cwd, p) : p);
+const normal = (p, cwd) => resolve(String(noCwd(p, cwd)));
 const pre = (cwd, tool_name, tool_input) => ({ hook_event_name: 'PreToolUse', tool_name, tool_input, cwd });
 
 /** Nome da ferramenta MCP no formato da política (`mcp__servidor__ferramenta`), ou null se o servidor não é um dos conhecidos. */
@@ -19,10 +22,18 @@ function nomeMcp(acao, mcps = []) {
   return servidor ? `mcp__${servidor}__${acao.slice(servidor.length + 1)}` : null;
 }
 
+/** Arquivos que o pedido declara (resources e metadata.files), resolvidos na pasta da sessão, sem repetição. */
+function declarados(pedido, cwd) {
+  const recursos = Array.isArray(pedido?.resources) ? pedido.resources : [];
+  const arquivos = Array.isArray(pedido?.metadata?.files) ? pedido.metadata.files.map((f) => f?.file) : [];
+  return [...new Set([...recursos, ...arquivos].filter((f) => typeof f === 'string' && f && f !== '*').map((f) => normal(f, cwd)))];
+}
+const NAO_CONFERE = 'o arquivo da chamada não confere com o arquivo do pedido de permissão.';
+
 /**
- * Pedido de permissão do OpenCode → entradas de PreToolUse (uma por arquivo, numa edição de vários), ou `{ negar }` para
- * o que nunca passa. `chamada` é a ferramenta que originou o pedido (`{ nome, input }`), quando conhecida: o pedido traz o
- * comando em pedaços, e a política precisa do comando inteiro.
+ * Pedido de permissão do OpenCode → entradas de PreToolUse, ou `{ negar }` para o que não passa. `chamada` é a ferramenta
+ * que originou o pedido (`{ nome, input }`), quando conhecida: o pedido traz o comando em pedaços e sem a pasta, e a
+ * política precisa do comando inteiro e da pasta. Falha fechada: o que não se reconhece ou não se consegue conferir é negado.
  * @param {{action:string, resources?:string[], metadata?:object}} pedido
  * @param {{nome?:string, input?:object}|null} chamada
  * @param {{cwd:string, mcps?:string[]}} o
@@ -30,21 +41,41 @@ function nomeMcp(acao, mcps = []) {
 export function entradasDoPedido(pedido, chamada, o) {
   const cwd = o?.cwd;
   const acao = String(pedido?.action || '');
-  const recursos = Array.isArray(pedido?.resources) ? pedido.resources.map(String) : [];
-  const input = chamada?.input && typeof chamada.input === 'object' ? chamada.input : {};
-  if (acao === 'subagent') return { negar: 'o orquestrador não abre subagente no OpenCode: delegue ao time pelo hub (HUB stage, HUB orquestrar).' };
-  if (acao === 'shell') return [pre(cwd, 'Bash', { command: typeof input.command === 'string' && input.command ? input.command : recursos.join(' && ') })];
-  if (acao === 'edit') {
-    if (typeof input.path === 'string' && typeof input.content === 'string') return [pre(cwd, 'Write', { file_path: noCwd(input.path, cwd), content: input.content })];
-    const arquivos = (Array.isArray(pedido?.metadata?.files) ? pedido.metadata.files.map((f) => f?.file) : []).filter((f) => typeof f === 'string' && f);
-    return (arquivos.length ? arquivos : recursos).map((f) => pre(cwd, 'Edit', { file_path: noCwd(f, cwd) }));
+  const input = chamada?.input && typeof chamada.input === 'object' ? chamada.input : null;
+  if (acao === 'subagent') return { negar: 'o orquestrador não abre subagente no OpenCode: delegue ao time pelo hub.' };
+  if (INTERNAS_OC.has(acao)) return [pre(cwd, 'TodoWrite', {})];
+  if (acao === 'shell') {
+    // A política lê os caminhos do comando a partir da pasta da sessão: comando em outra pasta escaparia dela.
+    if (!input || typeof input.command !== 'string' || !input.command) return { negar: 'comando sem a chamada de origem: a pasta e o texto inteiro não podem ser conferidos. Repita o comando.' };
+    if (input.workdir != null && (!isAbsolute(String(input.workdir)) || normal(input.workdir, cwd) !== normal(cwd, cwd))) return { negar: 'o orquestrador só roda comando na pasta do projeto: use o caminho dentro do comando, sem trocar de pasta.' };
+    return [pre(cwd, 'Bash', { command: input.command })];
   }
-  if (acao === 'read') return (typeof input.path === 'string' ? [input.path] : recursos).map((f) => pre(cwd, 'Read', { file_path: noCwd(f, cwd) }));
-  if (BUSCAS[acao]) return [pre(cwd, BUSCAS[acao], BUSCAS[acao] === 'LS' ? { file_path: noCwd(input.path ?? recursos[0], cwd) } : { path: noCwd(input.path ?? recursos[0], cwd), pattern: input.pattern })];
-  if (acao === 'webfetch') return [pre(cwd, 'WebFetch', { url: input.url ?? recursos[0] })];
+  if (acao === 'edit') {
+    // A política confere o conteúdo novo (scripts, intent, chaves do dono): só passa a escrita do arquivo inteiro.
+    if (chamada?.nome !== 'write' || typeof input?.path !== 'string' || typeof input?.content !== 'string') return { negar: 'no OpenCode o orquestrador grava arquivo só pela ferramenta write, com o conteúdo inteiro (a política confere o texto novo).' };
+    const decl = declarados(pedido, cwd);
+    if (decl.length && (decl.length !== 1 || decl[0] !== normal(input.path, cwd))) return { negar: NAO_CONFERE };
+    return [pre(cwd, 'Write', { file_path: noCwd(input.path, cwd), content: input.content })];
+  }
+  if (acao === 'read') {
+    const decl = declarados(pedido, cwd);
+    if (typeof input?.path === 'string') {
+      if (decl.length && (decl.length !== 1 || decl[0] !== normal(input.path, cwd))) return { negar: NAO_CONFERE };
+      return [pre(cwd, 'Read', { file_path: noCwd(input.path, cwd) })];
+    }
+    if (!decl.length) return { negar: 'leitura sem arquivo declarado.' };
+    return decl.map((f) => pre(cwd, 'Read', { file_path: f }));
+  }
+  if (BUSCAS[acao]) {
+    const onde = noCwd(input?.path ?? (Array.isArray(pedido?.resources) ? pedido.resources[0] : undefined), cwd);
+    return [pre(cwd, BUSCAS[acao], BUSCAS[acao] === 'LS' ? { file_path: onde } : { path: onde, pattern: input?.pattern })];
+  }
+  if (acao === 'webfetch') return [pre(cwd, 'WebFetch', { url: input?.url ?? pedido?.resources?.[0] })];
   if (acao === 'websearch') return [pre(cwd, 'WebSearch', {})];
-  // MCP de servidor conhecido leva o nome da política; o resto vai como está (a política nega o que não reconhece).
-  return [pre(cwd, nomeMcp(acao, o?.mcps) || acao, input)];
+  // MCP só de servidor conhecido (a política ainda decide pela lista do papel); qualquer outra ação é negada aqui.
+  const mcp = nomeMcp(acao, o?.mcps);
+  if (mcp) return [pre(cwd, mcp, input || {})];
+  return { negar: `ferramenta ou servidor MCP não reconhecido pelo hub: ${acao.slice(0, 80)}.` };
 }
 
 /**
@@ -75,7 +106,7 @@ export function criarTradutor(o) {
   const esquecer = () => { if (chamadas.size > 400) for (const k of [...chamadas.keys()].slice(0, 200)) chamadas.delete(k); };
   const posFerramenta = (c, falhou, saida) => {
     const p = entradasDoPedido({ action: acaoDaFerramenta(c.nome), resources: [] }, c, o);
-    const base = Array.isArray(p) && p[0] ? p[0] : { tool_name: c.nome || '', tool_input: c.input || {} };
+    const base = Array.isArray(p) && p[0] ? p[0] : { tool_name: String(c.nome || ''), tool_input: {} };
     hook({ hook_event_name: 'PostToolUse', tool_name: base.tool_name, tool_input: base.tool_input, cwd: o.cwd, tool_response: falhou ? { is_error: true, saida } : {} });
   };
   return {
@@ -85,7 +116,7 @@ export function criarTradutor(o) {
       const d = e?.data;
       if (!d || d.sessionID !== o.sessao) return null;
       switch (e.type) {
-        case 'session.tool.input.started': chamadas.set(d.id, { nome: d.name, input: {} }); esquecer(); return null;
+        case 'session.tool.input.started': chamadas.set(d.id, { nome: d.name, input: null }); esquecer(); return null;
         case 'session.tool.called': chamadas.set(d.id, { nome: chamadas.get(d.id)?.nome, input: d.input }); return null;
         case 'permission.asked': {
           const entradas = entradasDoPedido(d, chamadas.get(d.source?.id) || null, o);
@@ -110,6 +141,5 @@ export function criarTradutor(o) {
 /** Nome da ferramenta do OpenCode → ação do pedido de permissão correspondente (para o registro do passo). */
 function acaoDaFerramenta(nome) {
   const n = String(nome || '').toLowerCase();
-  if (n === 'write' || n === 'edit' || n === 'patch') return 'edit';
-  return n;
+  return n === 'write' ? 'edit' : n;
 }

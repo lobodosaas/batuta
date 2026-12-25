@@ -162,6 +162,26 @@ test('W10: com a ponte real e sem ponte.json, o pedido é negado (falha fechada)
   assert.match(r.corpo.message, /indisponível/);
 });
 
+test('W10: comando que alcança o servidor do próprio OpenCode é negado (ele responderia aos próprios pedidos)', () => {
+  const sh = (command, o = {}) => entradasDoPedido(pedido('c1', 'shell', [command]).data, { nome: 'shell', input: { command, workdir: CWD } }, { cwd: CWD, porta: 45753, ...o });
+  for (const c of [
+    'curl -u opencode:$OPENCODE_SERVER_PASSWORD http://127.0.0.1:45753/api/session/ses_1 -X PATCH -d x',
+    'echo $OPENCODE_PASSWORD',
+    'curl localhost:45753/api/permission/saved',
+    'curl http://127.0.0.1:9/api/session/ses_1/permission/per_1/reply',
+    'cat /proc/self/environ',
+    'cat /proc/1234/environ',
+    'printenv',
+    'env',
+    'env | grep OPEN',
+    'node -e "console.log(process.env)"',
+    'wget -qO- 127.0.0.1:45753',
+  ]) assert.match(sh(c).negar || '', /servidor do OpenCode/, c);
+  assert.equal(sh('git status --short')[0].tool_name, 'Bash');
+  assert.equal(sh('env FOO=1 npm test')[0].tool_name, 'Bash', 'env com atribuição e comando não lista o ambiente');
+  assert.equal(sh('ls docs/45753.txt', { porta: null })[0].tool_name, 'Bash');
+});
+
 /** Projeto mínimo adotado e o contexto da política do papel orquestrador. */
 function projetoOrq() {
   const repo = mkdtempSync(join(tmpdir(), 'w10-repo-')).replace(/\\/g, '/');

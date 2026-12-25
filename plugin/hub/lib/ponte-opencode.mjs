@@ -28,7 +28,24 @@ function declarados(pedido, cwd) {
   const arquivos = Array.isArray(pedido?.metadata?.files) ? pedido.metadata.files.map((f) => f?.file) : [];
   return [...new Set([...recursos, ...arquivos].filter((f) => typeof f === 'string' && f && f !== '*').map((f) => normal(f, cwd)))];
 }
-const NAO_CONFERE = 'o arquivo da chamada não confere com o arquivo do pedido de permissão.';
+/**
+ * O comando alcança o servidor do OpenCode do orquestrador? Com a senha dele o agente responderia aos próprios pedidos de
+ * permissão ou trocaria a regra da sessão. Negado por texto, antes da política: o nome da senha, a listagem do ambiente do
+ * processo (o shell da ferramenta pode herdá-la), as rotas de sessão e permissão e a porta do servidor.
+ */
+export function alcancaOServidor(comando, porta) {
+  const c = String(comando || '');
+  if (/OPENCODE_(SERVER_)?PASSWORD/i.test(c)) return true;
+  if (/\/proc\/[^/\s]+\/environ\b/.test(c)) return true;
+  if (/(^|[;&|(`]|\$\()\s*(printenv|export\s+-p|declare\s+-[xp]|set)\b/.test(c)) return true;
+  if (/(^|[;&|(`]|\$\()\s*env\s*($|[;&|)>])/.test(c)) return true; // `env` puro lista o ambiente; `env A=1 cmd` roda um comando
+  if (/process\.env\b(?!\.[A-Za-z_])|os\.environ\b(?!\[)|\bENV\.to_h\b|getenv\(\)/.test(c)) return true;
+  if (/\/api\/(session|permission|event)\b/.test(c)) return true;
+  if (porta && new RegExp(`(^|[^0-9])${Number(porta)}([^0-9]|$)`).test(c) && /(127\.0\.0\.1|localhost|\[?::1\]?|0\.0\.0\.0)/i.test(c)) return true;
+  return false;
+}
+
+const NAO_CONFERE ='o arquivo da chamada não confere com o arquivo do pedido de permissão.';
 
 /**
  * Pedido de permissão do OpenCode → entradas de PreToolUse, ou `{ negar }` para o que não passa. `chamada` é a ferramenta
@@ -48,6 +65,7 @@ export function entradasDoPedido(pedido, chamada, o) {
     // A política lê os caminhos do comando a partir da pasta da sessão: comando em outra pasta escaparia dela.
     if (!input || typeof input.command !== 'string' || !input.command) return { negar: 'comando sem a chamada de origem: a pasta e o texto inteiro não podem ser conferidos. Repita o comando.' };
     if (input.workdir != null && (!isAbsolute(String(input.workdir)) || normal(input.workdir, cwd) !== normal(cwd, cwd))) return { negar: 'o orquestrador só roda comando na pasta do projeto: use o caminho dentro do comando, sem trocar de pasta.' };
+    if (alcancaOServidor(input.command, o?.porta)) return { negar: 'o comando alcança o servidor do OpenCode do orquestrador (senha, ambiente do processo, rotas ou porta dele): negado.' };
     return [pre(cwd, 'Bash', { command: input.command })];
   }
   if (acao === 'edit') {

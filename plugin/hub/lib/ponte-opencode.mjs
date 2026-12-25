@@ -10,7 +10,7 @@
 // arquivo, que rodam dentro do servidor e passam pela política com o caminho conferido.
 // Sem E/S de rede: quem escuta o servidor e manda a resposta é hub/ponte-opencode.mjs. Formatos medidos no OpenCode 2.4.5.
 import { realpathSync } from 'node:fs';
-import { isAbsolute, join, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { executarPonte } from './ponte-tui.mjs';
 
 /** Regra da sessão do orquestrador: tudo pede permissão. Vale por cima das regras liberadas do agente do dono. */
@@ -20,9 +20,12 @@ const BUSCAS = { glob: 'Glob', grep: 'Grep', list: 'LS' };
 /** Ações internas do OpenCode que não leem arquivo, não escrevem nem rodam comando (como as INTERNAS da ponte-tui). */
 const INTERNAS_OC = new Set(['question', 'todowrite', 'todoread']);
 /** Ferramentas do OpenCode que só rodam depois de um pedido de permissão liberado pela ponte (nome no evento da chamada). */
-const COM_PEDIDO = new Set(['shell', 'bash', 'write', 'edit', 'patch', 'apply_patch', 'multiedit', 'read', 'grep', 'glob', 'list', 'webfetch', 'websearch', 'execute', 'subagent', 'task']);
+// `execute` (o código que chama as ferramentas MCP) fica de fora: sem chamada de ferramenta dentro ele não pede nada, e cada
+// ferramenta chamada por ele pede a sua permissão.
+const COM_PEDIDO = new Set(['shell', 'bash', 'write', 'edit', 'patch', 'apply_patch', 'multiedit', 'read', 'grep', 'glob', 'list', 'webfetch', 'subagent', 'task']);
 const SEM_SHELL = 'o orquestrador OpenCode não roda comando de shell (a senha do servidor do OpenCode ficaria ao alcance do comando). Use as ferramentas do canal batuta (MCP) para o hub e as de leitura, busca e escrita de arquivo.';
 const NAO_CONFERE = 'o arquivo da chamada não confere com o arquivo do pedido de permissão.';
+const FORA = 'fica fora das pastas do orquestrador (o projeto e os procedimentos do plugin). A política do papel não limita a pasta: sem shell, quem limita é a ponte.';
 const NEGA_PROCESSO = 'alcança /proc ou a raiz do sistema (o ambiente dos processos guarda a senha do servidor do OpenCode): negado.';
 
 const noCwd = (p, cwd) => (typeof p === 'string' && p && !isAbsolute(p) && cwd ? join(cwd, p) : p);
@@ -56,6 +59,27 @@ function caminhoDoProcesso(p, cwd, { raiz = false } = {}) {
   return emProc(escrito) || emProc(real) || (raiz && (escrito === '/' || real === '/'));
 }
 
+/**
+ * Caminho real: segue os links do trecho que existe e mantém o resto (arquivo novo numa pasta que existe). É este o
+ * caminho que vai à política: um link dentro de docs/ apontando para .git/hooks ou para fora do projeto não a engana.
+ */
+function caminhoReal(p, cwd) {
+  const escrito = normal(p, cwd);
+  const resto = [];
+  for (let base = escrito; ;) {
+    try { return join(realpathSync(base), ...resto); } catch { /* ainda não existe: sobe uma pasta */ }
+    const pai = dirname(base);
+    if (pai === base) return escrito;
+    resto.unshift(basename(base));
+    base = pai;
+  }
+}
+/** O caminho real `p` fica dentro de alguma das pastas (também pelo caminho real delas)? Sem lista, vale a pasta da sessão. */
+function dentroDe(p, raizes, cwd) {
+  const lista = Array.isArray(raizes) && raizes.length ? raizes : [cwd];
+  return lista.some((r) => { const rr = caminhoReal(r, cwd); return p === rr || p.startsWith(rr.endsWith(sep) ? rr : rr + sep); });
+}
+
 /** Padrão de busca que sai da pasta da busca: absoluto, ou com `..` em algum pedaço. A pasta é o que a política confere. */
 const padraoSai = (padrao) => typeof padrao === 'string' && (isAbsolute(padrao) || /(^|[\\/])\.\.([\\/]|$)/.test(padrao));
 
@@ -74,7 +98,8 @@ function urlDoServidor(url, porta) {
  * Falha fechada: o que não se reconhece ou não se consegue conferir é negado.
  * @param {{action:string, resources?:string[], metadata?:object}} pedido
  * @param {{nome?:string, input?:object}|null} chamada
- * @param {{cwd:string, mcps?:string[], porta?:number}} o
+ * @param {{cwd:string, mcps?:string[], porta?:number, leitura?:string[], escrita?:string[]}} o `leitura` e `escrita`: pastas onde o
+ *   orquestrador lê e grava (sem a lista, a pasta da sessão); o caminho conferido é o real, com os links seguidos.
  */
 export function entradasDoPedido(pedido, chamada, o) {
   const cwd = o?.cwd;
@@ -89,17 +114,23 @@ export function entradasDoPedido(pedido, chamada, o) {
     const decl = declarados(pedido, cwd);
     if (decl.length && (decl.length !== 1 || decl[0] !== normal(input.path, cwd))) return { negar: NAO_CONFERE };
     if (caminhoDoProcesso(input.path, cwd)) return { negar: `a escrita ${NEGA_PROCESSO}` };
-    return [pre(cwd, 'Write', { file_path: noCwd(input.path, cwd), content: input.content })];
+    const real = caminhoReal(input.path, cwd);
+    if (!dentroDe(real, o?.escrita, cwd)) return { negar: `o arquivo ${FORA}` };
+    return [pre(cwd, 'Write', { file_path: real, content: input.content })];
   }
   if (acao === 'read') {
     const decl = declarados(pedido, cwd);
     if ([input?.path, ...decl].some((f) => caminhoDoProcesso(f, cwd))) return { negar: `a leitura ${NEGA_PROCESSO}` };
     if (typeof input?.path === 'string') {
       if (decl.length && (decl.length !== 1 || decl[0] !== normal(input.path, cwd))) return { negar: NAO_CONFERE };
-      return [pre(cwd, 'Read', { file_path: noCwd(input.path, cwd) })];
+      const real = caminhoReal(input.path, cwd);
+      if (!dentroDe(real, o?.leitura, cwd)) return { negar: `o arquivo ${FORA}` };
+      return [pre(cwd, 'Read', { file_path: real })];
     }
     if (!decl.length) return { negar: 'leitura sem arquivo declarado.' };
-    return decl.map((f) => pre(cwd, 'Read', { file_path: f }));
+    const reais = decl.map((f) => caminhoReal(f, cwd));
+    if (reais.some((f) => !dentroDe(f, o?.leitura, cwd))) return { negar: `o arquivo ${FORA}` };
+    return reais.map((f) => pre(cwd, 'Read', { file_path: f }));
   }
   if (BUSCAS[acao]) {
     // A raiz da busca vem da chamada (o pedido traz o padrão, não a pasta); sem pasta, a ferramenta busca na do projeto.
@@ -109,7 +140,9 @@ export function entradasDoPedido(pedido, chamada, o) {
     // No grep o `pattern` é a expressão procurada; o filtro de arquivos vem em include/glob. No glob o `pattern` é o caminho.
     const filtros = BUSCAS[acao] === 'Grep' ? [input.include, input.glob] : [input.pattern];
     if (filtros.some(padraoSai)) return { negar: 'o padrão da busca sai da pasta da busca (caminho absoluto ou ..): passe a pasta no campo de pasta e o padrão dentro dela.' };
-    return [pre(cwd, BUSCAS[acao], BUSCAS[acao] === 'LS' ? { file_path: onde } : { path: onde, pattern: input.pattern })];
+    const real = caminhoReal(onde, cwd);
+    if (!dentroDe(real, o?.leitura, cwd)) return { negar: `a pasta da busca ${FORA}` };
+    return [pre(cwd, BUSCAS[acao], BUSCAS[acao] === 'LS' ? { file_path: real } : { path: real, pattern: input.pattern })];
   }
   if (acao === 'webfetch') {
     const url = input?.url ?? pedido?.resources?.[0];
@@ -193,13 +226,16 @@ export function criarTradutor(o) {
         case 'session.tool.succeeded': {
           const c = chamadas.get(d.id); chamadas.delete(d.id);
           const nome = String(c?.nome || '').toLowerCase();
-          // Ferramenta que só roda com pedido e rodou sem a ponte ter liberado: a regra da sessão foi contornada.
-          if (COM_PEDIDO.has(nome) && !comLiberacao.delete(d.id)) return { violacao: `a ferramenta ${nome} rodou sem pedido de permissão liberado pela ponte do hub` };
+          // Ferramenta que só roda com pedido (ou chamada que a ponte nem viu começar) e rodou sem a ponte ter liberado: a regra da sessão foi contornada.
+          if (!comLiberacao.delete(d.id) && (!c || COM_PEDIDO.has(nome))) return { violacao: `a ferramenta ${nome || '(desconhecida)'} rodou sem pedido de permissão liberado pela ponte do hub` };
           if (c) posFerramenta(c, false, '');
           return null;
         }
         case 'session.tool.failed': {
-          const c = chamadas.get(d.id); chamadas.delete(d.id); comLiberacao.delete(d.id);
+          const c = chamadas.get(d.id); chamadas.delete(d.id);
+          const nome = String(c?.nome || '').toLowerCase();
+          // Falhou DEPOIS de rodar: vale a mesma régua da que deu certo.
+          if (!comLiberacao.delete(d.id) && d.executed === true && d.error?.type !== 'permission.rejected' && (!c || COM_PEDIDO.has(nome))) return { violacao: `a ferramenta ${nome || '(desconhecida)'} rodou sem pedido de permissão liberado pela ponte do hub` };
           if (c && d.error?.type !== 'permission.rejected') posFerramenta(c, true, String(d.error?.message || '').slice(0, 600)); // a negação já foi registrada no pedido
           return null;
         }

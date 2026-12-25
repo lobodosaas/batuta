@@ -5,7 +5,8 @@
 // Uso: node ponte-opencode.mjs <abertura.json>   (arquivo privado gravado pelo Estúdio; a senha nunca passa por argumento)
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { closeSync, openSync } from 'node:fs';
+import { closeSync, mkdirSync, openSync, readdirSync, renameSync, unlinkSync } from 'node:fs';
+import { join } from 'node:path';
 import { createServer } from 'node:net';
 import { REGRAS_DA_SESSAO, criarTradutor } from './lib/ponte-opencode.mjs';
 import { anexarJsonl, gravarJson, lerJson } from './lib/util.mjs';
@@ -42,7 +43,8 @@ const api = async (metodo, caminho, corpo) => {
 const log = a.log ? openSync(a.log, 'a', 0o600) : 'ignore';
 const servidor = spawn(bin[0], [...bin.slice(1), 'serve', '--stdio', '--port', String(porta), '--hostname', '127.0.0.1'], {
   cwd: a.cwd, stdio: ['pipe', log, log], windowsHide: true,
-  env: { ...ambiente, OPENCODE_SERVER_PASSWORD: senha, OPENCODE_CONFIG_CONTENT: JSON.stringify(a.config || {}), OPENCODE_DISABLE_AUTOUPDATE: '1' },
+  // A configuração (canal MCP com o token, instruções) vai por ARQUIVO privado: no ambiente, os processos filhos a herdariam.
+  env: { ...ambiente, OPENCODE_SERVER_PASSWORD: senha, ...(a.arqConfig ? { OPENCODE_CONFIG: a.arqConfig } : {}), OPENCODE_DISABLE_AUTOUPDATE: '1' },
 });
 let tui = null;
 let saindo = false;
@@ -116,7 +118,7 @@ const aoNegar = ({ ferramenta, alvo, motivo }) => {
   if (a.eventosRun) anexarJsonl(a.eventosRun, { t: new Date().toISOString(), tipo: 'permissao', ferramenta, alvo, decisao: 'negar', regra: 'ponte-opencode', via: 'ponte', motivo });
   if (arqEventosDaPonte) anexarJsonl(arqEventosDaPonte, { t: Date.now(), ev: 'negado', ferramenta, regra: 'ponte-opencode' });
 };
-const tradutor = criarTradutor({ sessao, cwd: a.cwd, arqPonte: a.arqPonte, mcps: Array.isArray(a.mcps) ? a.mcps : [], porta, aoNegar });
+const tradutor = criarTradutor({ sessao, cwd: a.cwd, arqPonte: a.arqPonte, mcps: Array.isArray(a.mcps) ? a.mcps : [], porta, aoNegar, leitura: Array.isArray(a.leitura) ? a.leitura : null, escrita: Array.isArray(a.escrita) ? a.escrita : null });
 tradutor.iniciar(retomada ? 'resume' : 'startup');
 
 // Vigia: não depende de pedido de permissão (com a regra trocada o OpenCode nem pergunta). Três leituras seguidas sem
@@ -153,6 +155,31 @@ const tratar = async (e) => {
   if (r?.violacao) { await vigiar(); return violacao(r.violacao); }
   if (r) await responder(r);
 };
+
+// Entrada: o Estúdio entrega as mensagens para o orquestrador em arquivos (um por mensagem, na ordem do nome) e a ponte
+// as envia pela API da sessão. Colar na tela dependeria de adivinhar a caixa de digitação do OpenCode, e um Enter a mais
+// responderia a um pedido de permissão aberto.
+if (a.entrada) {
+  mkdirSync(a.entrada, { recursive: true, mode: 0o700 });
+  const tentativas = new Map();
+  let entregando = false;
+  const entregar = async () => {
+    if (saindo || entregando) return;
+    entregando = true;
+    try {
+      for (const nome of readdirSync(a.entrada).filter((n) => n.endsWith('.json')).sort()) {
+        const arq = join(a.entrada, nome);
+        const texto = lerJson(arq, null)?.texto;
+        let ok = typeof texto !== 'string' || !texto.trim(); // ilegível ou vazio: sai da fila
+        if (!ok) { try { ok = (await api('POST', `/api/session/${encodeURIComponent(sessao)}/prompt`, { text: texto })).ok; } catch { ok = false; } }
+        const n = (tentativas.get(nome) || 0) + 1;
+        if (ok || n >= 5) { tentativas.delete(nome); try { if (ok) unlinkSync(arq); else renameSync(arq, `${arq}.falhou`); } catch { /* já saiu */ } } else tentativas.set(nome, n);
+        if (!ok) break; // a ordem das mensagens vale
+      }
+    } catch { /* pasta saindo */ } finally { entregando = false; }
+  };
+  setInterval(entregar, 400).unref?.();
+}
 
 // Escuta os eventos. A escuta abre ANTES da conferência (o que acontecer durante ela fica na fila da conexão); a cada
 // (re)conexão a vigia roda e os pedidos que ficaram abertos são negados (a chamada de origem se perdeu).

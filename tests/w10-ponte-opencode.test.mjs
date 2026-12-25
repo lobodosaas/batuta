@@ -143,7 +143,8 @@ test('W10: ferramenta que falha chega como falha; a recusa de permissão não vi
   const vistos = [];
   const t = criarTradutor({ sessao: SES, cwd: CWD, arqPonte: '/x/ponte.json', executar: (txt) => { vistos.push(JSON.parse(txt)); return permite(); } });
   for (const e of leitura('c1', 'nao-existe.txt')) t.evento(e);
-  t.evento({ type: 'session.tool.failed', data: { sessionID: SES, id: 'c1', error: { type: 'tool.error', message: 'arquivo não existe' }, executed: true } });
+  t.evento(pedido('c1', 'read', ['nao-existe.txt']));
+  assert.equal(t.evento({ type: 'session.tool.failed', data: { sessionID: SES, id: 'c1', error: { type: 'tool.error', message: 'arquivo não existe' }, executed: true } }), null);
   assert.equal(vistos.at(-1).tool_response.is_error, true);
   const antes = vistos.length;
   for (const e of chamada('c2', 'shell', { command: 'touch x', workdir: CWD })) t.evento(e);
@@ -231,6 +232,48 @@ test('W10: ferramenta que rodou sem pedido liberado pela ponte é violação (a 
   // Ferramenta interna, que o OpenCode roda sem pedir.
   for (const e of chamada('c5', 'todowrite', { todos: [] })) t.evento(e);
   assert.equal(rodou('c5'), null);
+  // Chamada que a ponte nem viu começar.
+  assert.match(rodou('c6').violacao, /desconhecida/);
+  // Falhou depois de rodar, sem pedido liberado: a mesma régua. Recusada, ou falha antes de rodar, não.
+  const falhou = (id, executed, type = 'tool.error') => t.evento({ type: 'session.tool.failed', data: { sessionID: SES, id, error: { type, message: 'x' }, executed } });
+  for (const e of chamada('c7', 'shell', { command: 'false', workdir: CWD })) t.evento(e);
+  assert.match(falhou('c7', true).violacao, /shell rodou sem pedido/);
+  for (const e of chamada('c8', 'shell', { command: 'false', workdir: CWD })) t.evento(e);
+  assert.equal(falhou('c8', false, 'permission.rejected'), null);
+  for (const e of chamada('c9', 'write', { path: 'a', content: 'x' })) t.evento(e);
+  assert.equal(falhou('c9', false), null, 'falhou sem rodar');
+});
+
+test('W10: leitura e escrita só nas pastas do orquestrador, pelo caminho real (link não engana a política)', () => {
+  const repo = mkdtempSync(join(tmpdir(), 'w10-raiz-'));
+  const fora = mkdtempSync(join(tmpdir(), 'w10-fora-'));
+  const extra = mkdtempSync(join(tmpdir(), 'w10-proc-'));
+  mkdirSync(join(repo, 'docs'), { recursive: true });
+  mkdirSync(join(repo, '.git', 'hooks'), { recursive: true });
+  symlinkSync(fora, join(repo, 'docs', 'casa'));
+  symlinkSync(join(repo, '.git', 'hooks'), join(repo, 'docs', 'ganchos'));
+  const o = { cwd: repo, leitura: [repo, extra], escrita: [repo] };
+  const grava = (path) => entradasDoPedido(pedido('c1', 'edit', []).data, { nome: 'write', input: { path, content: '#!/bin/sh' } }, o);
+  const le = (path) => entradasDoPedido(pedido('c1', 'read', []).data, { nome: 'read', input: { path } }, o);
+  assert.equal(grava('docs/novo/ok.txt')[0].tool_input.file_path, join(repo, 'docs', 'novo', 'ok.txt'), 'arquivo e pasta novos dentro do projeto');
+  assert.match(grava(join(fora, 'x.txt')).negar, /fora das pastas/);
+  assert.match(grava('docs/casa/.bashrc').negar, /fora das pastas/, 'link do projeto para fora');
+  assert.match(grava('docs/../../x.txt').negar, /fora das pastas/);
+  assert.match(grava(join(extra, 'x.txt')).negar, /fora das pastas/, 'pasta só de leitura');
+  // Link dentro de docs/ para .git/hooks: a política recebe o caminho real e nega pelo limite do papel.
+  const gancho = grava('docs/ganchos/pre-commit');
+  assert.equal(gancho[0].tool_input.file_path, join(repo, '.git', 'hooks', 'pre-commit'));
+  mkdirSync(join(repo, '.agy-sdlc'), { recursive: true });
+  writeFileSync(join(repo, '.agy-sdlc', 'team.json'), '{}');
+  const ctx = { papel: 'orquestrador', cwd: repo, raiz: repo, leitura: [repo], escrita: [repo], mcp: [], rede: [] };
+  assert.equal(decidirHook(gancho[0], ctx).decisao, 'negar');
+  assert.equal(le('docs/a.txt')[0].tool_input.file_path, join(repo, 'docs', 'a.txt'));
+  assert.equal(le(join(extra, 'run.md'))[0].tool_name, 'Read', 'pasta de leitura a mais (procedimentos do plugin)');
+  assert.match(le(join(fora, 'segredo')).negar, /fora das pastas/);
+  assert.match(le('docs/casa/segredo').negar, /fora das pastas/);
+  assert.match(entradasDoPedido(pedido('c1', 'read', [join(fora, 'segredo')]).data, null, o).negar, /fora das pastas/, 'sem a chamada, pelo arquivo declarado');
+  assert.match(entradasDoPedido(pedido('c1', 'grep', []).data, { nome: 'grep', input: { pattern: 'x', path: fora } }, o).negar, /fora das pastas/);
+  assert.match(entradasDoPedido(pedido('c1', 'list', []).data, { nome: 'list', input: { path: 'docs/casa' } }, o).negar, /fora das pastas/);
 });
 
 test('W10: negação feita pela ponte, sem passar pela política, é avisada a quem chamou (o registro do Estúdio)', () => {

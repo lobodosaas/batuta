@@ -36,19 +36,32 @@ const api = async (metodo, caminho, corpo) => {
 };
 
 // Servidor do projeto: a configuração (regra de permissão, MCP do canal, instruções) vale só para ele.
+// `--stdio`: nesse modo o OpenCode tira a senha do próprio ambiente antes de abrir o shell das ferramentas (medido no
+// 2.4.5: sem ele o shell herda OPENCODE_SERVER_PASSWORD e o agente responderia aos próprios pedidos) e encerra quando a
+// entrada fecha, ou seja, junto com este processo.
 const log = a.log ? openSync(a.log, 'a', 0o600) : 'ignore';
-const servidor = spawn(bin[0], [...bin.slice(1), 'serve', '--port', String(porta), '--hostname', '127.0.0.1'], {
-  cwd: a.cwd, stdio: ['ignore', log, log], windowsHide: true,
+const servidor = spawn(bin[0], [...bin.slice(1), 'serve', '--stdio', '--port', String(porta), '--hostname', '127.0.0.1'], {
+  cwd: a.cwd, stdio: ['pipe', log, log], windowsHide: true,
   env: { ...ambiente, OPENCODE_SERVER_PASSWORD: senha, OPENCODE_CONFIG_CONTENT: JSON.stringify(a.config || {}), OPENCODE_DISABLE_AUTOUPDATE: '1' },
 });
 let tui = null;
 let saindo = false;
-const encerrar = (codigo) => {
+/** Fecha tudo. `aviso` sai depois que a TUI devolve o terminal (antes, a tela dela cobriria o texto). */
+const encerrar = (codigo, aviso) => {
   if (saindo) return; saindo = true;
-  try { tui?.kill(); } catch { /* já saiu */ }
-  try { servidor.kill(); } catch { /* já saiu */ }
+  try { servidor.stdin?.end(); servidor.kill(); } catch { /* já saiu */ }
   if (typeof log === 'number') { try { closeSync(log); } catch { /* fechado */ } }
-  process.exit(codigo);
+  const fim = () => { if (aviso) console.error(`agy-sdlc: ${aviso}`); process.exit(codigo); };
+  if (!tui || tui.exitCode !== null || tui.signalCode !== null) return fim();
+  tui.once('exit', fim);
+  try { tui.kill(); } catch { /* já saiu */ }
+  setTimeout(fim, 2000);
+};
+/** Algo liberou ação por fora da política (ou não dá mais para conferir): registra e fecha o orquestrador. */
+const violacao = (motivo) => {
+  if (saindo) return;
+  if (a.eventosRun) { try { anexarJsonl(a.eventosRun, { t: new Date().toISOString(), tipo: 'orquestrador_fechado', motivo }); } catch { /* o aviso na tela basta */ } }
+  encerrar(1, `${motivo}. O orquestrador OpenCode foi fechado: nada mais roda nesta sessão. Abra o orquestrador de novo.`);
 };
 servidor.once('exit', (c) => { if (!saindo) { console.error(`agy-sdlc: o servidor OpenCode do orquestrador encerrou (código ${c}); veja ${a.log || 'o registro'}`); encerrar(1); } });
 for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, () => encerrar(0));
@@ -72,20 +85,21 @@ if (sessao) {
   sessao = r.dados.id;
 }
 // Confere o que ficou gravado: sem a regra, nada garante que o OpenCode pergunte. A mesma conferência roda antes de cada
-// liberação: se a regra da sessão mudou no meio (alguém a trocou pela API), o orquestrador fecha.
-const regraDaSessaoOk = async () => {
+// liberação e na vigia (a cada 2 s): se a regra da sessão mudou no meio (alguém a trocou pela API), o orquestrador fecha.
+const estadoDaRegra = async () => {
   try {
     const r = await api('GET', `/api/session/${encodeURIComponent(sessao)}`);
-    const regras = Array.isArray(r.dados?.permissions) ? r.dados.permissions : null;
-    return !!regras && regras.some((x) => x.action === '*' && x.resource === '*' && x.effect === 'ask') && !regras.some((x) => x.effect === 'allow');
-  } catch { return false; }
+    if (!r.ok) return 'erro';
+    const regras = Array.isArray(r.dados?.permissions) ? r.dados.permissions : [];
+    return regras.some((x) => x.action === '*' && x.resource === '*' && x.effect === 'ask') && !regras.some((x) => x.effect === 'allow') ? 'ok' : 'mudou';
+  } catch { return 'erro'; }
 };
-if (!await regraDaSessaoOk()) { console.error('agy-sdlc: a sessão do orquestrador não ficou com a regra "tudo pede permissão"; o orquestrador não abre'); encerrar(1); }
+if (await estadoDaRegra() !== 'ok') { console.error('agy-sdlc: a sessão do orquestrador não ficou com a regra "tudo pede permissão"; o orquestrador não abre'); encerrar(1); }
 if (a.registro) gravarJson(a.registro, { sessao, retomada, porta, criado: new Date().toISOString() }, { privado: true });
 
 // Regra salva do OpenCode ("Always allow") passa por cima da regra da sessão: o comando salvo roda sem pedir e fica fora
-// da política. Com regra salva no projeto o orquestrador não abre (são escolhas do dono: ele as remove). Durante a sessão,
-// a regra criada por um "Always allow" na tela é apagada na hora; se sobrar alguma, ou não der para conferir, ele fecha.
+// da política. Com regra salva no projeto o orquestrador não abre (são escolhas do dono: ele as remove). Depois de aberto,
+// regra salva que aparecer é apagada e o orquestrador fecha (alguém respondeu "Always allow" por fora da ponte).
 const regrasSalvas = async () => { const r = await api('GET', '/api/permission/saved'); if (!r.ok || !Array.isArray(r.dados)) throw new Error(`HTTP ${r.status}`); return r.dados; };
 const texto = (g) => `${g.action} ${g.resource ?? ''}`.trim();
 try {
@@ -95,36 +109,60 @@ try {
     encerrar(1);
   }
 } catch (e) { console.error(`agy-sdlc: não deu para conferir as regras salvas do OpenCode (${e.message}); o orquestrador não abre`); encerrar(1); }
-const semRegraSalva = async (quando) => {
-  try {
-    const salvas = await regrasSalvas();
-    if (!salvas.length) return;
-    for (const g of salvas) await api('DELETE', `/api/permission/saved/${encodeURIComponent(g.id)}`);
-    if (a.eventosRun) anexarJsonl(a.eventosRun, { tipo: 'regra_salva_apagada', quando, regras: salvas.map(texto).slice(0, 20) });
-    if ((await regrasSalvas()).length) throw new Error('a regra salva continua lá');
-  } catch (e) {
-    console.error(`agy-sdlc: regra salva do OpenCode fora do controle do hub (${e.message}); o orquestrador fecha`);
-    encerrar(1);
-  }
-};
 
-const tradutor = criarTradutor({ sessao, cwd: a.cwd, arqPonte: a.arqPonte, mcps: Array.isArray(a.mcps) ? a.mcps : [], porta });
+// Negação feita pela própria ponte (sem passar pela política): vai para os mesmos registros que o Estúdio acompanha.
+const arqEventosDaPonte = lerJson(a.arqPonte, null)?.eventos || null;
+const aoNegar = ({ ferramenta, alvo, motivo }) => {
+  if (a.eventosRun) anexarJsonl(a.eventosRun, { t: new Date().toISOString(), tipo: 'permissao', ferramenta, alvo, decisao: 'negar', regra: 'ponte-opencode', via: 'ponte', motivo });
+  if (arqEventosDaPonte) anexarJsonl(arqEventosDaPonte, { t: Date.now(), ev: 'negado', ferramenta, regra: 'ponte-opencode' });
+};
+const tradutor = criarTradutor({ sessao, cwd: a.cwd, arqPonte: a.arqPonte, mcps: Array.isArray(a.mcps) ? a.mcps : [], porta, aoNegar });
 tradutor.iniciar(retomada ? 'resume' : 'startup');
+
+// Vigia: não depende de pedido de permissão (com a regra trocada o OpenCode nem pergunta). Três leituras seguidas sem
+// resposta também fecham: sem conferir, nada garante a política.
+let semLer = 0;
+let vigiando = false;
+const vigiar = async () => {
+  if (saindo || vigiando) return;
+  vigiando = true;
+  try {
+    const regra = await estadoDaRegra();
+    if (regra === 'mudou') return violacao('a regra de permissão da sessão do orquestrador foi trocada por fora do hub');
+    let salvas = null;
+    try { salvas = await regrasSalvas(); } catch { salvas = null; }
+    if (salvas?.length) {
+      for (const g of salvas) { try { await api('DELETE', `/api/permission/saved/${encodeURIComponent(g.id)}`); } catch { /* o orquestrador fecha de qualquer jeito */ } }
+      return violacao(`apareceu regra salva no OpenCode ("Always allow": ${salvas.slice(0, 5).map(texto).join('; ')}); ela foi apagada`);
+    }
+    semLer = regra === 'erro' || !salvas ? semLer + 1 : 0;
+    if (semLer >= 3) return violacao('não dá mais para conferir as regras de permissão do OpenCode');
+  } finally { vigiando = false; }
+};
+const relogio = setInterval(vigiar, 2000);
+relogio.unref?.();
+
 const responder = async (r) => {
   let corpo = r.corpo;
-  if (corpo.decision !== 'reject' && !await regraDaSessaoOk()) corpo = { decision: 'reject', message: 'agy-sdlc: a regra de permissão da sessão mudou; o orquestrador fecha.' };
+  if (corpo.decision !== 'reject' && await estadoDaRegra() !== 'ok') corpo = { decision: 'reject', message: 'agy-sdlc: não deu para conferir a regra de permissão da sessão; negado.' };
   try { await api('POST', `/api/session/${encodeURIComponent(r.sessionID)}/permission/${encodeURIComponent(r.requestID)}/reply`, corpo); } catch { /* o pedido fica aberto: nada roda sem resposta */ }
-  if (corpo !== r.corpo) { console.error('agy-sdlc: a regra de permissão da sessão do orquestrador mudou; fechando'); encerrar(1); }
+  if (corpo !== r.corpo) await vigiar();
+};
+const tratar = async (e) => {
+  const r = tradutor.evento(e);
+  if (r?.violacao) { await vigiar(); return violacao(r.violacao); }
+  if (r) await responder(r);
 };
 
-// Escuta os eventos; a cada (re)conexão confere as regras salvas e nega os pedidos que ficaram abertos (a chamada de origem se perdeu).
+// Escuta os eventos. A escuta abre ANTES da conferência (o que acontecer durante ela fica na fila da conexão); a cada
+// (re)conexão a vigia roda e os pedidos que ficaram abertos são negados (a chamada de origem se perdeu).
 (async () => {
   while (!saindo) {
     try {
-      await semRegraSalva('conexão');
-      const pend = await api('GET', `/api/session/${encodeURIComponent(sessao)}/permission`);
-      for (const p of Array.isArray(pend.dados) ? pend.dados : []) { const r = tradutor.evento({ type: 'permission.asked', data: p }); if (r) await responder(r); }
       const resp = await fetch(`${url}/api/event`, { headers: cab });
+      await vigiar();
+      const pend = await api('GET', `/api/session/${encodeURIComponent(sessao)}/permission`);
+      for (const p of Array.isArray(pend.dados) ? pend.dados : []) await tratar({ type: 'permission.asked', data: p });
       const dec = new TextDecoder();
       let resto = '';
       for await (const bloco of resp.body) {
@@ -135,9 +173,7 @@ const responder = async (r) => {
           const i = l.indexOf('{');
           if (i < 0) continue;
           let e = null; try { e = JSON.parse(l.slice(i)); } catch { continue; }
-          if (e.type === 'permission.replied' && e.data?.reply === 'always') await semRegraSalva('Always allow na tela'); // de qualquer sessão deste servidor
-          const r = tradutor.evento(e);
-          if (r) await responder(r);
+          await tratar(e);
         }
       }
     } catch { /* conexão caiu */ }

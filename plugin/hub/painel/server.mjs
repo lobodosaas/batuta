@@ -5,14 +5,15 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { lerJson, lerJsonl } from '../lib/util.mjs';
+import { lerJson, lerJsonl, pipelineDoHub } from '../lib/util.mjs';
 
 const HTML = join(dirname(fileURLToPath(import.meta.url)), 'index.html');
 
 // Contadores vêm de arquivos que o agente e o repositório escrevem: viram número aqui, nunca texto livre.
 const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 
-const subdirs = (d) => (existsSync(d) ? readdirSync(d).filter((f) => statSync(join(d, f)).isDirectory()) : []);
+const ehPasta = (c) => { try { return statSync(c).isDirectory(); } catch { return false; } };
+const subdirs = (d) => (existsSync(d) ? readdirSync(d).filter((f) => ehPasta(join(d, f))) : []);
 
 export function instantaneo(repo) {
   const specs = join(repo, 'specs');
@@ -22,6 +23,7 @@ export function instantaneo(repo) {
     if (!existsSync(pArq)) continue;
     let p;
     try { p = lerJson(pArq); } catch { continue; }
+    if (!pipelineDoHub(p)) continue; // pipeline.json de outra ferramenta
     const runsDir = join(specs, slug, 'runs');
     const runs = subdirs(runsDir).sort((a, b) => statSync(join(runsDir, b)).mtimeMs - statSync(join(runsDir, a)).mtimeMs);
     const agentes = [];

@@ -5,7 +5,7 @@
 import { existsSync, readdirSync, readFileSync, unlinkSync } from 'node:fs';
 import { uptime } from 'node:os';
 import { join } from 'node:path';
-import { gravarJson, lerJson } from './util.mjs';
+import { gravarJson, lerJson, pipelineDoHub } from './util.mjs';
 import { lerParada, lerPausa, protegidosDaBranch } from './freios.mjs';
 import { adwDoIntent, lerTeam } from './pipeline.mjs';
 import { conferirFundacao, esperaDoDono, lerFundacao } from './fundacao.mjs';
@@ -41,6 +41,7 @@ export function demandas(repo) {
     if (!existsSync(arq)) continue;
     try {
       const p = JSON.parse(readFileSync(arq, 'utf8'));
+      if (!pipelineDoHub(p)) continue; // pipeline.json de outra ferramenta na mesma pasta
       if (p.fase_de) continue; // E4: fase do enxame é sub-demanda da mãe (enxame.mjs/fasesDe); o laço, as vagas e a caixa só veem a mãe
       lista.push({ slug, ...p });
     } catch { /* ignora pipeline corrompido */ }

@@ -1,7 +1,7 @@
 // Monta o grafo do Estúdio a partir dos arquivos do projeto (só leitura): nós, fios, estados e linhas de terminal.
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { lerJson, lerJsonl } from '../hub/lib/util.mjs';
+import { lerJson, lerJsonl, pipelineDoHub } from '../hub/lib/util.mjs';
 import { lerTeam } from '../hub/lib/pipeline.mjs';
 import { INFO_MOTORES, MOTORES, motorDe } from '../hub/lib/motores.mjs';
 import { listarEvidencias } from '../hub/lib/evidencias.mjs';
@@ -26,7 +26,11 @@ export function fasesDoEnxame(repo, mae) {
 const NOME_MOTOR = Object.fromEntries(MOTORES.map((m) => [m, INFO_MOTORES[m].rotulo]));
 
 const devsDaPasta = (d) => (existsSync(d) ? readdirSync(d).filter((f) => /^dev-\d+\.md$/.test(f)).map((f) => f.replace('.md', '')) : []);
-const subdirs = (d) => (existsSync(d) ? readdirSync(d).filter((f) => statSync(join(d, f)).isDirectory()) : []);
+// Entrada que não dá para ler (ex.: link simbólico quebrado dentro de specs/) não é subpasta e não derruba a tela.
+const ehPasta = (c) => { try { return statSync(c).isDirectory(); } catch { return false; } };
+const subdirs = (d) => (existsSync(d) ? readdirSync(d).filter((f) => ehPasta(join(d, f))) : []);
+// pipeline.json ilegível ou de outra ferramenta: null (a demanda fica fora da lista).
+const pipelineDe = (arq) => { try { const p = lerJson(arq, null); return pipelineDoHub(p) ? p : null; } catch { return null; } };
 const PAPEL_ESTAGIO = { reviewer: 'review', tester: 'e2e', document: 'document' };
 
 // Layout padrão (o usuário arrasta e o Estúdio salva em .agy-sdlc/estudio.json).
@@ -355,7 +359,7 @@ export function demandas(repo) {
   const dir = join(repo, 'specs');
   let team = {};
   try { team = lerTeam(repo); } catch { team = {}; }
-  return subdirs(dir).filter((s) => existsSync(join(dir, s, 'pipeline.json'))).map((s) => ({ s, p: lerJson(join(dir, s, 'pipeline.json')) })).filter(({ p }) => !p.fase_de).map(({ s, p }) => {
+  return subdirs(dir).map((s) => ({ s, p: pipelineDe(join(dir, s, 'pipeline.json')) })).filter(({ p }) => p && !p.fase_de).map(({ s, p }) => {
     const vivo = p.estado === 'rodando' && !!lerTrava(join(dir, s, '.lock'))?.vivo;
     return { slug: s, estado: p.estado, estagio: p.estagio, tentativa: p.tentativa_build, atualizado: p.atualizado, entregue: !!p.entrega, ...(p.espera_dono ? { esperaDono: true } : {}), ...(p.fase ? { fase: p.fase } : {}), emVoo: ESTADOS_EM_VOO.includes(p.estado), categoria: categoriaDe({ ...p, slug: s }), agentes: vivo ? agentesDoEstagio(repo, { ...p, slug: s }, team) : 0, ...(p.adw === 'enxame' ? { fases: fasesDoEnxame(repo, s) } : {}) };
   }).sort((a, b) => String(b.atualizado).localeCompare(String(a.atualizado)));

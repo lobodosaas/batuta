@@ -20,7 +20,7 @@ import { homeAgy, listarProjetos, nomeDoProjeto } from './projetos.mjs';
 import { listarSugestoes } from './revisao.mjs';
 import { lerRevisao } from './rodadas.mjs';
 import { SERIE_ALERTA, textoSerie } from './serie.mjs';
-import { gravarJson, lerJson, lerJsonl } from './util.mjs';
+import { gravarJson, lerJson, lerJsonl, pipelineDoHub } from './util.mjs';
 import { traduzir } from './vigia-textos.mjs';
 import { textoTroca, textoVolta } from './troca-motor.mjs';
 import { textoConfig } from './config-origem.mjs';
@@ -228,7 +228,7 @@ function demandasCacheadas(repo) {
   if (!existsSync(dir)) return [];
   const lista = [];
   for (const slug of readdirSync(dir)) {
-    try { const d = cacheado(join(dir, slug, 'pipeline.json'), (f) => ({ slug, ...JSON.parse(readFileSync(f, 'utf8')) }), null); if (d) lista.push(d); } catch { /* corrompido */ }
+    try { const d = cacheado(join(dir, slug, 'pipeline.json'), (f) => ({ slug, ...JSON.parse(readFileSync(f, 'utf8')) }), null); if (d && pipelineDoHub(d)) lista.push(d); } catch { /* corrompido */ }
   }
   return lista;
 }

@@ -13,6 +13,13 @@ export function lerJson(arq, padrao = undefined) {
 }
 
 /**
+ * O conteúdo de um specs/<slug>/pipeline.json é uma demanda deste hub? Outra ferramenta pode ter deixado na mesma pasta
+ * um pipeline.json com outro formato (ex.: `stages` e `state`): quem lista demandas pula esse arquivo e não o altera.
+ * A demanda do hub tem `estado` em texto desde o init; sem ele, o arquivo só é de fora quando traz os campos da outra ferramenta.
+ */
+export const pipelineDoHub = (p) => !!p && typeof p === 'object' && !Array.isArray(p) && (typeof p.estado === 'string' || !('state' in p || 'stages' in p));
+
+/**
  * Escrita atômica: grava num .tmp e renomeia.
  * @param {{ privado?: boolean }} [op] privado: só o dono lê (0600), para arquivos com token ou senha.
  */

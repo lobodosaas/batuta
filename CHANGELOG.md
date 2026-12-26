@@ -10,6 +10,7 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões: 
 ### Corrigido
 - **O time roda no OpenCode 2.** O `opencode acp` da versão 2 não aceita `--port` nem `--hostname` e o agente não abria. O hub agora abre sem o servidor nesse caso e escolhe o modelo pela opção da sessão.
 - **Arquivo com texto de patch não engana mais a política.** Um arquivo cujo conteúdo trazia `*** Add File: docs/x` era conferido como se o destino fosse `docs/x`, e a escrita no caminho real passava. Vale para Claude Code e Codex.
+- **Projeto que já tinha uma pasta `specs/` de outra ferramenta abre no Estúdio.** Um `pipeline.json` em outro formato (com `stages` e `state`) ou um link simbólico quebrado dentro de `specs/` derrubava a tela: o projeto aparecia sem nome e sem o card do orquestrador. O hub, o Estúdio, o painel e a caixa agora pulam esses arquivos, e o `init` recusa um slug cujo `pipeline.json` é de outra ferramenta, sem sobrescrever.
 
 ## [0.61.2] - 2026-12-19
 

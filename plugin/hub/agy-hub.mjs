@@ -27,7 +27,7 @@ import { gerarCronograma } from './lib/cronograma.mjs';
 import { ehSobraMovivel, guardarSobras } from './lib/sobras.mjs';
 import { commitarPlanejamentoNaBase, commitarPlanoNaBase } from './lib/planejamento-base.mjs';
 import { orientacaoDeMemoria, projetoDaMemoria } from './lib/memoria-projeto.mjs';
-import { agora, lerJson, lerJsonl, saida, slugValido } from './lib/util.mjs';
+import { agora, lerJson, lerJsonl, pipelineDoHub, saida, slugValido } from './lib/util.mjs';
 import { apagarAusente, assinatura, gravarAusente, horaDeRetomar, gravarAutonomia, lerAusente, lerAutonomia, lerTrava, modoAutonomia, pendencias, specAprovada } from './lib/ausente.mjs';
 import { arquivosDaEntrega, atualizarComBase, avisoDeOrigem, commitsDaBranch, faltaRevisar, gates, mergear, pontaDe, SEM_REVISAO, TOCA_PROTEGIDO } from './lib/entrega.mjs';
 import { conferirPulados } from './lib/rota.mjs';
@@ -251,7 +251,13 @@ const comandos = {
     const intentDoTipo = join(repo, 'intent', `${slug}.md`);
     let adw = flags.adw || adwDoIntent(existsSync(intentDoTipo) ? readFileSync(intentDoTipo, 'utf8') : '');
     if (!ADW[adw] || adw === 'fase') throw new Error(`adw inválido: ${adw} (${Object.keys(ADW).filter((k) => k !== 'fase').join(', ')})`);
-    if (existsSync(arqPipeline(repo, slug))) return saida({ ok: false, erro: `demanda "${slug}" já iniciada`, pipeline: lerPipeline(repo, slug) }, 1);
+    if (existsSync(arqPipeline(repo, slug))) {
+      let atual = null;
+      try { atual = lerPipeline(repo, slug); } catch { atual = null; }
+      // O arquivo é de outra ferramenta (ou está ilegível): o hub não o sobrescreve nem o trata como demanda dele.
+      if (!pipelineDoHub(atual)) return saida({ ok: false, erro: `specs/${slug}/pipeline.json já existe e não é deste hub (outra ferramenta usou esse nome): escolha outro slug para a demanda` }, 1);
+      return saida({ ok: false, erro: `demanda "${slug}" já iniciada`, pipeline: atual }, 1);
+    }
     // LB8: projeto adotado numa versão antiga recebe as linhas novas do .gitignore (arquivo de execução fora do git), sem duplicar.
     const { atualizarIgnorados, commitarIgnorados } = await import('./lib/gitignore.mjs');
     const gitignoreAtualizado = atualizarIgnorados(repo);
@@ -575,7 +581,8 @@ const comandos = {
     }
     const { readdirSync } = await import('node:fs');
     const dir = join(repo, 'specs');
-    const lista = existsSync(dir) ? readdirSync(dir).filter((s) => existsSync(arqPipeline(repo, s))).map((s) => {
+    const doHub = (s) => { try { return pipelineDoHub(lerPipeline(repo, s)); } catch { return false; } };
+    const lista = existsSync(dir) ? readdirSync(dir).filter((s) => existsSync(arqPipeline(repo, s)) && doHub(s)).map((s) => {
       const p = lerPipeline(repo, s);
       const viva = estagioRodando(repo, s);
       return { slug: s, estado: p.estado, estagio: p.estagio, tentativa_build: p.tentativa_build, atualizado: p.atualizado, motivo: p.motivo || null, estagio_rodando: viva, ...proximoDe(p, s, viva) };

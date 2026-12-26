@@ -6,11 +6,12 @@
 // O texto do motivo é o mesmo que o hook sempre mostrou; o hook só o embrulha no JSON do harness.
 import { lstatSync, readFileSync, readlinkSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, parse, relative, sep } from 'node:path';
 import { chavesDoDonoMudadas, comandoDoDono, conteudoDepois } from '../../hooks/dono.mjs';
 import { EXT_SCRIPT, comandoDeScript, demandaAtiva, scriptSuspeito, vale } from '../../hooks/script-dono.mjs';
 import { linhaDeOrigem, linhaDeStatus } from './aprovacao.mjs';
 import { lerDeFora } from './gatilhos.mjs';
+import { arquivosDoCadastro } from './mcps.mjs';
 import { casaGlob, violaLimite } from './limite-papel.mjs';
 import { alvosDeEscrita } from './shell-escrita.mjs';
 import { ORQUESTRADOR } from './papeis.mjs';
@@ -19,36 +20,60 @@ import { raizWorktrees } from './worktrees.mjs';
 
 const dentroDe = (f, d) => { const r = relative(d, f); return !r.startsWith('..') && !isAbsolute(r); };
 /**
- * Caminho sem atalhos (symlink): resolve o trecho que existe e recoloca o que ainda não existe. Atalho quebrado (aponta
- * para um arquivo que ainda não existe) é seguido à mão: escrever nele cria o arquivo no destino. Devolve null quando
- * não dá para saber onde o caminho cai (atalhos demais, trecho que existe e não se lê).
+ * Caminho sem atalhos (symlink), como o sistema o anda: um pedaço por vez, seguindo cada atalho antes de aplicar o
+ * `..` seguinte (`atalho/..` sobe a partir do destino do atalho, não do lugar onde ele está). O trecho que ainda não
+ * existe fica como veio; atalho quebrado é seguido do mesmo jeito, porque escrever nele cria o arquivo no destino.
+ * Devolve null quando não dá para saber onde o caminho cai (atalhos demais, trecho que existe e não se lê).
  */
-function semAtalho(p, saltos = 0) {
-  const resto = [];
-  for (let d = p; ; d = dirname(d)) {
-    try { return join(realpathSync.native(d), ...resto); } catch { /* não existe, ou é atalho quebrado */ }
+function semAtalho(p) {
+  try { return realpathSync.native(p); } catch { /* não existe inteiro, ou passa por atalho quebrado: anda à mão */ }
+  // No Windows a barra invertida também separa; nos outros sistemas ela é letra de nome de arquivo.
+  const corte = process.platform === 'win32' ? /[\\/]+/ : /\/+/;
+  const pedacos = (c) => c.split(corte).filter(Boolean);
+  let atual = parse(p).root || sep;
+  const fila = pedacos(p.slice(atual.length));
+  for (let saltos = 0; fila.length;) {
+    const c = fila.shift();
+    if (c === '.') continue;
+    if (c === '..') { atual = dirname(atual); continue; }
+    const prox = join(atual, c);
     let st = null;
-    try { st = lstatSync(d); } catch { /* não existe mesmo: sobe um nível */ }
-    if (st?.isSymbolicLink()) {
-      if (saltos >= 16) return null;
-      let alvo;
-      try { alvo = readlinkSync(d); } catch { return null; }
-      return semAtalho(join(resolve(dirname(d), alvo), ...resto), saltos + 1);
-    }
-    if (st) return null;
-    if (dirname(d) === d) return p;
+    try { st = lstatSync(prox); } catch (e) { if (e?.code !== 'ENOENT') return null; }
+    if (!st?.isSymbolicLink()) { atual = prox; continue; }
+    if (++saltos > 40) return null;
+    let alvo;
+    try { alvo = readlinkSync(prox); } catch { return null; }
+    const raizDoAlvo = parse(alvo).root;
+    if (raizDoAlvo) atual = raizDoAlvo;
+    fila.unshift(...pedacos(alvo.slice(raizDoAlvo.length)));
+  }
+  // Sem atalhos no caminho; falta a grafia do disco (caixa, nome curto do Windows) no trecho que existe.
+  const resto = [];
+  for (let d = atual; ; d = dirname(d)) {
+    try { return join(realpathSync.native(d), ...resto); } catch { /* ainda não existe: sobe um nível */ }
+    if (dirname(d) === d) return atual;
     resto.unshift(basename(d));
   }
 }
 // macOS e Windows não distinguem caixa no disco: `~/.AGY-SDLC` é a mesma pasta.
 const SEM_CAIXA = process.platform === 'win32' || process.platform === 'darwin';
 const mesmaCaixa = (p) => (SEM_CAIXA ? p.toLowerCase() : p);
+/**
+ * Onde o alvo cai no disco. Com `..` depois de um atalho há duas leituras: a do texto (quem arruma o caminho antes de
+ * abrir) e a do disco (quem entrega o caminho como veio). Valem as duas; null = não dá para saber.
+ */
+const reais = (abs, cru) => [...new Set([abs, cru].filter(Boolean))].map((p) => semAtalho(p));
 /** O alvo cai na pasta do hub? Na dúvida (caminho que não se resolve), sim. */
-function naPastaDoHub(abs) {
-  const real = semAtalho(abs);
-  if (real === null) return true;
-  return pastasDoHub().some((d) => dentroDe(mesmaCaixa(real), mesmaCaixa(semAtalho(d) ?? d)));
+function naPastaDoHub(abs, cru) {
+  const hub = pastasDoHub().map((d) => mesmaCaixa(semAtalho(d) ?? d));
+  return reais(abs, cru).some((real) => real === null || hub.some((d) => dentroDe(mesmaCaixa(real), d)));
 }
+/** O alvo é um dos arquivos em que os motores guardam os servidores MCP? */
+function noCadastroMcp(abs, cru) {
+  const arquivos = arquivosDoCadastro().map((a) => mesmaCaixa(semAtalho(a) ?? a));
+  return reais(abs, cru).some((real) => real === null || arquivos.includes(mesmaCaixa(real)));
+}
+const MSG_CADASTRO_MCP = 'o cadastro de servidores MCP dos motores (~/.claude.json, config do OpenCode, do agy e do Codex) é do dono: o orquestrador não escreve ali. Veja com `HUB mcp --listar` e libere para os papéis com `HUB mcp --papeis`.';
 /** Pasta do hub na casa do usuário (tokens, aprovações do dono, registro de projetos, portal): fora de qualquer repo. */
 const pastasDoHub = () => [process.env.AGY_SDLC_HOME, join(homedir(), '.agy-sdlc')].filter(Boolean);
 const MSG_PASTA_HUB = 'a pasta do hub na casa do usuário (~/.agy-sdlc) guarda o que é do dono (tokens, aprovações, registro de projetos): o orquestrador não escreve ali.';
@@ -86,7 +111,7 @@ function textoDoScript(abs, ferramenta, e) {
  *   ({ content, old_string, new_string, edits } quando o harness os manda), sempre: vale a regra de script mesmo sem demanda rodando
  *   nem marca (o papel orquestrador da ponte já é a sessão dele) }
  */
-export function escritaDoOrquestrador({ abs, raiz, ferramenta = 'Write', entrada = {}, sempre = false, shell = false }) {
+export function escritaDoOrquestrador({ abs, cru = null, raiz, ferramenta = 'Write', entrada = {}, sempre = false, shell = false }) {
   const wtRaiz = raizWorktrees(raiz);
   let rel = relative(raiz, abs).replace(/\\/g, '/');
   if (process.platform === 'win32') rel = rel.toLowerCase();
@@ -101,7 +126,8 @@ export function escritaDoOrquestrador({ abs, raiz, ferramenta = 'Write', entrada
   // Worktrees do time (podem ficar fora do repo, em team.wt_dir): nunca se editam à mão.
   // Pelo shell o orquestrador roda os verify e testes DENTRO do worktree (`npm test > ../t.log`): ali só vale o resto. Edição de código à mão no worktree é pela ferramenta de arquivo.
   // Antes da regra dos worktrees: `wt_dir` é do team.json e não pode servir de passagem para a pasta do hub.
-  if (naPastaDoHub(abs)) return MSG_PASTA_HUB;
+  if (naPastaDoHub(abs, cru)) return MSG_PASTA_HUB;
+  if (noCadastroMcp(abs, cru)) return MSG_CADASTRO_MCP;
   if (dentroDe(abs, wtRaiz)) return shell ? null : MSG_WT;
   if (rel.startsWith('..') || isAbsolute(rel)) return null;
 
@@ -165,14 +191,14 @@ export function shellDoOrquestrador({ cmd, raiz, cwd, sempre = false }) {
   if (casaLiteral(GH_PR, cmd)) return '`gh pr create` e `gh pr merge` são do dono: a entrega é `HUB entregar` (o hub faz o merge ou o push e a PR, com os gates).';
   // Escrita por shell (redirecionamento, tee, cp, mv, sed -i, Set-Content, node -e...): cada alvo passa pelo MESMO limite da ferramenta de arquivo
   // (limite da persona e regras do hub e do dono). Alvo que não dá para ler é negado: no Windows o Codex roda sem sandbox e a ponte é a trava.
-  const { alvos, inseguro } = alvosDeEscrita(cmd, cwd || raiz);
+  const { alvos, crus, inseguro } = alvosDeEscrita(cmd, cwd || raiz, { comCrus: true });
   // Alvo ilegível: negado na política (sempre: a ponte é a trava, sem sandbox no Windows). O hook do Claude, que nunca leu o alvo (`rm -rf dist/*`), segue como era.
   if (inseguro && sempre) return `o comando escreve em arquivo e a política não consegue ler o alvo (${inseguro}): escreva pela ferramenta de arquivo ou por um comando com o caminho explícito.`;
-  for (const alvo of alvos) {
+  for (const [i, alvo] of alvos.entries()) {
     // Na política (sempre) vale o limite da persona inteiro, como na ferramenta de arquivo. No hook do Claude, que sempre deixou escrever fora do `escreve:` (`npm test > saida.txt`), só o `nunca:`.
     const v = violaLimite('orquestrador', alvo, cwd || raiz);
     if (v && (sempre || v.motivo === 'nunca')) return `escrita por shell em ${alvo}: fora do que o orquestrador pode alterar (limite do papel: nunca src/**, tests/**, ADR, arquitetura, VISION.md). Delegue ao time agy.`;
-    const m = escritaDoOrquestrador({ abs: alvo, raiz, ferramenta: 'Bash', entrada: {}, sempre, shell: true });
+    const m = escritaDoOrquestrador({ abs: alvo, cru: crus[i], raiz, ferramenta: 'Bash', entrada: {}, sempre, shell: true });
     if (m) return m;
   }
   // Script em arquivo (node x.mjs, python x.py, pwsh x.ps1) que mexe na marca ou nas libs do hub.

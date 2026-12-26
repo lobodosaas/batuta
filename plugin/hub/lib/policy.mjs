@@ -288,7 +288,7 @@ function decidirOrquestrador(req, ctx, { tc, nome, titulo, kind, ps }) {
     // O limite da persona (escreve:/nunca:: nunca src/**, tests/**, ADR, arquitetura, VISION.md) vale primeiro, como para os outros papéis.
     if (ps.some((p) => violaLimite('orquestrador', p, cwd || raiz))) return saida('negar', 'limite-do-papel', ps.join(', '));
     for (const p of raiz ? ps : []) { // sem projeto adotado só vale o limite da persona (o hook também deixa passar)
-      const motivo = escritaDoOrquestrador({ abs: cwd && !isAbsolute(p) ? resolve(cwd, p) : resolve(p), raiz, ferramenta: nome, entrada, sempre: true });
+      const motivo = escritaDoOrquestrador({ abs: cwd && !isAbsolute(p) ? resolve(cwd, p) : resolve(p), cru: cwd && !isAbsolute(p) ? `${cwd}/${p}` : p, raiz, ferramenta: nome, entrada, sempre: true });
       if (motivo) return saida('negar', 'orquestrador-escrita', ps.join(', '));
     }
     return saida('permitir', 'orquestrador-liberado', ps.join(', ')); // escrita dentro do que o papel pode

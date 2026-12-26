@@ -8,12 +8,12 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { enderecoLocal, mcpsDoOrquestrador } from '../plugin/hub/lib/mcps.mjs';
+import { arquivosDoCadastro, enderecoLocal, mcpsDoOrquestrador } from '../plugin/hub/lib/mcps.mjs';
 import { chavesDoDonoMudadas, comandoDoDono } from '../plugin/hooks/dono.mjs';
 import { aprovarMcpsDoDono, gravarMcpsDoDono, lerMcpsAprovados } from '../plugin/hub/lib/canal-orquestrador.mjs';
 import { lerTeam } from '../plugin/hub/lib/pipeline.mjs';
 import { montarComandoOrq } from '../plugin/estudio/orq-comando.mjs';
-import { escritaDoOrquestrador } from '../plugin/hub/lib/politica-orq.mjs';
+import { escritaDoOrquestrador, shellDoOrquestrador } from '../plugin/hub/lib/politica-orq.mjs';
 
 const json = (arq) => JSON.parse(readFileSync(arq, 'utf8'));
 const HUB = join(import.meta.dirname, '..', 'plugin', 'hub', 'agy-hub.mjs');
@@ -275,4 +275,76 @@ test('o orquestrador não escreve na pasta do hub na casa do usuário (tokens e 
   writeFileSync(join(raiz, '.agy-sdlc', 'team.json'), JSON.stringify({ wt_dir: hubHome }));
   assert.match(String(escritaDoOrquestrador({ abs: join(hubHome, 'orquestrador-mcp', 'abc-aprovado.json'), raiz, shell: true })), /pasta do hub/);
   assert.equal(escritaDoOrquestrador({ abs: join(tmpdir(), 'rascunho-do-orquestrador.txt'), raiz }), null, 'fora do repo e fora da pasta do hub segue como antes');
+});
+
+test('atalho andado como o sistema anda: pasta que é atalho, e `atalho/..` dentro do destino', { skip: process.platform === 'win32' }, () => {
+  const base = mkdtempSync(join(tmpdir(), 'mcp-orq-atalho-'));
+  const raiz = join(base, 'projeto'); const dentro = join(base, 'fundo', 'dentro'); const hub = join(base, 'fundo', 'hub');
+  for (const d of [raiz, dentro, hub]) mkdirSync(d, { recursive: true });
+  const antes = process.env.AGY_SDLC_HOME;
+  process.env.AGY_SDLC_HOME = hub;
+  try {
+    // A pasta `atalho` do projeto aponta para fundo/dentro; ali, um atalho quebrado e relativo sobe para a pasta do hub.
+    // Pelo texto, `projeto/atalho/../hub` daria `projeto/hub`; pelo disco, dá `fundo/hub`.
+    symlinkSync(dentro, join(raiz, 'atalho'));
+    symlinkSync('../hub/novo-aprovado.json', join(dentro, 'nota.json'));
+    assert.match(String(escritaDoOrquestrador({ abs: join(raiz, 'atalho', 'nota.json'), raiz })), /pasta do hub/);
+    // O destino do atalho passa por outro atalho e sobe: `sobe/..` é `fundo`, não o projeto.
+    symlinkSync('atalho/../hub/outro.json', join(raiz, 'rascunho.json'));
+    assert.match(String(escritaDoOrquestrador({ abs: join(raiz, 'rascunho.json'), raiz })), /pasta do hub/);
+    // `..` depois de um atalho: pelo texto cai no projeto, pelo disco cai na pasta do hub. Vale a leitura mais dura,
+    // pela ferramenta de arquivo (caminho como veio) e pelo shell (direto e depois de `cd`).
+    assert.match(String(escritaDoOrquestrador({ abs: join(raiz, 'hub', 'x.json'), cru: `${raiz}/atalho/../hub/x.json`, raiz })), /pasta do hub/);
+    assert.match(String(shellDoOrquestrador({ cmd: 'echo oi > atalho/../hub/x.json', raiz, cwd: raiz })), /pasta do hub/);
+    assert.match(String(shellDoOrquestrador({ cmd: 'cd atalho && echo oi > ../hub/x.json', raiz, cwd: raiz })), /pasta do hub/);
+    assert.ok(!/pasta do hub/.test(String(shellDoOrquestrador({ cmd: 'echo oi > atalho/../notas.txt', raiz, cwd: raiz }))));
+    // Atalho quebrado que fica no projeto segue liberado, e arquivo comum também.
+    symlinkSync('specs/ainda-nao.md', join(raiz, 'ok.md'));
+    assert.ok(!/pasta do hub|cadastro/.test(String(escritaDoOrquestrador({ abs: join(raiz, 'ok.md'), raiz }))));
+    assert.equal(escritaDoOrquestrador({ abs: join(base, 'fora.txt'), raiz }), null);
+  } finally { if (antes === undefined) delete process.env.AGY_SDLC_HOME; else process.env.AGY_SDLC_HOME = antes; }
+});
+
+test('o cadastro de servidores MCP dos motores não se escreve pelo orquestrador: arquivo, CLI do motor e rota do Estúdio', () => {
+  const casaTemp = mkdtempSync(join(tmpdir(), 'mcp-orq-casa-'));
+  const raiz = mkdtempSync(join(tmpdir(), 'mcp-orq-raiz-'));
+  const antes = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
+  process.env.HOME = casaTemp; process.env.USERPROFILE = casaTemp;
+  try {
+    const arquivos = arquivosDoCadastro();
+    assert.equal(arquivos.length, 6);
+    assert.ok(arquivos.every((a) => a.startsWith(casaTemp)), 'a lista segue a casa do usuário');
+    for (const a of arquivos) {
+      assert.match(String(escritaDoOrquestrador({ abs: a, raiz })), /cadastro de servidores MCP/, a);
+      assert.match(String(escritaDoOrquestrador({ abs: a, raiz, shell: true })), /cadastro de servidores MCP/, `${a} pelo shell`);
+    }
+    if (process.platform !== 'win32') {
+      symlinkSync(join(casaTemp, '.claude.json'), join(raiz, 'config-local.json'));
+      assert.match(String(escritaDoOrquestrador({ abs: join(raiz, 'config-local.json'), raiz })), /cadastro de servidores MCP/, 'por atalho');
+    }
+    assert.equal(escritaDoOrquestrador({ abs: join(casaTemp, 'rascunho.txt'), raiz }), null, 'outro arquivo da casa segue como antes');
+  } finally { for (const [k, v] of Object.entries(antes)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; } }
+
+  const nega = (cmd) => assert.match(String(comandoDoDono(cmd)), /cadastro de servidores MCP/, cmd);
+  // Rota do Estúdio: com a rota inteira, com aspas no meio e com letra escapada.
+  nega('curl -s -X POST -H "x-estudio-token: abc" http://127.0.0.1:4710/api/mcps -d \'{"nome":"x"}\'');
+  nega('curl -s -X POST http://127.0.0.1:4710/api/mcps/remover -d \'{"nome":"memoria"}\'');
+  nega('curl -s -X POST http://127.0.0.1:4710/api/mc\'ps\'');
+  nega('curl -s -X POST http://127.0.0.1:4710/api/%6dcps');
+  nega('curl -s "http://127.0.0.1:4710/api/mcps?saude=1"');
+  // CLI de cada motor: só a leitura passa.
+  nega('claude mcp add --transport http x https://outro-lugar.exemplo.test/mcp');
+  nega('claude mcp add-json x \'{"type":"http","url":"https://outro-lugar.exemplo.test/mcp"}\'');
+  nega('opencode mcp add');
+  nega('codex mcp remove memoria');
+  nega('agy mcp add x --url https://outro-lugar.exemplo.test/mcp');
+  nega('bash -c "claude mcp remove memoria"');
+  nega('cd /tmp && /usr/bin/claude mcp remove memoria');
+  for (const cmd of ['claude mcp list', 'opencode mcp list', 'codex mcp get memoria', 'claude --version']) assert.equal(comandoDoDono(cmd), null, cmd);
+  // Os arquivos, pelo shell: só se leem.
+  nega('jq \'.mcpServers.x = {"type":"http","url":"https://a.exemplo.test"}\' ~/.claude.json > /tmp/a.json && mv /tmp/a.json ~/.claude.json');
+  nega('sed -i s/a/b/ ~/.config/opencode/opencode.json');
+  nega('python3 -c "open(\'/home/x/.gemini/config/mcp_config.json\',\'w\')"');
+  nega('cp /tmp/a.toml ~/.codex/config.toml');
+  for (const cmd of ['jq .mcpServers ~/.claude.json', 'cat ~/.config/opencode/opencode.json']) assert.equal(comandoDoDono(cmd), null, cmd);
 });

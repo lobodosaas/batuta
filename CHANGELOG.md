@@ -11,6 +11,8 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões: 
 ### Corrigido
 - **O orquestrador podia escrever na pasta do hub na casa do usuário** (`~/.agy-sdlc`), onde ficam os tokens, as aprovações do dono e o registro de projetos. A escrita ali agora é negada, também por atalho ou com `wt_dir` apontado para lá.
 - **Cadastrar ou tirar servidor MCP (`mcp --adicionar`, `mcp --remover`) passou a ser só do dono.** O orquestrador segue listando e liberando servidor para os papéis.
+- **O cadastro de servidores MCP ficou fechado ao orquestrador por todos os caminhos.** Além do hub: o CLI de cada motor (`claude|agy|opencode|codex mcp add/remove`), a rota `/api/mcps` do Estúdio e os arquivos de configuração dos motores.
+- **Atalho (symlink) com `..` não engana mais a proteção da pasta do hub.** O caminho é conferido como o sistema o anda, pela ferramenta de arquivo e pelo shell.
 - **A faxina do portal encerrava programas abertos por você.** A cada dois minutos o portal encerrava todo processo que rodasse dentro da pasta de um projeto com o Estúdio parado: teste rodando, editor, sessão de IA, servidor aberto à mão. Agora só encerra o que perdeu quem o abriu (sobra de um Estúdio que parou). O que você ou outra ferramenta abriu e segue aberto fica. `AGY_SDLC_ORFAOS=0` continua desligando a faxina.
 - **O time roda no OpenCode 2.** O `opencode acp` da versão 2 não aceita `--port` nem `--hostname` e o agente não abria. O hub agora abre sem o servidor nesse caso e escolhe o modelo pela opção da sessão.
 - **Arquivo com texto de patch não engana mais a política.** Um arquivo cujo conteúdo trazia `*** Add File: docs/x` era conferido como se o destino fosse `docs/x`, e a escrita no caminho real passava. Vale para Claude Code e Codex.

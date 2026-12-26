@@ -26,7 +26,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "${CLAUDE_PLUGIN_ROOT}\skill
 ```
 
 - Confere se o [agent-desktop](https://github.com/vercel-labs/agent-desktop) está instalado (`agent-desktop version`) e registrado como MCP no Claude Code (`claude mcp list`).
-- Se faltar, instala (`npm install -g agent-desktop`) e registra (`claude mcp add agent-desktop --scope user -- agent-desktop mcp`).
+- Se faltar, instala (`npm install -g agent-desktop`) e registra (`claude mcp add agent-desktop --scope user -- agent-desktop mcp`). Na sessão do orquestrador de um projeto adotado esse registro é do dono: peça que ele rode o comando no terminal dele.
 - Se voltar `reiniciar: true`, o MCP acabou de ser registrado e as ferramentas `desktop_*` só aparecem depois de reabrir a sessão do Claude Code. Avise o dono e, até lá, use o caminho 2B (Chrome).
 - Se voltar `ok: false` (sem npm, por exemplo), diga ao dono o erro e use o 2B.
 

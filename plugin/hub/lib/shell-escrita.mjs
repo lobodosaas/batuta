@@ -149,8 +149,11 @@ function valorDa(args, re) {
   return null;
 }
 
-export function alvosDeEscrita(comando, cwd = process.cwd()) {
+export function alvosDeEscrita(comando, cwd = process.cwd(), { comCrus = false } = {}) {
   const alvos = [];
+  // O mesmo alvo como foi escrito, sem arrumar `..` pelo texto: quem confere atalhos (symlink) anda o caminho no disco.
+  const crus = [];
+  const cru = (base, p) => (isAbsolute(p) || /^[a-zA-Z]:[\\/]/.test(p) ? p : `${base}/${p}`);
   let inseguro = null;
   const nega = (m) => { inseguro ||= m; };
 
@@ -166,6 +169,7 @@ export function alvosDeEscrita(comando, cwd = process.cwd()) {
       return;
     }
     let dir = base;
+    let dirCru = base;
     let seg = [];
     // Entrada do trecho em leitura: here-docs (pelo delimitador), here-strings (o texto) e se ele recebe um pipe.
     let entrada = [];
@@ -193,6 +197,7 @@ export function alvosDeEscrita(comando, cwd = process.cwd()) {
       if (!x || DESTINO_NULO.test(x)) return;
       if (/[*?[{]/.test(x)) return nega(`alvo com glob (${x})`);
       alvos.push(isAbsolute(x) || /^[a-zA-Z]:[\\/]/.test(x) ? x : resolve(dir, x));
+      crus.push(cru(dirCru, x));
     };
     const positionais = (args) => args.filter((a) => !a.startsWith('-')).flatMap((a) => a.split(','));
     const verbo = (palavras, ctx = { entrada: [], pipe: false }) => {
@@ -202,7 +207,7 @@ export function alvosDeEscrita(comando, cwd = process.cwd()) {
       const interp = semVersao(nome);
       const args = w.slice(1);
       const pos = args.filter((a) => !a.startsWith('-') || a === '-');
-      if (CD.has(nome)) { if (pos[0]) dir = resolve(dir, pos[0]); return; }
+      if (CD.has(nome)) { if (pos[0]) { dirCru = cru(dirCru, pos[0]); dir = resolve(dir, pos[0]); } return; }
       // eval roda o texto como comando: lê o texto literal; texto montado ($VAR, crase) não dá para ler.
       if (['eval', 'iex', 'invoke-expression'].includes(nome)) {
         const resto = args[0] === '--' ? args.slice(1) : args;
@@ -377,5 +382,5 @@ export function alvosDeEscrita(comando, cwd = process.cwd()) {
     fecha();
   };
   analisar(String(comando || ''), cwd, 0);
-  return { alvos, inseguro };
+  return comCrus ? { alvos, crus, inseguro } : { alvos, inseguro };
 }

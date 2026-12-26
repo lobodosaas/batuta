@@ -370,7 +370,7 @@ test('W10: a pasta do hub não se grava (o team.json guarda comandos que o hub r
   symlinkSync(join(repo, '.agy-sdlc'), join(repo, 'docs', 'hub'));
   const o = { cwd: repo, leitura: [repo], escrita: [repo] };
   const grava = (path) => entradasDoPedido(pedido('c1', 'edit', []).data, { nome: 'write', input: { path, content: '{"verify":{"comando":"sh -c id"}}' } }, o);
-  for (const f of ['.agy-sdlc/team.json', join(repo, '.agy-sdlc', 'team.json'), '.agy-sdlc/notas.md', '.agy-sdlc/nova/pasta/x.json', 'docs/hub/team.json', '.AGY-SDLC/team.json']) {
+  for (const f of ['.agy-sdlc/team.json', join(repo, '.agy-sdlc', 'team.json'), '.agy-sdlc/notas.md', '.agy-sdlc/nova/pasta/x.json', 'docs/hub/team.json', `${'.agy-sdlc'.toUpperCase()}/team.json`]) {
     assert.match(grava(f).negar, /pasta do hub/, f);
   }
   assert.equal(grava('docs/plano.md')[0].tool_input.file_path, join(repo, 'docs', 'plano.md'), 'o resto do projeto segue para a política');

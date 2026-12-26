@@ -1,5 +1,6 @@
 // Política de permissão: responde `session/request_permission` do agy sem perguntar a ninguém.
 // Regra geral: libera o que o papel precisa dentro do projeto e nega o resto. Toda decisão vai para o log.
+import { realpathSync } from 'node:fs';
 import { isAbsolute, posix, relative as relativo, resolve } from 'node:path';
 import { dentro, norm } from './util.mjs';
 import { comandoDeRedeLocal } from './rede-local.mjs';
@@ -19,6 +20,22 @@ const GIT_OPCOES = String.raw`(?:\s+(?:-[Cc]\s+\S+|--(?:git-dir|work-tree|namesp
 const GIT_PROIBIDO = 'apply|push|pull|fetch|merge|rebase|reset|checkout|switch|branch\\s+-[dD]|tag|remote|clean|stash|worktree|commit|cherry-pick|revert|am|filter-branch|update-ref|rm|restore|gc|prune|reflog|config|submodule|send-email|http-push';
 const BLOQUEAR_REDE = /\b(curl|wget|Invoke-WebRequest|Invoke-RestMethod|iwr|irm)\b/i;
 const CRIAR_LINK = /\bmklink\b|\bln\s+(?:-[\w]*s[\w]*|--symbolic)(?:\s|$)|\bNew-Item\b(?=[\s\S]*?\s-ItemType(?:\s+|:)(?:SymbolicLink|Junction|HardLink)\b)/i;
+// Segredos que nenhum papel alcança pelo shell, nem o orquestrador: os registros de servidor, o portal e os avisos (os
+// mesmos arquivos do SEGREDO da leitura) e a senha do servidor do OpenCode do orquestrador. O OpenCode só aceita a senha
+// por variável, e ela fica no ambiente inicial dos processos dele: nega a variável, a pasta de processo em /proc
+// (/proc/<pid>, self, thread-self, com variável ou curinga, e `cd /proc`) e o `ps` com o ambiente (opção `e` sem traço).
+// Quem lê a senha fala com o orquestrador por fora e roda comando sem a política. É filtro de texto: não cobre script
+// gravado em arquivo nem caminho montado em pedaços.
+const SEGREDO_NO_COMANDO = new RegExp([
+  String.raw`(estudio-servidor|opencode-servidor)\.json|\.agy-sdlc[\\/](portal|avisos)\.json`,
+  String.raw`\bOPENCODE_(SERVER_)?PASSWORD\b`,
+  // /proc no começo do caminho: `src/proc/1.txt`, de um projeto com pasta `proc`, não é a pasta de um processo.
+  String.raw`(?<![\w.~-])[\\/]+proc[\\/]+(?:\d|self\b|thread-self\b|[$*?\[{])`,
+  String.raw`[\\/]proc[\\/][^\s'"${'`'};|&<>]*[\\/]environ\b`,
+  String.raw`\b(?:cd|pushd|chdir|Set-Location)\s+['"]?[\\/]+proc(?![\w.-])`,
+  String.raw`\bps\s+(?:[A-Za-z]+\s+)*[A-Za-z]*e[A-Za-z]*(?=\s|$|[|;&)])`,
+].join('|'), 'i');
+
 const NEGAR_COMANDO = [
   new RegExp(String.raw`\bgit(\.exe)?` + GIT_OPCOES + String.raw`\s+(` + GIT_PROIBIDO + String.raw`)\b`, 'i'),
   /\bgh\s+/i,
@@ -30,10 +47,7 @@ const NEGAR_COMANDO = [
   /\b(node|nodejs|deno|bun|python3?|py|perl|ruby|php)(\.exe)?\s+(?:-\S+\s+)*-(e|p|c|-eval|-print)\b[\s\S]*\b(fetch|https?|net|tls|dgram|WebSocket|XMLHttpRequest|socket|urllib|requests|child_process|exec(Sync|File)?|spawn(Sync)?|fork|subprocess|system|popen|rmSync|rmdirSync|unlink(Sync)?|rimraf|shutil|remove)\b/i,
   // Segredos e rotas de controle do Estúdio: nenhum agente lê o token nem fala com o orquestrador por fora.
   /(estudio-servidor|opencode-servidor)\.json|\.agy-sdlc[\\/](portal|avisos)\.json|x-(estudio|portal)-token|\/api\/(orq|pty|vigia|token[\\/]trocar)\b/i,
-  // Senha do servidor do OpenCode do orquestrador: o OpenCode só a aceita por variável, e ela fica no ambiente inicial dos
-  // processos dele. Quem a lê fala com o orquestrador por fora e roda comando sem a política. É filtro de texto: não cobre
-  // script gravado em arquivo.
-  /\bOPENCODE_(SERVER_)?PASSWORD\b|[\\/]proc[\\/][^\s'"`;|&<>]*[\\/]environ\b/i,
+  SEGREDO_NO_COMANDO,
   /\b(format|diskpart|shutdown|reg\s+(add|delete)|bcdedit|takeown|icacls|setx)\b/i,
   BLOQUEAR_REDE,
   /\bnpm\s+(publish|login|adduser|token)\b/i,
@@ -73,6 +87,18 @@ function ehResultadoProprio(ctx, ps, crus) {
 // Arquivos com segredo que nenhum papel lê: token do Estúdio e do portal, chave dos avisos, senha do servidor do OpenCode
 // (no registro do servidor e no ambiente inicial dos processos, /proc/<pid>/environ).
 const SEGREDO = /([\\/](estudio-servidor|opencode-servidor)\.json|[\\/]\.agy-sdlc[\\/](portal|avisos)\.json|^[\\/]proc[\\/](.*[\\/])?environ)$/i;
+/**
+ * O caminho é de segredo? Vale como veio, normalizado (`//`, `.` e `..` resolvidos; relativo, a partir do cwd) e pelo caminho
+ * real, com o link seguido, quando existe: `/proc/1/../1/environ` e um link do projeto para lá não passam.
+ */
+function ehSegredo(p, cwd) {
+  if (typeof p !== 'string' || !p) return false;
+  if (SEGREDO.test(p)) return true;
+  const abs = isAbsolute(p) ? resolve(p) : typeof cwd === 'string' && cwd ? resolve(cwd, p) : null;
+  if (!abs) return false;
+  if (SEGREDO.test(abs)) return true;
+  try { return SEGREDO.test(realpathSync(abs)); } catch { return false; }
+}
 
 // O reviewer só lê: não escreve por redirecionamento do shell (2>&1, >/dev/null e > NUL continuam livres).
 const ESCREVE_POR_SHELL = /(^|[^\d&>])>>?\s*(?!&|\/dev\/null\b|nul\b|\$null\b)[^\s|&;]|\b(Set-Content|Add-Content|Out-File|New-Item|Copy-Item|Move-Item|tee|mv|cp|touch|mkdir)\b|\bsed\s+-i/i;
@@ -243,10 +269,12 @@ function decidirOrquestrador(req, ctx, { tc, nome, titulo, kind, ps }) {
   const direto = pedidoDireto.nome;
   if (CANAL_BATUTA.test(titulo.replace(/^MCP Tool\s*/i, '')) || CANAL_BATUTA.test(nome)) return saida('permitir', 'canal-batuta', nome);
   if (direto && !ESCRITA_OU_SHELL.has(kind) && ehCanalBatutaDireto(textoDoPedidoDireto(nome, titulo))) return saida('permitir', 'canal-batuta', nome);
-  if (ps.some((p) => SEGREDO.test(p))) return saida('negar', 'arquivo-com-segredo', ps.join(', '));
+  if (ps.some((p) => ehSegredo(p, cwd))) return saida('negar', 'arquivo-com-segredo', ps.join(', '));
   if (kind === 'execute' || /run_command|execute|shell/i.test(nome)) {
     const cmd = comando(tc);
-    const motivo = !cmd.trim() ? 'comando ilegível' : !raiz ? null : shellDoOrquestrador({ cmd, raiz, cwd: cwd || raiz, sempre: true });
+    // O segredo vale também fora de projeto adotado e antes das regras do dono: é o mesmo que a leitura de arquivo já nega.
+    const segredo = casaLiteral(SEGREDO_NO_COMANDO, cmd) ? 'o comando alcança um segredo que nenhum papel lê (token do Estúdio ou do portal, chave dos avisos, senha do servidor do OpenCode no ambiente dos processos).' : null;
+    const motivo = !cmd.trim() ? 'comando ilegível' : segredo || (!raiz ? null : shellDoOrquestrador({ cmd, raiz, cwd: cwd || raiz, sempre: true }));
     return saida(motivo ? 'negar' : 'permitir', motivo ? 'orquestrador-shell' : 'orquestrador-liberado', cmd.slice(0, 300), motivo);
   }
   // Ferramenta de servidor MCP (o canal batuta confere cada caminho no hub; o navegador): vale o que o config do orquestrador liberou.
@@ -354,7 +382,7 @@ export function decidir(req, ctx) {
     else regra = 'pasta-externa-fora-do-projeto';
   } else if (kind === 'delete' || /delete|remove/i.test(nome)) {
     regra = 'apagar-proibido';
-  } else if (ps.some((p) => SEGREDO.test(p))) {
+  } else if (ps.some((p) => ehSegredo(p, ctx.cwd))) {
     regra = 'arquivo-com-segredo';
   } else if (kind === 'read' || kind === 'search' || /read|list|grep|find|view/i.test(nome)) {
     if (ps.length && ps.every((p) => (ctx.leitura || []).some((r) => dentro(p, r)))) { decisao = 'permitir'; regra = 'leitura-no-projeto'; }

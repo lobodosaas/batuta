@@ -3,7 +3,7 @@ import './home-temp.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -232,12 +232,28 @@ test('N7: dev, reviewer e tester não rodam agy-hub conta-e2e nem autonomia --mo
 });
 
 test('política: nenhum agente lê a senha do servidor do OpenCode no ambiente dos processos', () => {
-  for (const c of ['cat /proc/1234/environ', "tr '\\0' '\\n' < /proc/self/environ", 'strings /proc/1234/task/1235/environ', 'echo $OPENCODE_SERVER_PASSWORD',
-    'printenv OPENCODE_PASSWORD', 'node x.js --senha "$OPENCODE_SERVER_PASSWORD"']) {
-    assert.equal(cmd(c), 'negar', c);
+  const negados = ['cat /proc/1234/environ', "tr '\\0' '\\n' < /proc/self/environ", 'strings /proc/1234/task/1235/environ', 'echo $OPENCODE_SERVER_PASSWORD',
+    'printenv OPENCODE_PASSWORD', 'node x.js --senha "$OPENCODE_SERVER_PASSWORD"',
+    // sem a palavra environ colada no caminho: entrar na pasta do processo, curinga, variável, e o ps com o ambiente
+    'cd /proc/1234 && cat environ', 'cd /proc; cat 1234/environ', 'cat /proc/*/environ', 'cat /proc/$PID/environ', 'cat /proc/thread-self/environ',
+    'cat /proc/1234/cmdline', 'ps e', 'ps eww', 'ps auxe', 'ps axeww | grep opencode', 'ps ax e'];
+  const passam = ['grep -rn environ src', 'grep -rn OPENCODE_CONFIG src', 'ps aux', 'ps -ef', 'ps -e -o pid,comm', 'ps aux | grep node', 'cat src/proc/1.txt', 'ls proc'];
+  for (const c of negados) assert.equal(cmd(c), 'negar', c);
+  for (const c of passam) assert.equal(cmd(c), 'permitir', c);
+  // O shell do orquestrador não passa pela lista dos agentes: o segredo vale nele também, com e sem projeto adotado.
+  const orq = (c) => decidir({ toolCall: { name: 'Bash', kind: 'execute', rawInput: { command: c } }, options: opts }, { papel: 'orquestrador', cwd: tmpdir() });
+  for (const c of [...negados, 'cat specs/x/runs/r/dev-1/opencode-servidor.json', 'cat .agy-sdlc/avisos.json']) {
+    const d = orq(c);
+    assert.deepEqual([d.decisao, d.regra], ['negar', 'orquestrador-shell'], c);
+    assert.match(d.motivo, /segredo/, c);
   }
-  for (const c of ['grep -rn environ src', 'grep -rn OPENCODE_CONFIG src']) assert.equal(cmd(c), 'permitir', c);
-  const lerEm = (p) => decidir({ toolCall: { name: 'read_file', kind: 'read', locations: [{ path: p }] }, options: opts }, { ...ctx, leitura: ['/proc', 'C:/proj'] }).decisao;
-  for (const p of ['/proc/1234/environ', '/proc/self/environ', '/proc/1234/task/1235/environ']) assert.equal(lerEm(p), 'negar', p);
+  for (const c of ['git status', 'ps aux', 'ps -ef', 'cat /proc/cpuinfo']) assert.equal(orq(c).decisao, 'permitir', c);
+  // Leitura por ferramenta de arquivo: como veio, normalizado e pelo caminho real.
+  const lerEm = (p, papel = 'dev') => decidir({ toolCall: { name: 'read_file', kind: 'read', locations: [{ path: p }] }, options: opts }, { ...ctx, papel, leitura: ['/', 'C:/proj'] }).decisao;
+  const pasta = mkdtempSync(join(tmpdir(), 'seg-proc-'));
+  if (process.platform === 'linux') symlinkSync(`/proc/${process.pid}/environ`, join(pasta, 'ambiente'));
+  const caminhos = ['/proc/1234/environ', '/proc/self/environ', '/proc/1234/task/1235/environ', '/proc/1234/../1234/environ', '//proc/1234/environ', '/proc/./1234/environ', '/tmp/../proc/1234/environ',
+    ...(process.platform === 'linux' ? [join(pasta, 'ambiente')] : [])];
+  for (const papel of ['dev', 'orquestrador']) for (const p of caminhos) assert.equal(lerEm(p, papel), 'negar', `${papel}: ${p}`);
   assert.equal(lerEm('/proc/cpuinfo'), 'permitir');
 });

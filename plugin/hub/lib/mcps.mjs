@@ -9,6 +9,16 @@ import { join } from 'node:path';
 import { PAPEIS_MCP, mcpPadrao } from './papeis.mjs';
 
 export const MOTORES_MCP = ['claude', 'agy', 'opencode'];
+/**
+ * Arquivos em que os motores guardam os servidores MCP: os que `listar` e `definicaoAcp` leem, mais o config.toml do
+ * Codex (de onde uma sessão Codex carrega os dela). Uma fonte só para quem lê e para quem protege (politica-orq.mjs).
+ */
+export const arquivosDoCadastro = (home = homedir()) => [
+  join(home, '.claude.json'),
+  ...['opencode.json', 'opencode.jsonc', 'config.json'].map((n) => join(home, '.config', 'opencode', n)),
+  join(home, '.gemini', 'config', 'mcp_config.json'),
+  join(home, '.codex', 'config.toml'),
+];
 export const NOME_MCP = /^[a-z0-9][a-z0-9_-]{0,40}$/;
 const CHAVE_ENV = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
 const CHAVE_HEADER = /^[A-Za-z0-9-]{1,64}$/;

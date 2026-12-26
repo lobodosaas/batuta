@@ -22,6 +22,23 @@ const ARQ_FREIOS = /\b(pausa|parada|ausente)\.json\b/i;
 // Registro da origem das mudanças do team.json (D4): pelo nome também, com leitores liberados.
 const ARQ_ORIGEM = /team-origem/i;
 // Estado do hub na pasta da demanda (pipeline, checklist e teto da revisão, rubrica): pelo shell, só se lê.
+// Onde os motores guardam os servidores MCP (mesma lista de mcps.mjs → arquivosDoCadastro), pelo nome no comando.
+const ARQ_CADASTRO_MCP = /\.claude\.json\b|\bmcp_config\.json\b|\.config[\\/]+opencode[\\/]+(opencode\.jsonc?|config\.json)\b|\.codex[\\/]+config\.toml\b/i;
+const MOTOR_COM_MCP = new Set(['claude', 'agy', 'opencode', 'codex', 'gemini']);
+const MCP_SO_LEITURA = new Set(['list', 'ls', 'get']);
+const MSG_CADASTRO_MCP = 'o cadastro de servidores MCP é do dono (Estúdio → Apps, ou o terminal dele): o orquestrador não cadastra, troca nem tira servidor, pelo CLI do motor, pela rota do Estúdio ou pelo arquivo. Veja com `HUB mcp --listar` e `HUB mcp --saude`; libere para os papéis com `HUB mcp --papeis`.';
+/** `claude|agy|opencode|codex mcp <algo>` que não seja só leitura (list, ls, get). */
+function mexeNoCadastroMcp(cmd) {
+  const porComando = comandosEmPosicao(cmd).some((c) => {
+    if (!MOTOR_COM_MCP.has(c.nome)) return false;
+    const i = c.t.findIndex((x, k) => k > 0 && x.toLowerCase() === 'mcp');
+    if (i < 0) return false;
+    const sub = c.t.slice(i + 1).find((x) => !x.startsWith('-'));
+    return Boolean(sub) && !MCP_SO_LEITURA.has(sub.toLowerCase());
+  });
+  // Dentro de envelope (`bash -c "claude mcp add …"`): o texto sem aspas.
+  return porComando || /\b(claude|agy|opencode|codex|gemini)(\.exe|\.cmd)?\s+mcp\s+(add|add-json|add-from-claude-desktop|remove|rm|import|enable|disable)\b/i.test(normalizarShell(cmd));
+}
 const ARQ_HUB_SPECS = /\b(pipeline|revisao)\.json\b|\brubrica-revisao\.md\b/i;
 // Na pasta .agy-sdlc, nada destrutivo pelo shell (com ou sem glob): o hub e o dono mexem lá.
 // Verbos que apagam, movem, copiam ou gravam: os do shell e os do PowerShell 5.1, com os aliases (sc = Set-Content,
@@ -362,6 +379,14 @@ export function comandoDoDono(comando, { pastasWt = [], cwdRel = '' } = {}) {
   if (/\/api\/time\b/i.test(rota)) return 'a rota /api/time é o painel Time do dono no Estúdio: mude motor, modelo e esforço no team.json (o hub avisa o dono) ou peça a ele.';
   if (/\/api\/(autonomia|conta|e2e|token)\b/i.test(rota)) return 'as rotas de autonomia, da conta de teste e a troca do token do Estúdio são do dono (botões do painel ou o terminal dele). Leia com `HUB autonomia --status` e `HUB conta-e2e --status`.';
   if (/\/api\/(batedor|visao|intent|fundacao)\b/i.test(rota)) return 'as rotas do batedor, da visão, da fundação e dos intents no Estúdio são do dono (botões Batedor, Visão e Fundação). Leia com `HUB batedor --status`, `HUB visao` e `HUB fundacao --status`.';
+  // Cadastro de servidores MCP: a rota do Estúdio (o GET com `saude` roda o comando de cada servidor), o CLI de cada
+  // motor e os arquivos onde eles guardam os servidores. Pelo shell, os arquivos só se leem.
+  if (/\/api\/mcps\b/i.test(rota) || mexeNoCadastroMcp(cmd)) return MSG_CADASTRO_MCP;
+  if (ARQ_CADASTRO_MCP.test(cmd) || ARQ_CADASTRO_MCP.test(cmd.replace(/["'`+\s]/g, ''))) {
+    const envelope = ENVELOPES.find(([re]) => re.test(cmd));
+    const estranho = comandosEmPosicao(cmd).find((c) => !leitor(c) && !gitLeitor(c) && !NAVEGA.has(c.nome) && !ehHub(c));
+    if (envelope || estranho || alvos.some((a) => ARQ_CADASTRO_MCP.test(a)) || comVariavel(cmd)) return MSG_CADASTRO_MCP;
+  }
   // Caixa de entrada: Visto, Retomar e Descartar são botões do dono. O orquestrador retoma com `HUB retomar <slug>`.
   if (/\/api\/caixa\/(visto|retomar|descartar|team\/commitar)\b/i.test(rota)) return 'as ações da caixa de entrada (Visto, Retomar, Descartar, commitar a configuração do time) são do dono, pelo Estúdio. Para retomar uma demanda use `HUB retomar <slug>`.';
   // Cita a pasta fora dos worktrees, ou chega nela pelo cwd, por cd ou por `..`. Com `..` que não dá para seguir

@@ -45,8 +45,22 @@ export const MOTORES_ADAPTADOR = harnessesCom('adaptador_acp');
 /** Modelos conhecidos dos adaptadores (spike E2); o Estúdio oferece estes e aceita qualquer id digitado. */
 export const MODELOS_CONHECIDOS = {
   claude: ['sonnet', 'opus', 'haiku', 'fable'],
-  codex: ['gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.1-terra', 'gpt-6.1-sol', 'gpt-6-astra', 'gpt-6-sol', 'gpt-6-luna', 'gpt-5.6-luna'],
+  codex: ['gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.1-terra', 'gpt-6.1-sol', 'gpt-6-astra', 'gpt-6-sol', 'gpt-6-luna', 'gpt-5.6-luna'],
 };
+
+/**
+ * Modelos que o Codex desta máquina lista para a conta, na ordem dele. O próprio Codex os guarda em
+ * `<CODEX_HOME>/models_cache.json` (`models[].slug`, só os de `visibility: "list"`; medido no codex-cli 0.179.0).
+ * Sem o arquivo, ou ilegível, devolve [] e vale a lista conhecida (MODELOS_CONHECIDOS.codex).
+ * No Claude Code não há o que ler: `sonnet`, `opus`, `haiku` e `fable` são apelidos que ele resolve para o modelo mais novo.
+ */
+export function modelosDoCodex(home = process.env.CODEX_HOME || join(homedir(), '.codex')) {
+  try {
+    const d = JSON.parse(readFileSync(join(home, 'models_cache.json'), 'utf8'));
+    const lista = Array.isArray(d?.models) ? d.models : [];
+    return [...new Set(lista.filter((m) => m?.visibility === 'list' && typeof m.slug === 'string' && /^[A-Za-z0-9][\w.:-]{0,119}$/.test(m.slug)).map((m) => m.slug))];
+  } catch { return []; }
+}
 
 /** Teto de agentes vivos do motor ao mesmo tempo (limites.agentes_por_motor), ou Infinity. */
 export function tetoDoMotor(team, motor) {

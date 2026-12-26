@@ -28,7 +28,7 @@ import { criarLaco } from './laco-casca.mjs';
 import { criarFimEstagio } from './fim-estagio.mjs';
 import { metricas } from '../hub/lib/metricas.mjs';
 import { criarIntentRascunho } from '../hub/lib/gatilhos.mjs';
-import { ARQ_SERVIDOR_OC, INFO_MOTORES, MODELOS_CONHECIDOS, MOTORES, MOTORES_ADAPTADOR, NIVEIS, NIVEIS_ORQ, PAPEIS, ajustarEsforco, envOpencodeTime, motorDe, niveisAgy, normalizarModelos, opencodeBin, separarSufixoAgy, tetoDoMotor } from '../hub/lib/motores.mjs';
+import { ARQ_SERVIDOR_OC, INFO_MOTORES, MODELOS_CONHECIDOS, MOTORES, MOTORES_ADAPTADOR, modelosDoCodex, NIVEIS, NIVEIS_ORQ, PAPEIS, ajustarEsforco, envOpencodeTime, motorDe, niveisAgy, normalizarModelos, opencodeBin, separarSufixoAgy, tetoDoMotor } from '../hub/lib/motores.mjs';
 import { PAPEIS_MCP } from '../hub/lib/papeis.mjs';
 import { configEnxame } from '../hub/lib/enxame.mjs';
 import { maxAgentes } from '../hub/lib/vagas.mjs';
@@ -173,8 +173,10 @@ function modelosDisponiveis() {
     const niveisAgyPorBase = Object.fromEntries(basesAgy.map((b) => [b, niveisAgy(b, idsAgy)]));
     const niveisOc = lerVariantesOpencode(outOcV);
     const idsOc = Object.keys(niveisOc).length ? Object.keys(niveisOc) : ids(await rodar(opencodeBin()));
-    // Claude Code e Codex: a lista vem dos adaptadores (E2); sem conta consultada aqui, vale a lista conhecida do spike.
-    cacheModelos.lista = { agy: basesAgy, opencode: idsOc, ...MODELOS_CONHECIDOS, niveis: { agy: niveisAgyPorBase, opencode: niveisOc } };
+    // Claude Code: apelidos (o próprio Claude Code os resolve para o modelo mais novo). Codex: os modelos que o Codex
+    // desta máquina lista para a conta (o cache dele); sem esse arquivo, vale a lista conhecida.
+    const idsCodex = modelosDoCodex();
+    cacheModelos.lista = { agy: basesAgy, opencode: idsOc, ...MODELOS_CONHECIDOS, ...(idsCodex.length ? { codex: idsCodex } : {}), niveis: { agy: niveisAgyPorBase, opencode: niveisOc } };
     cacheModelos.em = Date.now();
     return cacheModelos.lista;
   })().finally(() => { cacheModelos.pendente = null; });

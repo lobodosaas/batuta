@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { COTA, acpDe, ajustarEsforco, avisoDeCota, marcarForaDoAr, modeloDe, motorDe, motorForaDoAr, niveisAgy, normalizarModelos, resetDaCota, separarSufixoAgy } from '../plugin/hub/lib/motores.mjs';
+import { COTA, MODELOS_CONHECIDOS, acpDe, ajustarEsforco, avisoDeCota, marcarForaDoAr, modeloDe, modelosDoCodex, motorDe, motorForaDoAr, niveisAgy, normalizarModelos, resetDaCota, separarSufixoAgy } from '../plugin/hub/lib/motores.mjs';
 import { lerEstadoFake } from './estado-fake.mjs';
 
 const AQUI = dirname(fileURLToPath(import.meta.url));
@@ -329,4 +329,17 @@ test('assumir: com o dono no controle o hub não cutuca nem cobra; o resultado g
   const ev = readFileSync(join(run, 'eventos.jsonl'), 'utf8');
   assert.match(ev, /"tipo":"assumido"/);
   assert.doesNotMatch(ev, /"tipo":"cutucada"/, 'sem cutucada com o dono no controle');
+});
+
+test('modelosDoCodex: lê os modelos que o Codex lista para a conta; sem o cache, lista vazia (vale a conhecida)', () => {
+  const home = mkdtempSync(join(tmpdir(), 'codex-home-'));
+  assert.deepEqual(modelosDoCodex(home), [], 'sem o arquivo');
+  writeFileSync(join(home, 'models_cache.json'), 'não é json');
+  assert.deepEqual(modelosDoCodex(home), [], 'arquivo ilegível');
+  writeFileSync(join(home, 'models_cache.json'), JSON.stringify({ models: [
+    { slug: 'gpt-6.3-astra', visibility: 'list' }, { slug: 'gpt-reserve', visibility: 'hide' }, { slug: 'gpt-6-luna', visibility: 'list' },
+    { slug: 'gpt-6.3-astra', visibility: 'list' }, { slug: 'com espaco', visibility: 'list' }, { visibility: 'list' },
+  ] }));
+  assert.deepEqual(modelosDoCodex(home), ['gpt-6.3-astra', 'gpt-6-luna'], 'só os listados, sem repetição, na ordem do Codex');
+  assert.ok(MODELOS_CONHECIDOS.codex.includes('gpt-6.3-astra'), 'a lista conhecida também traz o modelo novo');
 });

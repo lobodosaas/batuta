@@ -6,6 +6,7 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões: 
 
 ### Adicionado
 - **OpenCode 2 como orquestrador.** No painel Time dá para escolher o OpenCode para o orquestrador e para a reserva. Ele abre no card sem shell: fala com o hub pelas ferramentas do canal, lê e procura arquivos do projeto e grava só onde o papel deixa. Cada ação pede permissão ao Estúdio antes de rodar, e a resposta vem da mesma política do Claude Code e do Codex. Se alguém liberar uma ação por fora (na tela do OpenCode ou pela API dele), o orquestrador fecha e avisa. Ele não grava na pasta do hub (`.agy-sdlc/`) e usa só o canal do hub como servidor MCP, sem o navegador do projeto. No Linux a senha do servidor do OpenCode não fica mais no ambiente dos processos, onde outro processo do mesmo usuário a lia: vai por um descritor e o processo fica fechado para leitura. Isso pede um compilador C (`cc`, `gcc` ou `clang`); sem ele o orquestrador OpenCode não abre.
+- **O orquestrador pode usar os MCPs que o dono liberar.** Em `team.json`, `mcp.orquestrador` lista os servidores remotos (por URL) que o orquestrador recebe além do canal do hub, como a memória do projeto e o gerenciador de issues. Vale para Claude Code, Codex e OpenCode. Servidor local e os nomes `batuta` e `navegador` não entram por essa lista.
 
 ### Corrigido
 - **O time roda no OpenCode 2.** O `opencode acp` da versão 2 não aceita `--port` nem `--hostname` e o agente não abria. O hub agora abre sem o servidor nesse caso e escolhe o modelo pela opção da sessão.

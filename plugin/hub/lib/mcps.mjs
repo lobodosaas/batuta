@@ -166,6 +166,27 @@ export function definicaoAcp(nome, opcoes = {}) {
   return null;
 }
 
+/** Nomes que o orquestrador já usa (o canal do hub e o navegador do projeto): a lista do dono não os troca. */
+export const MCP_RESERVADOS = ['batuta', 'navegador'];
+/**
+ * MCPs que o dono liberou ao orquestrador (team.json → mcp.orquestrador). Só servidor remoto (URL): um servidor local é um
+ * programa rodando na máquina, e daria ao orquestrador sem shell um jeito de rodar código. A definição vem de onde o dono já
+ * cadastrou o servidor (Claude, OpenCode ou agy). → { servidores: { nome: { type: 'http', url, headers? } }, fora: [{ nome, motivo }] }
+ */
+export function mcpsDoOrquestrador(team, opcoes = {}) {
+  const nomes = Array.isArray(team?.mcp?.orquestrador) ? [...new Set(team.mcp.orquestrador)] : [];
+  const servidores = {}; const fora = [];
+  for (const nome of nomes) {
+    if (typeof nome !== 'string' || !NOME_MCP.test(nome)) { fora.push({ nome: String(nome).slice(0, 41), motivo: 'nome inválido' }); continue; }
+    if (MCP_RESERVADOS.includes(nome)) { fora.push({ nome, motivo: 'nome reservado do orquestrador' }); continue; }
+    const d = definicaoAcp(nome, opcoes);
+    if (!d) { fora.push({ nome, motivo: 'não cadastrado em nenhum motor' }); continue; }
+    if (d.type !== 'http' || !d.url) { fora.push({ nome, motivo: 'só servidor remoto (URL) vai ao orquestrador' }); continue; }
+    servidores[nome] = { type: 'http', url: d.url, ...(d.headers?.length ? { headers: Object.fromEntries(d.headers.map((h) => [h.name, h.value])) } : {}) };
+  }
+  return { servidores, fora };
+}
+
 const semAnsi = (s) => String(s).replace(/\x1b\[[0-9;]*m/g, '');
 /** `claude mcp list`: "nome: alvo - ✔ Connected" | "✘ Failed to connect" | "⚠ Needs authentication". */
 export function lerSaudeClaude(saida) {

@@ -49,7 +49,8 @@ import { HARNESS_TUI, argsSeguros, binDoHarness, envDoHarness, lerReabrir, ponte
 import { EXECUCOES, MOTORES_TUI, execucaoDe } from '../hub/lib/motores.mjs';
 import * as navegador from '../hub/lib/navegador.mjs';
 import { nomeDoProjeto } from '../hub/lib/projetos.mjs';
-import { emitirTokenOrquestrador, gravarMcpDoCanal } from '../hub/lib/canal-orquestrador.mjs';
+import { emitirTokenOrquestrador, gravarMcpDoCanal, gravarMcpsDoDono } from '../hub/lib/canal-orquestrador.mjs';
+import { mcpsDoOrquestrador } from '../hub/lib/mcps.mjs';
 import { arquivoModulo, carregarRotas, paginaComModulos } from './modulos.mjs';
 import { MOTORES_ORQ, MOTORES_ORQ_SUPORTADOS, NOME_HARNESS, configOrq, equipeComOrquestradorEfetivo, niveisDoOrq } from './orq-config.mjs';
 import { criarTrocaCota, cotaNaTela, rateLimitsDoRollout, rolloutDoCodex } from './orq-cota.mjs';
@@ -676,6 +677,8 @@ export async function iniciarEstudio(repo, porta = 4710, { novoToken = false, pa
     const l = [];
     if (navegadorDisponivel(t)) l.push(navegador.gravarMcpOrquestrador(repo));
     try { l.push(gravarMcpDoCanal({ repo, token: tokenDoCanal() })); } catch { /* sem canal, o orquestrador segue só com a CLI */ }
+    // MCPs que o dono liberou ao orquestrador (team.json → mcp.orquestrador): arquivo privado, fora do projeto.
+    try { const a = gravarMcpsDoDono({ repo, servidores: mcpsDoOrquestrador(t).servidores }); if (a) l.push(a); } catch { /* sem eles, o orquestrador segue com o canal */ }
     return l;
   };
   /** Por que o orquestrador não abre com a config do painel Time (motor que não é de orquestrador), ou null. */
@@ -689,7 +692,7 @@ export async function iniciarEstudio(repo, porta = 4710, { novoToken = false, pa
     const regAtual = lerJson(regOrq, {});
     const t = equipeComOrquestradorEfetivo(lerTeam(repo), regAtual);
     if (t.estudio?.orquestrador_cmd) return { ok: true, legado: true, cmd: t.estudio.orquestrador_cmd };
-    const r = montarComandoOrq({ repo, team: t, reg: regAtual, nova, nomeProj, pluginInstalado: pluginInstalado(), pluginDir, mcpArquivos: mcpArquivos(t), tokenCanal: configOrq(t).motor === 'agy' ? tokenDoCanal() : '', modeloPadrao: modeloClaude(), semModelo: !!perfil, home: homedir() });
+    const r = montarComandoOrq({ repo, team: t, reg: regAtual, nova, nomeProj, pluginInstalado: pluginInstalado(), pluginDir, mcpArquivos: mcpArquivos(t), mcpDoDono: Object.keys(mcpsDoOrquestrador(t).servidores), tokenCanal: configOrq(t).motor === 'agy' ? tokenDoCanal() : '', modeloPadrao: modeloClaude(), semModelo: !!perfil, home: homedir() });
     if (r.ok && gravar) gravarJson(regOrq, { ...regAtual, ...r.reg });
     return r;
   };

@@ -237,7 +237,7 @@ export function instrucoesOpencodeOrq({ repo, pluginDir = PLUGIN }) {
 /**
  * OpenCode 2.x como orquestrador (W10). Sem hook de pré-ferramenta: o Estúdio abre hub/ponte-opencode.mjs, que sobe um servidor
  * OpenCode só do projeto, cria a sessão com tudo pedindo permissão, responde cada pedido pela política do papel orquestrador e abre
- * a TUI nessa sessão. Sem shell (a senha do servidor ficaria ao alcance do comando): o orquestrador opera pelo canal MCP do hub, como
+ * a TUI nessa sessão. Sem shell (fora do Linux a senha do servidor ficaria ao alcance do comando): o orquestrador opera pelo canal MCP do hub, como
  * o Antigravity. O id da sessão nasce no servidor; a ponte o grava em `registroOc` e o Estúdio o copia para orquestrador.json.
  */
 function montarComandoOrqOpencode(o) {

@@ -3,12 +3,14 @@
 // separado do serviço do dono), cria ou retoma a sessão com tudo pedindo permissão, responde cada pedido pela política do
 // hub (lib/ponte-opencode.mjs) e abre a TUI do OpenCode ligada a essa sessão, no mesmo terminal.
 // Uso: node ponte-opencode.mjs <abertura.json>   (arquivo privado gravado pelo Estúdio; a senha nunca passa por argumento)
+// No Linux a senha também não passa pelo ambiente dos processos do OpenCode: vai por um descritor (lib/sem-despejo.mjs).
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { closeSync, mkdirSync, openSync, readdirSync, realpathSync, renameSync, unlinkSync } from 'node:fs';
-import { join, resolve, sep } from 'node:path';
+import { dirname, join, resolve, sep } from 'node:path';
 import { createServer } from 'node:net';
 import { REGRAS_DA_SESSAO, criarTradutor } from './lib/ponte-opencode.mjs';
+import { ambienteComSenhaPorDescritor, ambienteLegivel, compilarSemDespejo, entregarSenha, senhaExposta, stdioComSenha } from './lib/sem-despejo.mjs';
 import { anexarJsonl, gravarJson, lerJson } from './lib/util.mjs';
 
 const a = lerJson(process.argv[2], null);
@@ -18,8 +20,27 @@ if (!a?.cwd || !a?.arqPonte) { console.error('agy-sdlc: abertura do orquestrador
 const ambiente = { ...process.env };
 const bin = Array.isArray(a.bin) && a.bin.length ? a.bin : ['opencode'];
 const senha = randomBytes(18).toString('hex');
-// Ambiente dos DOIS processos do OpenCode (servidor e tela): a senha, sem config do projeto e sem atualização automática.
-const ambienteOc = { ...ambiente, OPENCODE_SERVER_PASSWORD: senha, OPENCODE_CONFIG_PROJECT_DISABLE: '1', OPENCODE_DISABLE_AUTOUPDATE: '1' };
+// Ambiente dos DOIS processos do OpenCode (servidor e tela): sem config do projeto e sem atualização automática, e a senha.
+// O OpenCode só aceita a senha por variável. No Linux, posta no ambiente ela ficaria em /proc/<pid>/environ, que qualquer
+// processo do mesmo usuário lê (um agente do time com shell falaria com este servidor por fora da política). Lá a senha
+// vai por um descritor, e uma biblioteca carregada antes do programa a põe na variável e marca o processo como não
+// despejável. Sem conseguir montar isso no Linux, o orquestrador não abre. Fora do Linux não há /proc: vale a variável.
+const semSenha = { ...ambiente, OPENCODE_CONFIG_PROJECT_DISABLE: '1', OPENCODE_DISABLE_AUTOUPDATE: '1' };
+delete semSenha.OPENCODE_SERVER_PASSWORD;
+delete semSenha.OPENCODE_PASSWORD;
+let isolado = false;
+if (process.platform === 'linux') {
+  const r = compilarSemDespejo(dirname(a.arqPonte));
+  if (!r.lib) { console.error(`agy-sdlc: o orquestrador OpenCode precisa de um compilador C no Linux (cc, gcc ou clang) para tirar a senha do servidor do alcance dos outros processos: ${r.motivo}. Instale um e abra de novo.`); process.exit(2); }
+  isolado = r.lib;
+}
+const ambienteOc = isolado ? ambienteComSenhaPorDescritor(semSenha, isolado) : { ...semSenha, OPENCODE_SERVER_PASSWORD: senha };
+/** Abre um processo do OpenCode (servidor ou tela); no Linux a senha é entregue pelo descritor. */
+const abrirOc = (args, stdio, env) => {
+  const p = spawn(bin[0], [...bin.slice(1), ...args], { cwd: a.cwd, stdio: isolado ? stdioComSenha(stdio) : stdio, windowsHide: true, env });
+  if (isolado) entregarSenha(p, senha);
+  return p;
+};
 const dormir = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const portaLivre = () => new Promise((ok, erro) => {
@@ -43,13 +64,10 @@ const api = async (metodo, caminho, corpo) => {
 // 2.4.5: sem ele o shell das ferramentas herda OPENCODE_SERVER_PASSWORD; o orquestrador não tem shell, é segunda trava) e encerra quando a
 // entrada fecha, ou seja, junto com este processo.
 const log = a.log ? openSync(a.log, 'a', 0o600) : 'ignore';
-const servidor = spawn(bin[0], [...bin.slice(1), 'serve', '--stdio', '--port', String(porta), '--hostname', '127.0.0.1'], {
-  cwd: a.cwd, stdio: ['pipe', log, log], windowsHide: true,
-  // A configuração (canal MCP com o token, instruções) vai por ARQUIVO privado: no ambiente, os processos filhos a herdariam.
-  // A config do PROJETO (opencode.json e .opencode/) fica de fora: ela pode trazer servidor MCP, plugin e regra de permissão
-  // escritos por quem mexe no repositório (medido no 2.4.5: sem a opção, o servidor carrega os dois arquivos do projeto).
-  env: { ...ambienteOc, ...(a.arqConfig ? { OPENCODE_CONFIG: a.arqConfig } : {}) },
-});
+// A configuração (canal MCP com o token, instruções) vai por ARQUIVO privado: no ambiente, os processos filhos a herdariam.
+// A config do PROJETO (opencode.json e .opencode/) fica de fora: ela pode trazer servidor MCP, plugin e regra de permissão
+// escritos por quem mexe no repositório (medido no 2.4.5: sem a opção, o servidor carrega os dois arquivos do projeto).
+const servidor = abrirOc(['serve', '--stdio', '--port', String(porta), '--hostname', '127.0.0.1'], ['pipe', log, log], { ...ambienteOc, ...(a.arqConfig ? { OPENCODE_CONFIG: a.arqConfig } : {}) });
 let tui = null;
 let saindo = false;
 /** Fecha tudo. `aviso` sai depois que a TUI devolve o terminal (antes, a tela dela cobriria o texto). */
@@ -76,6 +94,16 @@ for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, () => encerrar(0)
 let pronto = false;
 for (let i = 0; i < 80 && !pronto && !saindo; i++) { await dormir(500); try { pronto = (await api('GET', '/api/session/active')).ok; } catch { /* ainda subindo */ } }
 if (!pronto) { console.error('agy-sdlc: o servidor OpenCode do orquestrador não respondeu'); encerrar(1); }
+
+// Conferência do isolamento da senha (Linux): o ambiente do servidor não pode ser legível (a biblioteca não carregou, como
+// num binário estático) e nenhum processo dele pode mostrar a senha no ambiente. A vigia repete a segunda parte.
+const pidsDoOc = () => [servidor.pid, tui?.pid].filter((p) => Number.isInteger(p));
+const senhaAVista = () => (isolado ? senhaExposta(pidsDoOc(), senha) : null);
+if (isolado && !saindo) {
+  if (ambienteLegivel(servidor.pid)) { console.error('agy-sdlc: o processo do servidor OpenCode não ficou protegido (a biblioteca de isolamento não carregou neste binário); o orquestrador não abre'); encerrar(1); }
+  const pid = senhaAVista();
+  if (pid) { console.error(`agy-sdlc: a senha do servidor OpenCode aparece no ambiente do processo ${pid}; o orquestrador não abre`); encerrar(1); }
+}
 
 // Segunda trava da config do projeto: o servidor diz quais arquivos de config carregou; nenhum pode ficar dentro do projeto
 // (se uma versão futura do OpenCode ignorar a opção acima, o orquestrador não abre). Sem conseguir conferir, também não abre.
@@ -145,6 +173,8 @@ const vigiar = async () => {
   if (saindo || vigiando) return;
   vigiando = true;
   try {
+    const pidDaSenha = senhaAVista();
+    if (pidDaSenha) return violacao(`a senha do servidor OpenCode apareceu no ambiente do processo ${pidDaSenha}, ao alcance de outros processos`);
     const regra = await estadoDaRegra();
     if (regra === 'mudou') return violacao('a regra de permissão da sessão do orquestrador foi trocada por fora do hub');
     let salvas = null;
@@ -225,6 +255,6 @@ if (a.entrada) {
 })();
 
 // A TUI do OpenCode, no terminal do card, ligada ao servidor do projeto e à sessão do orquestrador.
-tui = spawn(bin[0], [...bin.slice(1), '--server', url, '--session', sessao, a.cwd], { cwd: a.cwd, stdio: 'inherit', windowsHide: true, env: ambienteOc });
+tui = abrirOc(['--server', url, '--session', sessao, a.cwd], 'inherit', ambienteOc);
 tui.once('exit', (c) => encerrar(c ?? 0));
 tui.once('error', (e) => { console.error(`agy-sdlc: não deu para abrir o OpenCode (${e.message})`); encerrar(1); });

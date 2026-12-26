@@ -8,6 +8,8 @@
 // próprios pedidos de permissão. Filtro de texto no comando não segura isso. Por isso o orquestrador OpenCode não roda
 // comando: opera pelo canal MCP do hub, como o Antigravity (orquestrador-agy.mjs), mais leitura, busca e escrita de
 // arquivo, que rodam dentro do servidor e passam pela política com o caminho conferido.
+// No Linux a ponte tira a senha do ambiente (lib/sem-despejo.mjs). O shell segue fechado: fora do Linux a senha continua
+// lá, e no Linux falta medir o que um comando alcança.
 // Sem E/S de rede: quem escuta o servidor e manda a resposta é hub/ponte-opencode.mjs. Formatos medidos no OpenCode 2.4.5.
 import { readdirSync, realpathSync, statSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
@@ -24,7 +26,7 @@ const INTERNAS_OC = new Set(['question', 'todowrite', 'todoread']);
 // `execute` (o código que chama as ferramentas MCP) fica de fora: sem chamada de ferramenta dentro ele não pede nada, e cada
 // ferramenta chamada por ele pede a sua permissão.
 const COM_PEDIDO = new Set(['shell', 'bash', 'write', 'edit', 'patch', 'apply_patch', 'multiedit', 'read', 'grep', 'glob', 'list', 'webfetch', 'subagent', 'task']);
-const SEM_SHELL = 'o orquestrador OpenCode não roda comando de shell (a senha do servidor do OpenCode ficaria ao alcance do comando). Use as ferramentas do canal batuta (MCP) para o hub e as de leitura, busca e escrita de arquivo.';
+const SEM_SHELL = 'o orquestrador OpenCode não roda comando de shell. Use as ferramentas do canal batuta (MCP) para o hub e as de leitura, busca e escrita de arquivo.';
 const NAO_CONFERE = 'o arquivo da chamada não confere com o arquivo do pedido de permissão.';
 const FORA = 'fica fora das pastas do orquestrador (o projeto e os procedimentos do plugin). A política do papel não limita a pasta: sem shell, quem limita é a ponte.';
 const NEGA_SEGREDO = 'arquivo de segredo, token, chave ou do git: o orquestrador não lê.';

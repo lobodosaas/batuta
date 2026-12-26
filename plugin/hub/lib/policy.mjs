@@ -22,7 +22,8 @@ const BLOQUEAR_REDE = /\b(curl|wget|Invoke-WebRequest|Invoke-RestMethod|iwr|irm)
 const CRIAR_LINK = /\bmklink\b|\bln\s+(?:-[\w]*s[\w]*|--symbolic)(?:\s|$)|\bNew-Item\b(?=[\s\S]*?\s-ItemType(?:\s+|:)(?:SymbolicLink|Junction|HardLink)\b)/i;
 // Segredos que nenhum papel alcança pelo shell, nem o orquestrador: os registros de servidor, o portal e os avisos (os
 // mesmos arquivos do SEGREDO da leitura) e a senha do servidor do OpenCode do orquestrador. O OpenCode só aceita a senha
-// por variável, e ela fica no ambiente inicial dos processos dele: nega a variável, a pasta de processo em /proc
+// por variável. No Linux a ponte a entrega por descritor e fecha o processo (lib/sem-despejo.mjs), e este filtro é a
+// segunda barreira; fora do Linux a senha fica no ambiente inicial dos processos. Nega a variável, a pasta de processo em /proc
 // (/proc/<pid>, self, thread-self, com variável ou curinga, e `cd /proc`) e o `ps` com o ambiente (opção `e` sem traço).
 // Quem lê a senha fala com o orquestrador por fora e roda comando sem a política. É filtro de texto: não cobre script
 // gravado em arquivo nem caminho montado em pedaços.

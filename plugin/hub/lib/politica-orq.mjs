@@ -4,8 +4,9 @@
 //   escritaDoOrquestrador  → motivo (texto) para negar a escrita de um arquivo, ou null
 //   shellDoOrquestrador    → motivo para negar um comando de shell, ou null
 // O texto do motivo é o mesmo que o hook sempre mostrou; o hook só o embrulha no JSON do harness.
-import { readFileSync } from 'node:fs';
-import { isAbsolute, join, relative } from 'node:path';
+import { readFileSync, realpathSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { basename, dirname, isAbsolute, join, relative } from 'node:path';
 import { chavesDoDonoMudadas, comandoDoDono, conteudoDepois } from '../../hooks/dono.mjs';
 import { EXT_SCRIPT, comandoDeScript, demandaAtiva, scriptSuspeito, vale } from '../../hooks/script-dono.mjs';
 import { linhaDeOrigem, linhaDeStatus } from './aprovacao.mjs';
@@ -17,6 +18,18 @@ import { casaLiteral } from './shell-literal.mjs';
 import { raizWorktrees } from './worktrees.mjs';
 
 const dentroDe = (f, d) => { const r = relative(d, f); return !r.startsWith('..') && !isAbsolute(r); };
+/** Caminho sem atalhos (symlink): resolve o trecho que existe e recoloca o que ainda não existe. */
+function semAtalho(p) {
+  const resto = [];
+  for (let d = p; ; d = dirname(d)) {
+    try { return join(realpathSync(d), ...resto); } catch { /* ainda não existe: sobe um nível */ }
+    if (dirname(d) === d) return p;
+    resto.unshift(basename(d));
+  }
+}
+/** Pasta do hub na casa do usuário (tokens, aprovações do dono, registro de projetos, portal): fora de qualquer repo. */
+const pastasDoHub = () => [process.env.AGY_SDLC_HOME, join(homedir(), '.agy-sdlc')].filter(Boolean);
+const MSG_PASTA_HUB = 'a pasta do hub na casa do usuário (~/.agy-sdlc) guarda o que é do dono (tokens, aprovações, registro de projetos): o orquestrador não escreve ali.';
 const MSG_WT = 'código dos agy não se edita à mão: devolva ao dev com `reject --gaps` ou escreva specs/<slug>/orientacao.md.';
 // Motivo de cada glob de `nunca` (a lista e a ordem vêm de papeis.mjs → ORQUESTRADOR.nunca).
 const MOTIVO_NUNCA = {
@@ -66,6 +79,7 @@ export function escritaDoOrquestrador({ abs, raiz, ferramenta = 'Write', entrada
   // Worktrees do time (podem ficar fora do repo, em team.wt_dir): nunca se editam à mão.
   // Pelo shell o orquestrador roda os verify e testes DENTRO do worktree (`npm test > ../t.log`): ali só vale o resto. Edição de código à mão no worktree é pela ferramenta de arquivo.
   if (dentroDe(abs, wtRaiz)) return shell ? null : MSG_WT;
+  if (pastasDoHub().some((d) => dentroDe(semAtalho(abs), semAtalho(d)))) return MSG_PASTA_HUB;
   if (rel.startsWith('..') || isAbsolute(rel)) return null;
 
   // Windows não distingue caixa (rel já veio em minúsculas); nos outros sistemas a caixa conta, como no hook de sempre.

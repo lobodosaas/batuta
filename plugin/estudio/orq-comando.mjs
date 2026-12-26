@@ -14,6 +14,7 @@ import { raizWorktrees } from '../hub/lib/worktrees.mjs';
 import { sondarSandboxCodex } from '../hub/lib/sandbox-codex.mjs';
 import { MOTORES_ORQ_SUPORTADOS, NOME_HARNESS, configOrq } from './orq-config.mjs';
 import { comandoOrquestradorAgy, conversaAgyOrqExiste } from '../hub/lib/orquestrador-agy.mjs';
+import { MCP_RESERVADOS } from '../hub/lib/mcps.mjs';
 
 const PLUGIN = fileURLToPath(new URL('..', import.meta.url));
 const hash16 = (s) => createHash('sha256').update(String(s)).digest('hex').slice(0, 16);
@@ -202,7 +203,7 @@ export function mcpsParaOpencode(arquivos) {
   for (const arq of arquivos) {
     for (const [nome, def] of Object.entries(lerJson(arq, {}).mcpServers || {})) {
       if (!/^[\w-]+$/.test(nome)) continue;
-      if (def.url) mcp[nome] = { type: 'remote', url: def.url, enabled: true };
+      if (def.url) mcp[nome] = { type: 'remote', url: def.url, ...(def.headers && Object.keys(def.headers).length ? { headers: def.headers } : {}), enabled: true };
       else if (def.command) mcp[nome] = { type: 'local', command: [def.command, ...(def.args || [])], environment: def.env || {}, enabled: true };
     }
   }
@@ -245,8 +246,11 @@ function montarComandoOrqOpencode(o) {
   // Só o canal batuta. O navegador do projeto (ou outro servidor do config) roda código e abre endereço da máquina local:
   // devolveria por outra porta o que a ponte nega (shell, busca de página). A política libera ao orquestrador qualquer
   // ferramenta MCP do config; no OpenCode, sem shell, o config é o limite.
-  const { batuta } = mcpsParaOpencode(mcpArquivos);
-  const mcp = batuta ? { batuta } : {};
+  // Exceção: os servidores remotos que o dono liberou em team.json → mcp.orquestrador (`mcpDoDono`). São serviços de dados
+  // por URL (memória do projeto, issues): não rodam programa nem abrem endereço na máquina.
+  const todos = mcpsParaOpencode(mcpArquivos);
+  const mcp = todos.batuta ? { batuta: todos.batuta } : {};
+  for (const n of o.mcpDoDono || []) if (!MCP_RESERVADOS.includes(n) && todos[n]?.type === 'remote') mcp[n] = todos[n];
   if (!mcp.batuta) return { ok: false, codigo: 'canal', erro: 'o OpenCode como orquestrador precisa do canal MCP do Estúdio (ele não tem shell: sem o canal não alcança o hub)' };
   const harnessAntes = reg.sessionId || reg.harness ? (reg.harness || 'claude') : null;
   const trocou = !!harnessAntes && harnessAntes !== 'opencode' && !!reg.sessionId;
@@ -292,7 +296,7 @@ function montarComandoOrqOpencode(o) {
 
 /**
  * Comando de abertura do orquestrador.
- * @param {object} o { repo, team, reg (orquestrador.json), nova, nomeProj, pluginInstalado, pluginDir, mcpArquivos (configs MCP: canal e navegador),
+ * @param {object} o { repo, team, reg (orquestrador.json), nova, nomeProj, pluginInstalado, pluginDir, mcpArquivos (configs MCP: canal, navegador e os do dono), mcpDoDono (nomes de team.json → mcp.orquestrador),
  *   modeloPadrao (Claude sem modelo no painel), semModelo (perfil de outro provedor), home (do usuário), aviso (texto),
  *   sondaSandbox ({ ok, motivo }: o resultado da sondagem da sandbox do Codex no Linux; sem ele, sondarSandboxCodex) }
  * @returns {{ ok:false, codigo, erro } | { ok:true, motor, cmd, args, env, rotulo, retomar, sessionId, reg, aviso, eventos, cfg }}

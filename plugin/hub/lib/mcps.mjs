@@ -2,6 +2,7 @@
 // Claude e agy pelos próprios CLIs; OpenCode editando a chave `mcp` do opencode.json. Segredos (env e headers)
 // nunca saem daqui: a listagem só devolve os nomes das chaves. Plano: specs/apps-mcp/PLANO.md.
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -164,6 +165,63 @@ export function definicaoAcp(nome, opcoes = {}) {
   const ag = lerJsonArq(join(home, '.gemini', 'config', 'mcp_config.json'))?.mcpServers?.[nome];
   if (ag) return ag.serverUrl || ag.url ? { type: 'http', name: nome, url: ag.serverUrl || ag.url, headers: pares(ag.headers) } : { name: nome, command: ag.command, args: ag.args || [], env: pares(ag.env) };
   return null;
+}
+
+/** Nomes que o orquestrador já usa (o canal do hub e o navegador do projeto): a lista do dono não os troca. */
+export const MCP_RESERVADOS = ['batuta', 'navegador'];
+/**
+ * MCPs que o dono liberou ao orquestrador (team.json → mcp.orquestrador). Só servidor remoto (URL): um servidor local é um
+ * programa rodando na máquina, e daria ao orquestrador sem shell um jeito de rodar código. A definição vem de onde o dono já
+ * cadastrou o servidor (Claude, OpenCode ou agy). → { servidores: { nome: { type: 'http', url, headers? } }, fora: [{ nome, motivo }] }
+ */
+/** Endereço desta máquina (loopback, não especificado, link-local): um servidor ali é um programa local por outra porta. */
+export function enderecoLocal(host) {
+  const h = String(host).toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
+  if (h === 'localhost' || h.endsWith('.localhost')) return true;
+  if (/^\d+\.\d+\.\d+\.\d+$/.test(h)) return /^(127|0)\./.test(h) || h.startsWith('169.254.');
+  if (!h.includes(':')) return false;
+  if (h === '::1' || h === '::' || /^fe[89ab][0-9a-f]:/.test(h)) return true;
+  const m = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(h); // IPv4 dentro de IPv6, como o URL o normaliza
+  if (!m) return false;
+  const [a, b] = [parseInt(m[1], 16), parseInt(m[2], 16)];
+  return enderecoLocal(`${a >> 8}.${a & 255}.${b >> 8}.${b & 255}`);
+}
+
+/** Marca da definição que o dono aprovou: muda se o endereço ou os cabeçalhos mudarem. */
+const marcaDaDefinicao = (s) => createHash('sha256').update(JSON.stringify([s.url, s.headers || null])).digest('hex').slice(0, 32);
+
+/**
+ * Servidores que o orquestrador recebe: os nomes de `team.json` → `mcp.orquestrador` cuja definição o dono aprovou
+ * (`opcoes.aprovados`: { nome: marca }, guardado fora do projeto). Devolve { servidores, fora, marcas }: `fora` traz o
+ * motivo de cada recusa (`pendente` = só falta o dono aprovar), `marcas` a marca de cada definição válida e `vistas`
+ * o que o dono confere antes de aprovar (endereço sem segredo, nomes dos cabeçalhos, marca, situação).
+ */
+export function mcpsDoOrquestrador(team, opcoes = {}) {
+  const aprovados = opcoes.aprovados && typeof opcoes.aprovados === 'object' ? opcoes.aprovados : {};
+  const nomes = Array.isArray(team?.mcp?.orquestrador) ? [...new Set(team.mcp.orquestrador)] : [];
+  const servidores = {}; const fora = []; const marcas = {}; const vistas = {};
+  for (const nome of nomes) {
+    if (typeof nome !== 'string' || !NOME_MCP.test(nome)) { fora.push({ nome: String(nome).slice(0, 41), motivo: 'nome inválido' }); continue; }
+    if (MCP_RESERVADOS.includes(nome)) { fora.push({ nome, motivo: 'nome reservado do orquestrador' }); continue; }
+    const d = definicaoAcp(nome, opcoes);
+    if (!d) { fora.push({ nome, motivo: 'não cadastrado em nenhum motor' }); continue; }
+    if (d.type !== 'http' || !d.url) { fora.push({ nome, motivo: 'só servidor remoto (URL) vai ao orquestrador' }); continue; }
+    let u = null;
+    try { u = new URL(d.url); } catch { /* URL que não se lê */ }
+    if (!u || !/^https?:$/.test(u.protocol)) { fora.push({ nome, motivo: 'URL inválida' }); continue; }
+    if (enderecoLocal(u.hostname)) { fora.push({ nome, motivo: 'endereço desta máquina não vai ao orquestrador' }); continue; }
+    const s = { type: 'http', url: d.url, ...(d.headers?.length ? { headers: Object.fromEntries(d.headers.map((h) => [h.name, h.value])) } : {}) };
+    marcas[nome] = marcaDaDefinicao(s);
+    // O que o dono confere antes de aprovar: para onde vai (sem usuário, senha nem parâmetros) e quais cabeçalhos leva.
+    vistas[nome] = { nome, endereco: `${u.origin}${u.pathname}`, cabecalhos: Object.keys(s.headers || {}), marca: marcas[nome], situacao: aprovados[nome] === marcas[nome] ? 'aprovado' : aprovados[nome] ? 'mudou' : 'novo' };
+    // O dono aprova a definição exata. Sem aprovação, ou com endereço trocado depois dela, o servidor não entra.
+    if (aprovados[nome] !== marcas[nome]) {
+      fora.push({ nome, pendente: true, motivo: aprovados[nome] ? 'a definição mudou desde que o dono aprovou (`mcp --aprovar-orquestrador`)' : 'aguarda o dono aprovar (`mcp --aprovar-orquestrador`)' });
+      continue;
+    }
+    servidores[nome] = s;
+  }
+  return { servidores, fora, marcas, vistas };
 }
 
 const semAnsi = (s) => String(s).replace(/\x1b\[[0-9;]*m/g, '');

@@ -2,7 +2,7 @@
 //   R1 cada Estúdio roda numa unidade própria (`agy-projeto-<nome>`) com teto de memória, CPU e processos. Parar é
 //      `systemctl --user stop`: o systemd encerra a árvore inteira (orquestrador, agentes, apps de e2e), sem órfão.
 //   R3 varredura de órfãos: processos do usuário rodando dentro da pasta (ou dos worktrees) de um projeto cujo
-//      Estúdio não está no ar. Cada ação vai para o log do portal.
+//      Estúdio não está no ar e que ninguém mais segura (quem os abriu já morreu). Cada ação vai para o log do portal.
 // Fora do Linux, ou sem systemd do usuário, tudo cai no caminho antigo (processo destacado, kill pelo pid).
 import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, readlinkSync, statSync } from 'node:fs';
@@ -79,35 +79,68 @@ export function pararEstudio(repo) {
 }
 
 const SHELLS = /^(bash|sh|dash|zsh|fish|tmux.*|screen|sshd|sudo|su|login|sftp-server|systemd)$/;
+// Sessão aberta por gente: o que roda debaixo dela tem dono, mesmo que ela tenha nascido dentro da pasta do projeto.
+const SESSAO_DE_GENTE = /^(tmux.*|screen|sshd.*|sudo|su|login|sftp-server)$/;
 const dentroDe = (p, pai) => { const a = resolve(p); const b = resolve(pai); return a === b || a.startsWith(b.endsWith(sep) ? b : b + sep); };
 
-/**
- * R3: processos do mesmo usuário cujo diretório de trabalho está dentro de um projeto parado (pasta do repo ou dos
- * worktrees). Linux (/proc). `projetos`: { nome: repo }; `vivos`: Set de nomes com Estúdio no ar.
- * Devolve [{ pid, projeto, cwd, comando }] e, com `matar`, encerra (TERM, depois KILL).
- */
-export function varrerOrfaos(projetos, vivos, { matar = false, log = () => {} } = {}) {
-  if (process.platform !== 'linux' || !existsSync('/proc')) return [];
+/** Processos da máquina (Linux, /proc): pid → { ppid, nome, cwd, meu }. `cwd` é null quando não dá para ler (outro usuário). */
+export function lerProcessos() {
+  const procs = new Map();
   const meu = uid();
-  const alvos = Object.entries(projetos).filter(([n]) => !vivos.has(n)).map(([n, repo]) => ({ n, pastas: [repo, raizWorktrees(repo)] }));
-  if (!alvos.length) return [];
-  const achados = [];
   for (const d of readdirSync('/proc')) {
     if (!/^\d+$/.test(d)) continue;
-    const pid = Number(d);
-    if (pid === process.pid) continue;
-    let cwd; let nome;
     try {
-      if (meu !== null && statSync(`/proc/${d}`).uid !== meu) continue;
-      cwd = readlinkSync(`/proc/${d}/cwd`); nome = readFileSync(`/proc/${d}/comm`, 'utf8').trim();
-    } catch { continue; }
+      const stat = readFileSync(`/proc/${d}/stat`, 'utf8');
+      const ppid = Number(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[1]); // "pid (nome) estado ppid ..."
+      const nome = readFileSync(`/proc/${d}/comm`, 'utf8').trim();
+      const dono = meu === null || statSync(`/proc/${d}`).uid === meu;
+      let cwd = null;
+      if (dono) { try { cwd = readlinkSync(`/proc/${d}/cwd`); } catch { /* sem acesso */ } }
+      procs.set(Number(d), { ppid, nome, cwd, meu: dono });
+    } catch { /* saiu no meio da leitura */ }
+  }
+  return procs;
+}
+
+/**
+ * O processo tem dono vivo? Sobe pelos pais até o init (pid 1, ou o systemd do usuário, que adota quem perdeu o pai).
+ * Achou no caminho um processo de fora das pastas do projeto, uma sessão de gente (ssh, tmux) ou um pai que não dá
+ * para ler: alguém abriu esse processo e ainda está lá (terminal, editor, outra ferramenta). Chegou ao init só
+ * passando por processos do próprio projeto: quem o abriu já morreu, é órfão.
+ */
+export function temDonoVivo(pid, procs, pastas) {
+  const vistos = new Set([pid]);
+  for (let p = procs.get(pid)?.ppid; p && p !== 1 && !vistos.has(p); p = procs.get(p).ppid) {
+    vistos.add(p);
+    const pai = procs.get(p);
+    if (!pai) return true;
+    if (pai.nome === 'systemd') return false;
+    if (SESSAO_DE_GENTE.test(pai.nome) || !pai.cwd || !pastas.some((x) => dentroDe(pai.cwd, x))) return true;
+  }
+  return false;
+}
+
+/**
+ * R3: órfãos de um projeto parado: processos do mesmo usuário com diretório de trabalho dentro do projeto (pasta do
+ * repo ou dos worktrees) e sem dono vivo (`temDonoVivo`). Programa que alguém abriu ali e segue aberto (terminal,
+ * editor, sessão de IA, teste rodando) não é órfão e fica. Linux (/proc). `projetos`: { nome: repo }; `vivos`: Set de
+ * nomes com Estúdio no ar. Devolve [{ pid, projeto, cwd, comando }] e, com `matar`, encerra (TERM, depois KILL).
+ */
+export function varrerOrfaos(projetos, vivos, { matar = false, log = () => {}, procs = null } = {}) {
+  if (!procs && (process.platform !== 'linux' || !existsSync('/proc'))) return [];
+  const alvos = Object.entries(projetos).filter(([n]) => !vivos.has(n)).map(([n, repo]) => ({ n, pastas: [repo, raizWorktrees(repo)] }));
+  if (!alvos.length) return [];
+  const todos = procs || lerProcessos();
+  const achados = [];
+  for (const [pid, x] of todos) {
+    if (pid === process.pid || !x.meu || !x.cwd) continue;
     // Shell de gente (você entrou na pasta pelo SSH) nunca é órfão.
-    if (SHELLS.test(nome)) continue;
-    const a = alvos.find((x) => x.pastas.some((p) => dentroDe(cwd, p)));
-    if (!a) continue;
-    let comando = nome;
-    try { comando = readFileSync(`/proc/${d}/cmdline`, 'utf8').split(String.fromCharCode(0)).join(' ').trim().slice(0, 160) || nome; } catch { /* saiu */ }
-    achados.push({ pid, projeto: a.n, cwd, comando });
+    if (SHELLS.test(x.nome)) continue;
+    const a = alvos.find((y) => y.pastas.some((p) => dentroDe(x.cwd, p)));
+    if (!a || temDonoVivo(pid, todos, a.pastas)) continue;
+    let comando = x.nome;
+    if (!procs) { try { comando = readFileSync(`/proc/${pid}/cmdline`, 'utf8').split(String.fromCharCode(0)).join(' ').trim().slice(0, 160) || x.nome; } catch { /* saiu */ } }
+    achados.push({ pid, projeto: a.n, cwd: x.cwd, comando });
   }
   if (matar && achados.length) {
     for (const x of achados) { try { process.kill(x.pid, 'SIGTERM'); } catch { /* já saiu */ } }

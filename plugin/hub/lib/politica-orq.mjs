@@ -64,14 +64,16 @@ const mesmaCaixa = (p) => (SEM_CAIXA ? p.toLowerCase() : p);
  */
 const reais = (abs, cru) => [...new Set([abs, cru].filter(Boolean))].map((p) => semAtalho(p));
 /** O alvo cai na pasta do hub? Na dúvida (caminho que não se resolve), sim. */
-function naPastaDoHub(abs, cru) {
+function naPastaDoHub(abs, cru, shell = false) {
   const hub = pastasDoHub().map((d) => mesmaCaixa(semAtalho(d) ?? d));
-  return reais(abs, cru).some((real) => real === null || hub.some((d) => dentroDe(mesmaCaixa(real), d)));
+  // Pelo shell o alvo pode ser a pasta de cima (`cp -r pasta ~`, `mv x ~/`, `tar -C`): quem escreve nela troca o que está dentro.
+  return reais(abs, cru).some((real) => real === null || hub.some((d) => dentroDe(mesmaCaixa(real), d) || (shell && dentroDe(d, mesmaCaixa(real)))));
 }
 /** O alvo é um dos arquivos em que os motores guardam os servidores MCP? */
-function noCadastroMcp(abs, cru) {
+function noCadastroMcp(abs, cru, shell = false) {
   const arquivos = arquivosDoCadastro().map((a) => mesmaCaixa(semAtalho(a) ?? a));
-  return reais(abs, cru).some((real) => real === null || arquivos.includes(mesmaCaixa(real)));
+  // Pelo shell também a pasta que guarda o arquivo, em qualquer nível (`cp -r opencode ~/.config/`, `mv x ~/.codex`).
+  return reais(abs, cru).some((real) => real === null || arquivos.some((a) => (shell ? dentroDe(a, mesmaCaixa(real)) : a === mesmaCaixa(real))));
 }
 const MSG_CADASTRO_MCP = 'o cadastro de servidores MCP dos motores (~/.claude.json, config do OpenCode, do agy e do Codex) é do dono: o orquestrador não escreve ali. Veja com `HUB mcp --listar` e libere para os papéis com `HUB mcp --papeis`.';
 /** Pasta do hub na casa do usuário (tokens, aprovações do dono, registro de projetos, portal): fora de qualquer repo. */
@@ -126,8 +128,8 @@ export function escritaDoOrquestrador({ abs, cru = null, raiz, ferramenta = 'Wri
   // Worktrees do time (podem ficar fora do repo, em team.wt_dir): nunca se editam à mão.
   // Pelo shell o orquestrador roda os verify e testes DENTRO do worktree (`npm test > ../t.log`): ali só vale o resto. Edição de código à mão no worktree é pela ferramenta de arquivo.
   // Antes da regra dos worktrees: `wt_dir` é do team.json e não pode servir de passagem para a pasta do hub.
-  if (naPastaDoHub(abs, cru)) return MSG_PASTA_HUB;
-  if (noCadastroMcp(abs, cru)) return MSG_CADASTRO_MCP;
+  if (naPastaDoHub(abs, cru, shell)) return MSG_PASTA_HUB;
+  if (noCadastroMcp(abs, cru, shell)) return MSG_CADASTRO_MCP;
   if (dentroDe(abs, wtRaiz)) return shell ? null : MSG_WT;
   if (rel.startsWith('..') || isAbsolute(rel)) return null;
 

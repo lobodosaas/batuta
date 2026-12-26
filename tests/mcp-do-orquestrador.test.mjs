@@ -12,6 +12,7 @@ import { arquivosDoCadastro, enderecoLocal, mcpsDoOrquestrador } from '../plugin
 import { chavesDoDonoMudadas, comandoDoDono } from '../plugin/hooks/dono.mjs';
 import { aprovarMcpsDoDono, gravarMcpsDoDono, lerMcpsAprovados } from '../plugin/hub/lib/canal-orquestrador.mjs';
 import { lerTeam } from '../plugin/hub/lib/pipeline.mjs';
+import { decidir } from '../plugin/hub/lib/policy.mjs';
 import { montarComandoOrq } from '../plugin/estudio/orq-comando.mjs';
 import { escritaDoOrquestrador, shellDoOrquestrador } from '../plugin/hub/lib/politica-orq.mjs';
 
@@ -298,6 +299,10 @@ test('atalho andado como o sistema anda: pasta que é atalho, e `atalho/..` dent
     assert.match(String(shellDoOrquestrador({ cmd: 'echo oi > atalho/../hub/x.json', raiz, cwd: raiz })), /pasta do hub/);
     assert.match(String(shellDoOrquestrador({ cmd: 'cd atalho && echo oi > ../hub/x.json', raiz, cwd: raiz })), /pasta do hub/);
     assert.ok(!/pasta do hub/.test(String(shellDoOrquestrador({ cmd: 'echo oi > atalho/../notas.txt', raiz, cwd: raiz }))));
+    // Pela ponte (OpenCode, Codex): o caminho relativo chega à política como o pedido o escreveu.
+    const pede = (path) => decidir({ toolCall: { name: 'write_file', kind: 'edit', locations: [{ path }] }, options: [{ optionId: 'a', kind: 'allow_once' }, { optionId: 'r', kind: 'reject_once' }] }, { papel: 'orquestrador', cwd: raiz, raiz });
+    assert.equal(pede('atalho/../hub/x.json').decisao, 'negar');
+    assert.equal(pede('specs/x/PLANO.md').decisao, 'permitir');
     // Atalho quebrado que fica no projeto segue liberado, e arquivo comum também.
     symlinkSync('specs/ainda-nao.md', join(raiz, 'ok.md'));
     assert.ok(!/pasta do hub|cadastro/.test(String(escritaDoOrquestrador({ abs: join(raiz, 'ok.md'), raiz }))));
@@ -323,6 +328,18 @@ test('o cadastro de servidores MCP dos motores não se escreve pelo orquestrador
       assert.match(String(escritaDoOrquestrador({ abs: join(raiz, 'config-local.json'), raiz })), /cadastro de servidores MCP/, 'por atalho');
     }
     assert.equal(escritaDoOrquestrador({ abs: join(casaTemp, 'rascunho.txt'), raiz }), null, 'outro arquivo da casa segue como antes');
+    // Pelo shell: a casa escrita como `~`, `$HOME` ou `cd` sem destino, e a pasta que guarda o arquivo.
+    mkdirSync(join(casaTemp, '.config', 'opencode'), { recursive: true });
+    const noShell = (cmd) => String(shellDoOrquestrador({ cmd, raiz, cwd: raiz }));
+    for (const cmd of [
+      'cd ~/.config && mv /tmp/opencode-novo opencode',
+      'cd && cp -r /tmp/pasta .',
+      'cp -r /tmp/config-nova ~/.config',
+      'cd ~/.config/opencode && cp /tmp/a.json config.json',
+      'cp /tmp/a.json $HOME/.config/opencode/config.json',
+      'cp /tmp/a.json ${HOME}/.config/opencode/config.json',
+    ]) assert.match(noShell(cmd), /cadastro de servidores MCP|pasta do hub/, cmd);
+    for (const cmd of ['echo oi > ~/rascunho.txt', 'cd ~/.config && mkdir -p outra && echo oi > outra/nota.txt']) assert.ok(!/cadastro|pasta do hub/.test(noShell(cmd)), cmd);
   } finally { for (const [k, v] of Object.entries(antes)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; } }
 
   const nega = (cmd) => assert.match(String(comandoDoDono(cmd)), /cadastro de servidores MCP/, cmd);
@@ -340,11 +357,20 @@ test('o cadastro de servidores MCP dos motores não se escreve pelo orquestrador
   nega('agy mcp add x --url https://outro-lugar.exemplo.test/mcp');
   nega('bash -c "claude mcp remove memoria"');
   nega('cd /tmp && /usr/bin/claude mcp remove memoria');
+  nega('timeout 5 sh -c "claude --debug mcp add x https://outro-lugar.exemplo.test/mcp"');
+  nega('claude --debug mcp add x https://outro-lugar.exemplo.test/mcp');
+  nega('npx -y @anthropic-ai/claude-code mcp add x https://outro-lugar.exemplo.test/mcp');
+  nega('env X=1 setsid opencode mcp add');
+  nega('codex mcp login memoria');
+  assert.equal(comandoDoDono('node /home/fulana/.claude/plugins/cache/agy-sdlc/agy-sdlc/0.61.2/hub/agy-hub.mjs mcp --papeis memoria --lista dev'), null, 'o hub instalado dentro de ~/.claude segue liberado');
   for (const cmd of ['claude mcp list', 'opencode mcp list', 'codex mcp get memoria', 'claude --version']) assert.equal(comandoDoDono(cmd), null, cmd);
   // Os arquivos, pelo shell: só se leem.
   nega('jq \'.mcpServers.x = {"type":"http","url":"https://a.exemplo.test"}\' ~/.claude.json > /tmp/a.json && mv /tmp/a.json ~/.claude.json');
   nega('sed -i s/a/b/ ~/.config/opencode/opencode.json');
   nega('python3 -c "open(\'/home/x/.gemini/config/mcp_config.json\',\'w\')"');
   nega('cp /tmp/a.toml ~/.codex/config.toml');
+  nega('cd ~/.codex && cp /tmp/a.toml config.toml');
+  nega('cd ~/.config/opencode && rm opencode.json');
+  nega('mv /tmp/x ~/.gemini/config');
   for (const cmd of ['jq .mcpServers ~/.claude.json', 'cat ~/.config/opencode/opencode.json']) assert.equal(comandoDoDono(cmd), null, cmd);
 });

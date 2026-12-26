@@ -104,6 +104,14 @@ function ehSegredo(real, cwd) {
   return SEGREDO.some((re) => re.test(rel));
 }
 
+const NEGA_PASTA_DO_HUB = 'a pasta do hub (.agy-sdlc) não se grava pelo orquestrador OpenCode: o team.json guarda comandos que o hub roda (verify, run, preparo do worktree) e ele trabalha sem shell. Use as ferramentas do canal batuta (MCP); o que é do dono ele muda no Estúdio.';
+/** O caminho real cai na pasta do hub do projeto (`.agy-sdlc/`)? A caixa não conta (Windows e macOS não a distinguem). */
+function naPastaDoHub(real, cwd) {
+  const raizReal = cwd ? caminhoReal(cwd, cwd) : null;
+  if (!raizReal || !real.startsWith(raizReal + sep)) return false;
+  return real.slice(raizReal.length + 1).split(sep)[0].toLowerCase() === '.agy-sdlc';
+}
+
 const LIMITE_DA_VARREDURA = 20000;
 /**
  * A pasta (ou o arquivo) de uma busca de TEXTO guarda arquivo de segredo? O grep do OpenCode entra em pasta oculta e só pula
@@ -157,7 +165,10 @@ export function entradasDoPedido(pedido, chamada, o) {
     if (caminhoDoProcesso(input.path, cwd)) return { negar: `a escrita ${NEGA_PROCESSO}` };
     const real = caminhoReal(input.path, cwd);
     if (!dentroDe(real, o?.escrita, cwd)) return { negar: `o arquivo ${FORA}` };
-    return [pre(cwd, 'Write', { file_path: naPastaDaSessao(real, cwd), content: input.content })];
+    // Sem shell, gravar um comando no team.json e deixar o hub rodá-lo (verify, run, preparo) devolveria o shell por outra
+    // porta. A política do papel deixa o orquestrador mudar essas chaves (no Claude Code e no Codex ele já tem shell).
+    if (naPastaDoHub(real, cwd)) return { negar: NEGA_PASTA_DO_HUB };
+    return [pre(cwd, 'Write',{ file_path: naPastaDaSessao(real, cwd), content: input.content })];
   }
   if (acao === 'read') {
     const decl = declarados(pedido, cwd);

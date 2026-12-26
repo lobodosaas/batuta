@@ -67,7 +67,7 @@ test('W10: o comando abre a ponte do OpenCode com a abertura, a política do orq
   assert.deepEqual([r.retomar, r.sessionId, r.reg.harness, r.reg.sessionId, r.reg.nome], [false, null, 'opencode', null, 'orquestrador-loja']);
   const a = json(r.args[1]);
   assert.deepEqual([a.cwd, a.sessao, a.titulo, a.modelo, a.bin], [repo, null, 'orquestrador-loja', 'opencode/deepseek-v4.1-flash-free', ['/bin/opencode-falso']]);
-  assert.deepEqual(a.mcps.sort(), ['batuta', 'navegador']);
+  assert.deepEqual(a.mcps, ['batuta'], 'só o canal: o navegador do projeto roda código e abre endereço da máquina local');
   assert.equal(a.registro, r.registroOc);
   assert.equal(a.entrada, r.entrada);
   assert.deepEqual(a.escrita, [repo]);
@@ -82,7 +82,7 @@ test('W10: o comando abre a ponte do OpenCode com a abertura, a política do orq
   assert.equal(a.arqConfig, canal.replace(/\.json$/, '-opencode.json'));
   const cfg = json(a.arqConfig);
   assert.equal(cfg.mcp.batuta.environment.BATUTA_TOKEN, 'segredo-do-canal');
-  assert.equal(cfg.mcp.navegador.type, 'remote');
+  assert.deepEqual(Object.keys(cfg.mcp), ['batuta'], 'a config do OpenCode leva só o canal');
   if (process.platform !== 'win32') assert.equal(statSync(a.arqConfig).mode & 0o077, 0, 'só o dono lê a config com o token');
   const instrucoes = readFileSync(cfg.instructions[0], 'utf8');
   assert.match(instrucoes, /Shell é sempre negado/);

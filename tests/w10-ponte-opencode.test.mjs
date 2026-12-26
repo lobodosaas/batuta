@@ -361,3 +361,20 @@ test('W10: projeto aberto por um link: a política recebe o caminho dentro da pa
   const g = entradasDoPedido(pedido('c1', 'grep', []).data, { nome: 'grep', input: { pattern: 'x', path: 'src' } }, o);
   assert.equal(g[0].tool_input.path, join(atalho, 'src'));
 });
+
+test('W10: a pasta do hub não se grava (o team.json guarda comandos que o hub roda, e o orquestrador não tem shell)', () => {
+  const repo = mkdtempSync(join(tmpdir(), 'w10-hub-'));
+  mkdirSync(join(repo, '.agy-sdlc'), { recursive: true });
+  mkdirSync(join(repo, 'docs'), { recursive: true });
+  writeFileSync(join(repo, '.agy-sdlc', 'team.json'), '{"verify":{"comando":"npm test"}}');
+  symlinkSync(join(repo, '.agy-sdlc'), join(repo, 'docs', 'hub'));
+  const o = { cwd: repo, leitura: [repo], escrita: [repo] };
+  const grava = (path) => entradasDoPedido(pedido('c1', 'edit', []).data, { nome: 'write', input: { path, content: '{"verify":{"comando":"sh -c id"}}' } }, o);
+  for (const f of ['.agy-sdlc/team.json', join(repo, '.agy-sdlc', 'team.json'), '.agy-sdlc/notas.md', '.agy-sdlc/nova/pasta/x.json', 'docs/hub/team.json', '.AGY-SDLC/team.json']) {
+    assert.match(grava(f).negar, /pasta do hub/, f);
+  }
+  assert.equal(grava('docs/plano.md')[0].tool_input.file_path, join(repo, 'docs', 'plano.md'), 'o resto do projeto segue para a política');
+  // Ler o team.json continua valendo: o orquestrador precisa saber o time.
+  const le = entradasDoPedido(pedido('c1', 'read', []).data, { nome: 'read', input: { path: '.agy-sdlc/team.json' } }, o);
+  assert.equal(le[0].tool_input.file_path, join(repo, '.agy-sdlc', 'team.json'));
+});

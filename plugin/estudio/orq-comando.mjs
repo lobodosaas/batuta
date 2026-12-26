@@ -224,6 +224,8 @@ export function instrucoesOpencodeOrq({ repo, pluginDir = PLUGIN }) {
     '- Canal do hub: as ferramentas do servidor MCP `batuta`. Onde o texto diz `call_mcp_tool`, chame a ferramenta do `batuta` pelo nome.',
     '- Shell é sempre negado: não tente git, node nem o hub pela linha de comando. Subagente e busca de página na web (`webfetch`) também são negados.',
     '- Escrita direta só pela ferramenta `write`, com o arquivo inteiro, e só onde a política do orquestrador deixa. Prefira as ferramentas `escrever_*` do canal.',
+    '- A pasta do hub (`.agy-sdlc/`, com o `team.json`) você lê, mas não grava: o que é do hub vai pelo canal, o que é do dono ele muda no Estúdio.',
+    '- O único servidor MCP é o `batuta`. Não há navegador: o que precisa de navegador vai ao time pelo hub.',
     '- Cada ferramenta passa pela política do hub antes de rodar e a negação traz o motivo. Não insista no que foi negado: siga pelo canal ou deixe a pendência ao dono.',
     '- Use uma conversa só. Conversa nova se abre pelo Estúdio (abrir sessão nova na tela do OpenCode fecha o orquestrador).',
     '',
@@ -240,7 +242,11 @@ export function instrucoesOpencodeOrq({ repo, pluginDir = PLUGIN }) {
  */
 function montarComandoOrqOpencode(o) {
   const { repo, team = {}, reg = {}, nova = false, nomeProj = 'projeto', pluginDir = PLUGIN, mcpArquivos = [], c } = o;
-  const mcp = mcpsParaOpencode(mcpArquivos);
+  // Só o canal batuta. O navegador do projeto (ou outro servidor do config) roda código e abre endereço da máquina local:
+  // devolveria por outra porta o que a ponte nega (shell, busca de página). A política libera ao orquestrador qualquer
+  // ferramenta MCP do config; no OpenCode, sem shell, o config é o limite.
+  const { batuta } = mcpsParaOpencode(mcpArquivos);
+  const mcp = batuta ? { batuta } : {};
   if (!mcp.batuta) return { ok: false, codigo: 'canal', erro: 'o OpenCode como orquestrador precisa do canal MCP do Estúdio (ele não tem shell: sem o canal não alcança o hub)' };
   const harnessAntes = reg.sessionId || reg.harness ? (reg.harness || 'claude') : null;
   const trocou = !!harnessAntes && harnessAntes !== 'opencode' && !!reg.sessionId;

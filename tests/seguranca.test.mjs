@@ -230,3 +230,14 @@ test('N7: dev, reviewer e tester não rodam agy-hub conta-e2e nem autonomia --mo
     }
   }
 });
+
+test('política: nenhum agente lê a senha do servidor do OpenCode no ambiente dos processos', () => {
+  for (const c of ['cat /proc/1234/environ', "tr '\\0' '\\n' < /proc/self/environ", 'strings /proc/1234/task/1235/environ', 'echo $OPENCODE_SERVER_PASSWORD',
+    'printenv OPENCODE_PASSWORD', 'node x.js --senha "$OPENCODE_SERVER_PASSWORD"']) {
+    assert.equal(cmd(c), 'negar', c);
+  }
+  for (const c of ['grep -rn environ src', 'grep -rn OPENCODE_CONFIG src']) assert.equal(cmd(c), 'permitir', c);
+  const lerEm = (p) => decidir({ toolCall: { name: 'read_file', kind: 'read', locations: [{ path: p }] }, options: opts }, { ...ctx, leitura: ['/proc', 'C:/proj'] }).decisao;
+  for (const p of ['/proc/1234/environ', '/proc/self/environ', '/proc/1234/task/1235/environ']) assert.equal(lerEm(p), 'negar', p);
+  assert.equal(lerEm('/proc/cpuinfo'), 'permitir');
+});

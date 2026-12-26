@@ -2,7 +2,7 @@
 // Só escuta em 127.0.0.1 e exige token em tudo (o terminal é um shell: nenhuma página de fora pode usá-lo).
 import { createServer } from 'node:http';
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
-import { createReadStream, appendFileSync, closeSync, copyFileSync, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { createReadStream, appendFileSync, closeSync, copyFileSync, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -28,7 +28,7 @@ import { criarLaco } from './laco-casca.mjs';
 import { criarFimEstagio } from './fim-estagio.mjs';
 import { metricas } from '../hub/lib/metricas.mjs';
 import { criarIntentRascunho } from '../hub/lib/gatilhos.mjs';
-import { ARQ_SERVIDOR_OC, INFO_MOTORES, MODELOS_CONHECIDOS, MOTORES, MOTORES_ADAPTADOR, NIVEIS, NIVEIS_ORQ, PAPEIS, ajustarEsforco, envOpencodeTime, motorDe, niveisAgy, normalizarModelos, opencodeBin, separarSufixoAgy, tetoDoMotor } from '../hub/lib/motores.mjs';
+import { ARQ_SERVIDOR_OC, INFO_MOTORES, MODELOS_CONHECIDOS, MOTORES, MOTORES_ADAPTADOR, modelosDoCodex, NIVEIS, NIVEIS_ORQ, PAPEIS, ajustarEsforco, envOpencodeTime, motorDe, niveisAgy, normalizarModelos, opencodeBin, separarSufixoAgy, tetoDoMotor } from '../hub/lib/motores.mjs';
 import { PAPEIS_MCP } from '../hub/lib/papeis.mjs';
 import { configEnxame } from '../hub/lib/enxame.mjs';
 import { maxAgentes } from '../hub/lib/vagas.mjs';
@@ -173,8 +173,10 @@ function modelosDisponiveis() {
     const niveisAgyPorBase = Object.fromEntries(basesAgy.map((b) => [b, niveisAgy(b, idsAgy)]));
     const niveisOc = lerVariantesOpencode(outOcV);
     const idsOc = Object.keys(niveisOc).length ? Object.keys(niveisOc) : ids(await rodar(opencodeBin()));
-    // Claude Code e Codex: a lista vem dos adaptadores (E2); sem conta consultada aqui, vale a lista conhecida do spike.
-    cacheModelos.lista = { agy: basesAgy, opencode: idsOc, ...MODELOS_CONHECIDOS, niveis: { agy: niveisAgyPorBase, opencode: niveisOc } };
+    // Claude Code: apelidos (o próprio Claude Code os resolve para o modelo mais novo). Codex: os modelos que o Codex
+    // desta máquina lista para a conta (o cache dele); sem esse arquivo, vale a lista conhecida.
+    const idsCodex = modelosDoCodex();
+    cacheModelos.lista = { agy: basesAgy, opencode: idsOc, ...MODELOS_CONHECIDOS, ...(idsCodex.length ? { codex: idsCodex } : {}), niveis: { agy: niveisAgyPorBase, opencode: niveisOc } };
     cacheModelos.em = Date.now();
     return cacheModelos.lista;
   })().finally(() => { cacheModelos.pendente = null; });
@@ -730,6 +732,15 @@ export async function iniciarEstudio(repo, porta = 4710, { novoToken = false, pa
     if (orq.trocando) { filaAlertas = [...lote, ...filaAlertas]; adiarAlertas(); return; }
     await enviarAoOrq(texto, false, { soClaude: true }).catch(() => {}); // sem o Claude pronto, o alerta fica no registro e na tela
   }
+  /** Mensagem para o orquestrador OpenCode: um arquivo por mensagem, gravado inteiro antes de aparecer com o nome final. */
+  let seqEntradaOc = 0;
+  function entregarNaEntradaOc(pasta, texto) {
+    mkdirSync(pasta, { recursive: true, mode: 0o700 });
+    const nome = `${String(Date.now()).padStart(15, '0')}-${String(++seqEntradaOc).padStart(6, '0')}`;
+    const tmp = join(pasta, `${nome}.tmp`);
+    writeFileSync(tmp, JSON.stringify({ texto }), { mode: 0o600 });
+    renameSync(tmp, join(pasta, `${nome}.json`));
+  }
   /** Espera a TUI do Claude ficar quieta (pronta para digitar) e cola o texto com Enter. */
   async function enviarAoOrq(texto, novo, { soClaude = false } = {}) {
     const fim = Date.now() + (novo ? 90000 : 60000);
@@ -744,6 +755,12 @@ export async function iniciarEstudio(repo, porta = 4710, { novoToken = false, pa
     // Texto de agente ou de alerta pode trazer ESC e outros controles; um ESC[201~ no meio encerraria a colagem e
     // o resto viraria tecla digitada. Dentro da colagem só passam texto, tab e quebra de linha.
     texto = String(texto).replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, '');
+    // OpenCode: a mensagem entra pela API da sessão (a ponte lê a pasta de entrada), não pela tela.
+    if (orq.direto && orq.harness === 'opencode' && orq.entradaOc) {
+      if (!orqEstado.vivo()) throw new Error('o orquestrador fechou antes de receber a mensagem');
+      entregarNaEntradaOc(orq.entradaOc, texto);
+      return;
+    }
     // Sem a tela do Claude pronta (saiu e sobrou o shell, ainda abrindo, pergunta aberta), colar rodaria o texto como comando
     // ou escolheria pelo dono.
     if (soClaude && !orqEstado.pronto()) throw new Error(loginNaTela(saidaDaSessaoAtual(orq), orq.harness) ? LOGIN_CODEX_VENCIDO : 'o orquestrador não está pronto no terminal (pergunta aberta ou ainda abrindo)');
@@ -796,6 +813,7 @@ export async function iniciarEstudio(repo, porta = 4710, { novoToken = false, pa
       // Pela ponte de hooks (política do papel orquestrador), direto no binário do harness: o terminal é o próprio Claude ou Codex.
       orq.direto = true; orq.harness = c.motor; orq.eventosPonte = c.eventos;
       orq.cmd = c.cmd; orq.args = c.args; orq.rotulo = c.rotulo; orq.env = { ...orq.env, ...c.env };
+      orq.registroOc = c.registroOc || null; orq.entradaOc = c.entrada || null; // OpenCode: id da sessão e a pasta por onde as mensagens entram
       if (c.aviso) avisarOrq(c.aviso);
       if (c.semSandbox) { // o Codex sem sandbox do sistema: a trava é a política do hub; o dono vê no card e no registro
         avisarOrq(c.avisoSandbox);
@@ -836,6 +854,13 @@ export async function iniciarEstudio(repo, porta = 4710, { novoToken = false, pa
       const id = sessaoDaPonte(orq.eventosPonte);
       const reg = lerRegOrq();
       if (id && reg.harness === 'codex' && reg.sessionId !== id) gravarRegOrq({ sessionId: id });
+      return;
+    }
+    // OpenCode: o id nasce no servidor do orquestrador e a ponte o grava no registro dela.
+    if (orq.vivo && orq.harness === 'opencode' && orq.registroOc) {
+      const id = lerJson(orq.registroOc, {}).sessao;
+      const reg = lerRegOrq();
+      if (/^ses_[A-Za-z0-9]{6,80}$/.test(String(id || '')) && reg.harness === 'opencode' && reg.sessionId !== id) gravarRegOrq({ sessionId: id });
       return;
     }
     // Antigravity: pasta no brain do HOME do orquestrador.
@@ -1067,7 +1092,7 @@ export async function iniciarEstudio(repo, porta = 4710, { novoToken = false, pa
     if (!term?.vivo) return false;
     const t = term.tela(3000).replace(/\x1b\][\s\S]*?(?:\x07|\x1b\\)/g, '').replace(/\x1b\[[0-9;?]*[ -\/]*[@-~]/g, '');
     const trecho = t.slice(-1500);
-    if (/esc to interrupt|Working \(/i.test(trecho)) return true;
+    if (/esc (?:to )?interrupt|Working \(/i.test(trecho)) return true; // OpenCode: `esc interrupt`
     if (/esc to cancel/i.test(trecho)) {
       // O menu de limite do Claude traz "Esc to cancel" no rodapé: com a mensagem de cota na tela, não é trabalho em curso.
       return !(term.harness === 'claude' && cotaNaTela(t, 'claude'));

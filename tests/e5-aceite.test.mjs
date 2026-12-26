@@ -476,7 +476,8 @@ test('W2: executor desconhecido: trecho inventado não confirma; trecho da saíd
   const b = estagio(ver.repo, { qualidade: [{ arquivos: { 'tests/aceite/soma.test.mjs': S1 } }], produto: [{ veredito: 'aprovado' }] });
   await b.aceite(ver.repo, ver.p, ver.team);
   const saida = b.chamadas.find((x) => x.papel === 'produto').prompt.split('Saída:\n')[1] || '';
-  const trecho = saida.split(/\r?\n/).find((l) => /A1 soma|ERR_ASSERTION|AssertionError|not ok/.test(l) && l.trim().length >= 12);
+  // Linha com a duração do teste (relator spec do Node: '✖ A1 soma (1.4ms)') muda a cada execução: não serve de trecho.
+  const trecho = saida.split(/\r?\n/).find((l) => /A1 soma|ERR_ASSERTION|AssertionError|not ok/.test(l) && !/\(\d[\d.]*ms\)/.test(l) && l.trim().length >= 12);
   assert.ok(trecho, 'o pedido traz a saída do vermelho');
 
   const ok = projetoDesconhecido();

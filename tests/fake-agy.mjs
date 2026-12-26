@@ -18,6 +18,8 @@ const contar = (k) => contarFake(estadoArq, k);
 if (process.env.OPENCODE_CONFIG_CONTENT && estadoArq) contar(`opencode:${JSON.parse(process.env.OPENCODE_CONFIG_CONTENT).permission?.bash || '?'}`);
 
 const ehOpencode = !!process.env.OPENCODE_CONFIG_CONTENT;
+// OpenCode 2.x recusa --port/--hostname no `acp` (cenario.oc2): sai com código 1 e a mensagem no stderr, como o real.
+if (ehOpencode && cenario.oc2 && process.argv.includes('--port')) { process.stderr.write('\nERRORS\n  Unrecognized flag: --port in command opencode acp\n  Unrecognized flag: --hostname in command opencode acp\n'); process.exit(1); }
 if (process.env.FAKE_AGY_ENV_LOG) {
   try { appendFileSync(process.env.FAKE_AGY_ENV_LOG, `${JSON.stringify({ opencode: ehOpencode, auto: process.env.AGY_CLI_DISABLE_AUTO_UPDATE ?? null })}\n`); } catch { /* só diagnóstico do teste */ }
 }
@@ -42,6 +44,11 @@ if (adaptador) {
   logAd({ ev: 'inicio', codexHome: process.env.CODEX_HOME || null, arquivos, claudeConfigDir: process.env.CLAUDE_CONFIG_DIR || null, anthropic: process.env.ANTHROPIC_API_KEY || null, openai: process.env.OPENAI_API_KEY || null, laco: process.env.AGY_SDLC_LACO_TOKEN || null, segredoHub: process.env.AGY_SDLC_HOME || null });
 }
 if (estadoArq) contar(`pid:${process.pid}`);
+const opcoesOc2 = (s) => [
+  { id: 'model', name: 'Model', category: 'model', type: 'select', currentValue: s.modelo || 'opencode-go/deepseek-v4.1-flash', options: ['opencode-go/deepseek-v4.1-flash', 'opencode-go/glm-5.4', 'opencode-go/glm-5.3-flash'].map((value) => ({ value, name: value })) },
+  { id: 'effort', name: 'Effort', type: 'select', currentValue: 'default', options: ['default', ...(cenario.niveis_oc || ['low', 'high', 'max'])].map((value) => ({ value, name: value })) },
+  { id: 'mode', name: 'Mode', type: 'select', currentValue: 'build', options: ['build', 'plan'].map((value) => ({ value, name: value })) },
+];
 const IDS_AGY = ['gemini-4-hydrogen-low', 'gemini-4-hydrogen-medium', 'gemini-4-hydrogen-high', 'gemini-4-hydrogen-xhigh', 'gemini-3.8-flash-low', 'gemini-3.8-flash-medium', 'gemini-3.8-flash-high', 'gpt-oss-120b-medium'];
 const sessoes = new Map();
 // Histórico por sessionId, em arquivo (cada rodada é outro processo): papel, dono e o marcador da rodada 1. O session/load
@@ -106,6 +113,12 @@ async function prompt(sid, texto) {
     return { stopReason: 'end_turn' };
   }
   update(sid, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Trabalhando... ' } });
+  // OpenCode 2.x, "code mode": o passo `execute` chega sem título útil; o código da chamada vem no rawInput do update em andamento.
+  if (cenario.oc2_execute) {
+    update(sid, { sessionUpdate: 'tool_call', toolCallId: 'oc2-x1', name: 'execute', title: 'execute', kind: 'other', status: 'pending', locations: [], rawInput: {} });
+    update(sid, { sessionUpdate: 'tool_call_update', toolCallId: 'oc2-x1', status: 'in_progress', kind: 'other', title: 'execute', locations: [], rawInput: { code: 'const r = await tools.search({ query: "x" });\nreturn await tools.batuta.entregar_resultado({ resultado: { segredo: "NAO-GRAVAR" } })' } });
+    update(sid, { sessionUpdate: 'tool_call_update', toolCallId: 'oc2-x1', status: 'completed', locations: [], content: [] });
+  }
 
   let papel = s.papel;
   if (/^# Tarefa de dev-(\d+)/m.test(texto)) { papel = 'dev'; s.n = extrair(texto, /^# Tarefa de dev-(\d+)/m); s.wt = extrair(texto, /seu worktree git\): ([^\n]+)/); }
@@ -449,6 +462,19 @@ process.stdin.on('data', async (d) => {
     if (m.id !== undefined && !m.method) { const r = esperando.get(m.id); if (r) { esperando.delete(m.id); r(m.result); } continue; }
     const responder = (result) => out({ jsonrpc: '2.0', id: m.id, result });
     if (m.method === 'initialize') responder({ protocolVersion: 1, agentCapabilities: { loadSession: true } });
+    // OpenCode 2.x (cenario.oc2): modelo e esforço só por session/set_config_option (opção "model" no session/new); session/set_model não existe.
+    else if (cenario.oc2 && ehOpencode && m.method === 'session/new') {
+      const sid = `fake-${Math.random().toString(36).slice(2, 10)}`; sessoes.set(sid, { cwd: m.params.cwd, mcps: m.params.mcpServers || [], modelo: 'opencode-go/deepseek-v4.1-flash' });
+      if (estadoArq && (m.params.mcpServers || []).some((x) => x.name === 'batuta')) contar('canal_na_sessao');
+      responder({ sessionId: sid, configOptions: opcoesOc2(sessoes.get(sid)) });
+    }
+    else if (cenario.oc2 && ehOpencode && m.method === 'session/set_model') out({ jsonrpc: '2.0', id: m.id, error: { code: -32601, message: '"Method not found": session/set_model' } });
+    else if (cenario.oc2 && ehOpencode && m.method === 'session/set_config_option' && m.params.configId === 'model') {
+      const s = sessoes.get(m.params.sessionId);
+      if (cenario.oc2_modelo_invalido === m.params.value) { out({ jsonrpc: '2.0', id: m.id, error: { code: -32602, message: 'Invalid params' } }); continue; }
+      if (s) s.modelo = m.params.value; contar(`modelo:${m.params.value}`);
+      responder({ configOptions: opcoesOc2(s || {}) });
+    }
     else if (adaptador && m.method === 'session/new') {
       const sid = `fake-${adaptador}-${Math.random().toString(36).slice(2, 10)}`;
       const s = { cwd: m.params.cwd, mcps: m.params.mcpServers || [], modo: MODO_INSEGURO[adaptador] };

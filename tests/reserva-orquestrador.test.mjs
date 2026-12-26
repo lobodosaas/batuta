@@ -53,8 +53,8 @@ test('REQ-2: decidirCotaOrquestrador aceita Antigravity como reserva, inclusive 
   assert.equal(d.acao, 'reserva');
   assert.deepEqual(d.reserva, { harness: 'agy', modelo: 'gemini-4-neon' });
   assert.match(d.alerta.texto, /Antigravity/);
-  // opencode e desconhecido não servem; igual ao principal também não.
-  for (const reserva of [{ motor: 'opencode' }, { motor: 'xpto' }, { motor: 'claude' }]) {
+  // desconhecido não serve; igual ao principal também não.
+  for (const reserva of [{ motor: 'xpto' }, { motor: 'claude' }]) {
     const espera = decidirCotaOrquestrador({ team: { orquestrador: { motor: 'claude', reserva } }, resetMs: 600000, agora: AGORA });
     assert.equal(espera.acao, 'esperar', JSON.stringify(reserva));
   }
@@ -69,12 +69,12 @@ test('REQ-3: doctor: reserva agy sem item, agy principal informativo sem ação,
   assert.equal(agy[0].obrigatorio, false);
   assert.equal(agy[0].acao, null);
   assert.match(agy[0].detalhe, /MCP sem shell/);
-  const op = avisosDeOrquestrador({ orquestrador: { motor: 'opencode' } });
+  const op = avisosDeOrquestrador({ orquestrador: { motor: 'xpto' } });
   assert.equal(op.length, 1);
   assert.equal(op[0].obrigatorio, true);
   assert.match(op[0].acao, /orquestrador\.motor/);
-  for (const h of ['claude', 'codex', 'agy']) assert.match(op[0].acao, new RegExp(h, 'i'));
-  const rs = avisosDeOrquestrador({ orquestrador: { motor: 'claude', reserva: { motor: 'opencode' } } });
+  for (const h of ['claude', 'codex', 'agy', 'opencode']) assert.match(op[0].acao, new RegExp(h, 'i'));
+  const rs = avisosDeOrquestrador({ orquestrador: { motor: 'claude', reserva: { motor: 'xpto' } } });
   assert.equal(rs.length, 1);
   assert.equal(rs[0].obrigatorio, false);
   assert.match(rs[0].acao, /orquestrador\.reserva\.motor/);
@@ -120,7 +120,6 @@ test('REQ-5: salvarTime valida a reserva e não grava nada quando recusa', async
   const repo = repoCom({ orquestrador: { motor: 'codex', reserva: { motor: 'claude', modelo: 'sonnet' } } });
   const antes = raw(repo);
   for (const [b, re] of [
-    [{ motor: 'codex', reserva: { motor: 'opencode' } }, /motor reserva do orquestrador inválido/],
     [{ motor: 'codex', reserva: { motor: 'xpto' } }, /motor reserva do orquestrador inválido/],
     [{ motor: 'codex', reserva: { motor: 'claude', modelo: 'modelo com espaco' } }, /modelo da reserva do orquestrador inválido/],
   ]) {

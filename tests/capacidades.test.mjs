@@ -29,13 +29,15 @@ test('A5: motores, TUI, adaptador ACP e níveis de esforço leem da tabela, sem 
   assert.deepEqual(NIVEIS_HARNESS, { claude: ['low', 'medium', 'high', 'xhigh', 'max'], codex: ['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'] });
 });
 
-test('A5: claude e codex servem de orquestrador pela ponte; agy só pelo MCP sem shell; opencode não', () => {
+test('A5: claude e codex servem de orquestrador pela ponte; agy só pelo MCP sem shell; opencode sem shell, por permissão (W10)', () => {
   assert.deepEqual([avaliarOrquestrador('claude').serve, avaliarOrquestrador('claude').via], [true, 'ponte']);
   assert.deepEqual([avaliarOrquestrador('codex').serve, avaliarOrquestrador('codex').via], [true, 'ponte']);
   const agy = avaliarOrquestrador('agy');
   assert.deepEqual([agy.serve, agy.via], [true, 'mcp']);
   assert.match(agy.motivo, /E6-7/);
-  assert.equal(avaliarOrquestrador('opencode').serve, false);
+  const oc = avaliarOrquestrador('opencode');
+  assert.deepEqual([oc.serve, oc.via], [true, 'permissao']);
+  assert.match(oc.motivo, /sem shell/);
   assert.equal(avaliarOrquestrador('xpto').serve, false);
 });
 
@@ -50,15 +52,21 @@ test('orquestradorDoTeam: padrão Claude; lê harness, modelo, esforço e reserv
 test('doctor: orquestrador num harness que não serve vira aviso; Claude e Codex, nenhum item', () => {
   assert.deepEqual(avisosDeOrquestrador({}), []);
   assert.deepEqual(avisosDeOrquestrador({ orquestrador: { harness: 'codex' } }), []);
+  const desconhecido = avisosDeOrquestrador({ orquestrador: { harness: 'xpto' } });
+  assert.equal(desconhecido.length, 1);
+  assert.equal(desconhecido[0].ok, false); assert.equal(desconhecido[0].obrigatorio, true);
+  assert.match(desconhecido[0].detalhe, /desconhecido/);
+  // OpenCode (W10): serve, sem shell; o doctor informa, sem barrar.
   const op = avisosDeOrquestrador({ orquestrador: { harness: 'opencode' } });
   assert.equal(op.length, 1);
-  assert.equal(op[0].ok, false); assert.equal(op[0].obrigatorio, true);
-  assert.match(op[0].detalhe, /OpenCode/);
+  assert.equal(op[0].ok, false); assert.equal(op[0].obrigatorio, false);
+  assert.match(op[0].detalhe, /sem shell/);
   const agy = avisosDeOrquestrador({ orquestrador: { harness: 'agy' } });
   assert.equal(agy[0].ok, false); assert.equal(agy[0].obrigatorio, false);
   assert.match(agy[0].detalhe, /MCP sem shell/);
-  const rs = avisosDeOrquestrador({ orquestrador: { harness: 'claude', reserva: { harness: 'opencode' } } });
+  const rs = avisosDeOrquestrador({ orquestrador: { harness: 'claude', reserva: { harness: 'xpto' } } });
   assert.equal(rs.length, 1); assert.match(rs[0].nome, /reserva/); assert.equal(rs[0].obrigatorio, false);
+  assert.deepEqual(avisosDeOrquestrador({ orquestrador: { harness: 'claude', reserva: { harness: 'opencode' } } }), [], 'OpenCode serve de reserva');
   assert.equal(avisosDeOrquestrador({ orquestrador: { harness: 'claude', reserva: { harness: 'claude' } } })[0]?.nome.includes('reserva'), true, 'reserva igual ao principal não protege da cota');
 });
 

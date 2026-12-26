@@ -6,7 +6,10 @@ import { join } from 'node:path';
 import { comandoDoDono } from '../plugin/hooks/dono.mjs';
 
 const HUB = join(import.meta.dirname, '..', 'plugin', 'hub', 'agy-hub.mjs');
-const H = `node ${HUB.replace(/\\/g, '/')}`;
+// O repositório pode estar numa pasta com espaço ("Área de trabalho"): o caminho vai entre aspas, como no shell.
+const aspas = (p) => (/\s/.test(p) ? `"${p}"` : p);
+const H = `node ${aspas(HUB.replace(/\\/g, '/'))}`;
+const PASTA_HUB = HUB.replace(/\\/g, '/').replace(/agy-hub\.mjs$/, '');
 
 // Entradas do dono, cada uma com o jeito simples e as manhas de shell. Todas têm de ser negadas.
 const BASES = [
@@ -44,7 +47,7 @@ const manhas = (b) => {
     ['continuacao de linha', `agy-hub ${sub} \\\n${r}`],
     ['marca no ambiente', `AGY_SDLC_ORQ= agy-hub ${b}`],
     ['unset da marca', `unset AGY_SDLC_ORQ; agy-hub ${b}`],
-    ['glob no hub', `node ${HUB.replace(/\\/g, '/').replace('agy-hub', 'agy-h*')} ${b}`],
+    ['glob no hub', `node ${aspas(PASTA_HUB)}agy-h*.mjs ${b}`],
     ['dot', `. ./x.sh; agy-hub ${b}`],
   ];
   if (flag) {
@@ -82,6 +85,24 @@ test('hook do dono: o que o orquestrador faz de verdade continua passando', () =
     'node "C:\\proj\\plugin\\hub\\agy-hub.mjs" status', 'git status', 'ls -la', 'echo $HOME', 'npm test',
   ];
   for (const c of ok) assert.equal(comandoDoDono(c), null, c);
+});
+
+test('hook do dono: caminho do hub com espaço (entre aspas ou com barra) segue reconhecido', () => {
+  const comEspaco = ['node "/home/eu/Área de trabalho/plugin/hub/agy-hub.mjs"', "node 'C:/Users/Nome Sobrenome/plugin/hub/agy-hub.mjs'", 'node /home/eu/Área\\ de\\ trabalho/plugin/hub/agy-hub.mjs', 'node --no-warnings "/opt/meu plugin/hub/agy-hub.mjs"', '"/opt/meu plugin/agy-hub"',
+    'timeout 5 node "/opt/meu plugin/hub/agy-hub.mjs"', 'setsid node "/opt/meu plugin/hub/agy-hub.mjs"', 'nice -n 5 node "/opt/meu plugin/hub/agy-hub.mjs"', 'node -r ./x.js "/opt/meu plugin/hub/agy-hub.mjs"', 'bun "/opt/meu plugin/hub/agy-hub.mjs"'];
+  for (const h of comEspaco) {
+    for (const b of BASES) assert.notEqual(comandoDoDono(`${h} ${b}`), null, `${h} ${b}`);
+    for (const livre of ['status', 'status | head -5', 'retomar minha-demanda', 'entregar x']) assert.equal(comandoDoDono(`${h} ${livre}`), null, `${h} ${livre}`);
+  }
+  // Isca antes do caminho de verdade, e o hub atrás de um comando que roda programa: o subcomando do dono segue negado.
+  for (const c of [
+    'node --title="/opt/meu plugin/hub/agy-hub" "/opt/meu plugin/hub/agy-hub.mjs" $X x --confirmado', 'node --title=x/agy-hub /opt/p/hub/agy-hub.mjs $X x --confirmado',
+    'node -r "/opt/meu plugin/hub/agy-hub.mjs" "/opt/meu plugin/hub/agy-hub.mjs" entregar x --confirmado', 'git bisect run node "/opt/meu plugin/hub/agy-hub.mjs" entregar x --confirmado',
+    '>/tmp/echo node "/opt/meu plugin/hub/agy-hub.mjs" retomar x --dono',
+  ]) assert.notEqual(comandoDoDono(c), null, c);
+  // Texto com espaço que termina no nome do hub, sem subcomando do dono depois, passa.
+  assert.equal(comandoDoDono('git commit -m "docs: como rodar o plugin/hub/agy-hub"'), null);
+  assert.equal(comandoDoDono('echo "entregar x --confirmado pelo plugin/hub/agy-hub.mjs"'), null);
 });
 
 test('hook do dono: sem hub no texto, mas com palavra do dono e variável, também nega', () => {

@@ -43,7 +43,10 @@ export function pedidoDoHook(entrada) {
   const i = entrada?.tool_input && typeof entrada.tool_input === 'object' ? entrada.tool_input : (typeof entrada?.tool_input === 'string' ? { command: entrada.tool_input } : {});
   if (INTERNAS.has(nome)) return { interna: true, nome };
   if (/^mcp__/i.test(nome)) return { req: { toolCall: { name: nome, title: nome, rawInput: i } } };
-  const patch = PATCH.test(nome) ? textoDoPatch(entrada?.tool_input) : '';
+  // Write/Edit com file_path gravam NESSE arquivo: o conteúdo é dado, não patch. Só o apply_patch, ou Edit/Write sem caminho
+  // (o Codex), leva os caminhos no texto. Sem isto, um "*** Add File: docs/x" no conteúdo trocava o arquivo conferido.
+  const temCaminho = typeof (i.file_path ?? i.notebook_path) === 'string';
+  const patch = PATCH.test(nome) && !(temCaminho && ESCRITA.test(nome)) ? textoDoPatch(entrada?.tool_input) : '';
   if (patch) {
     const ps = caminhosDoPatch(patch);
     const apaga = ps.some((p) => p.op === 'delete');

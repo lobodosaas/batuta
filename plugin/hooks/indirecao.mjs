@@ -29,6 +29,10 @@ const FLAG_INLINE = /^(-e|-c|-p|--eval|--print)$/;
 const nomeDe = (w) => (w ? w.litN.replace(/^.*[\\/]/, '').replace(/\.(exe|cmd|bat|ps1)$/i, '').toLowerCase() : '');
 const interp = (n) => INTERP.has(n.replace(/[\d.]+$/, ''));
 const ehPalavraHub = (w) => /^[^\s]*agy-hub(\.mjs)?$/i.test(w.litN) || /^[^\s]*agy-hub(\.mjs)?$/i.test(w.lit) || w.litN === 'HUB';
+// Caminho com espaço (pasta "Área de trabalho", "Program Files", usuário "Nome Sobrenome"): a palavra inteira é o caminho do hub.
+// Falha fechada: vale em qualquer posição e com qualquer comando (timeout 5 node "…", node -r x "…", git bisect run node "…").
+// Texto que termina no caminho do hub (mensagem de commit) também casa; sem subcomando do dono depois dele, passa.
+const ehCaminhoHub = (w) => !!w && (ehPalavraHub(w) || /[\\/]agy-hub(\.mjs)?$/i.test(w.litN) || /[\\/]agy-hub(\.mjs)?$/i.test(w.lit));
 
 function globCasa(palavra, alvo) {
   const seg = palavra.split(/[\\/]+/).pop();
@@ -254,7 +258,7 @@ function analisar(comando) {
     if ((SHELLS.has(nome) || interp(nome)) && (seg.heredocs.length || seg.herestring) && citaSeg) return { indirecao: msg('here-doc ou here-string para um shell ou interpretador') };
     if ((SHELLS.has(nome) || interp(nome)) && seg.prev && grupoCita) {
       const ant = seg.prev; const antH = prepararSeg(ant);
-      const hubLeve = ehPalavraHub(antH.head || { litN: '', lit: '' }) || (nomeDe(antH.head) === 'node' && antH.resto[0] && ehPalavraHub(antH.resto[0]));
+      const hubLeve = ehCaminhoHub(antH.head) || (nomeDe(antH.head) === 'node' && ehCaminhoHub(antH.resto[0]));
       const donoAnt = hubLeve && !todos.some((w) => citaTexto(w.lit)) && !citaTexto(seg.comentario);
       if (!(donoAnt && !antH.resto.some((w) => SUBS_DO_DONO.includes(w.litN)))) return { indirecao: msg('pipe para um shell ou interpretador') };
     }
@@ -267,11 +271,12 @@ function analisar(comando) {
     if (WEB.has(nome) && todos.some((w) => LOCAL.test(w.lit)) && todos.some((w) => (w.din || w.qdin) && /(\/\/|:\d{2,5}|\/api)/.test(w.lit))) return { indirecao: 'URL do Estúdio montada por variável: o hook não lê a rota (as rotas do dono não passam). Escreva a URL por extenso' };
 
     // O hub: a palavra que é o hub (agy-hub, node …/agy-hub.mjs, HUB) e o que vem depois dela.
-    const idxHub = todos.findIndex((w, i) => i >= 0 && ehPalavraHub(w));
-    const hubArgs = idxHub >= 0 ? todos.slice(idxHub + 1) : null;
+    // Cada palavra que casa com o hub é conferida com o que vem depois dela: uma isca antes do caminho de verdade não esconde o subcomando.
     if (head && !ehPalavraHub(head) && nome !== 'node' && (head.din || head.glob) && globCasa(head.litN, 'agy-hub')) return { indirecao: msg('curinga no caminho do hub') };
     if (nome === 'node' && resto[0] && (resto[0].din || resto[0].glob) && globCasa(resto[0].litN, 'agy-hub.mjs')) return { indirecao: msg('curinga no caminho do hub') };
-    if (hubArgs) {
+    for (let idxHub = 0; idxHub < todos.length; idxHub++) {
+      if (!ehCaminhoHub(todos[idxHub])) continue;
+      const hubArgs = todos.slice(idxHub + 1);
       const ehDono = hubArgs.some((w) => SUBS_DO_DONO.includes(w.litN));
       const primeiro = hubArgs[0];
       if (primeiro && (primeiro.din || primeiro.qdin)) return { indirecao: msg('variável ou substituição no subcomando') };

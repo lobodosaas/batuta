@@ -6,6 +6,7 @@
 // monta o caminho) volta `inseguro`. Comando sem escrita (leitura, git, o hub) volta sem alvos e sem motivo.
 // O comando é lido sem o que vem na frente dele (VAR=valor, sudo, env, timeout, xargs, `then`); código entregue a um shell ou
 // interpretador por here-doc, here-string ou pipe é lido como o código inline (`bash -c`, `node -e`).
+import { homedir } from 'node:os';
 import { isAbsolute, resolve } from 'node:path';
 import { DESTINO_NULO, SEPARADOR, lexar } from './shell-lexar.mjs';
 
@@ -154,6 +155,11 @@ export function alvosDeEscrita(comando, cwd = process.cwd(), { comCrus = false }
   // O mesmo alvo como foi escrito, sem arrumar `..` pelo texto: quem confere atalhos (symlink) anda o caminho no disco.
   const crus = [];
   const cru = (base, p) => (isAbsolute(p) || /^[a-zA-Z]:[\\/]/.test(p) ? p : `${base}/${p}`);
+  // A casa do usuário como o shell a escreve: `~`, `~/x`, `$HOME`, `${HOME}`, `$env:USERPROFILE`. Sem isso `cd ~/.config`
+  // seria lido como uma pasta `~` dentro do projeto. `~nome` (casa de outro usuário) não dá para ler.
+  const casa = homedir();
+  const til = (p) => (p === '~' ? casa : /^~[\\/]/.test(p) ? `${casa}${p.slice(1)}` : p);
+  const outraCasa = (p) => /^~[^\\/]/.test(p);
   let inseguro = null;
   const nega = (m) => { inseguro ||= m; };
 
@@ -193,7 +199,8 @@ export function alvosDeEscrita(comando, cwd = process.cwd(), { comCrus = false }
       return !p.length || /^(?:-|\/dev\/stdin|\/dev\/fd\/0|\/proc\/self\/fd\/0)$/.test(p[0]);
     };
     const alvo = (p) => {
-      const x = String(p);
+      if (outraCasa(String(p))) return nega(`alvo na casa de outro usuário (${p})`);
+      const x = til(String(p));
       if (!x || DESTINO_NULO.test(x)) return;
       if (/[*?[{]/.test(x)) return nega(`alvo com glob (${x})`);
       alvos.push(isAbsolute(x) || /^[a-zA-Z]:[\\/]/.test(x) ? x : resolve(dir, x));
@@ -207,7 +214,13 @@ export function alvosDeEscrita(comando, cwd = process.cwd(), { comCrus = false }
       const interp = semVersao(nome);
       const args = w.slice(1);
       const pos = args.filter((a) => !a.startsWith('-') || a === '-');
-      if (CD.has(nome)) { if (pos[0]) { dirCru = cru(dirCru, pos[0]); dir = resolve(dir, pos[0]); } return; }
+      if (CD.has(nome)) {
+        if (pos[0] && outraCasa(pos[0])) return nega(`cd para a casa de outro usuário (${pos[0]})`);
+        // `cd` sem destino vai para a casa do usuário (bash, zsh, sh).
+        const destino = pos[0] ? til(pos[0]) : (nome === 'cd' && process.platform !== 'win32' ? casa : null);
+        if (destino) { dirCru = cru(dirCru, destino); dir = resolve(dir, destino); }
+        return;
+      }
       // eval roda o texto como comando: lê o texto literal; texto montado ($VAR, crase) não dá para ler.
       if (['eval', 'iex', 'invoke-expression'].includes(nome)) {
         const resto = args[0] === '--' ? args.slice(1) : args;
@@ -381,6 +394,8 @@ export function alvosDeEscrita(comando, cwd = process.cwd(), { comCrus = false }
     }
     fecha();
   };
-  analisar(String(comando || ''), cwd, 0);
+  // Casa com espaço no caminho (Windows) quebraria as palavras do comando: aí a variável segue ilegível, como antes.
+  const comCasa = /\s/.test(casa) ? String(comando || '') : String(comando || '').replace(/\$\{HOME\}|\$HOME(?!\w)|\$env:(?:USERPROFILE|HOME)(?!\w)/gi, casa);
+  analisar(comCasa, cwd, 0);
   return comCrus ? { alvos, crus, inseguro } : { alvos, inseguro };
 }

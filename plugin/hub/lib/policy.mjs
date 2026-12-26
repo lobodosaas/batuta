@@ -256,7 +256,7 @@ const podeExcecaoResultado = (kind, nome) => !(kind === 'move' || kind === 'dele
  * passa pela lista de comandos dos agentes (ele roda git e o hub): vale só o que é do hub e do dono (politica-orq.mjs), o
  * segredo do Estúdio e do portal, e a escrita fora do que o papel pode. `ctx.raiz` é o projeto adotado (sem ele, sobe do cwd; fora de projeto adotado, como no hook, só vale o limite da persona).
  */
-function decidirOrquestrador(req, ctx, { tc, nome, titulo, kind, ps }) {
+function decidirOrquestrador(req, ctx, { tc, nome, titulo, kind, ps, crus = ps }) {
   const cwd = typeof ctx.cwd === 'string' && ctx.cwd ? ctx.cwd : null;
   const raiz = ctx.raiz || (cwd ? raizAdotada(cwd) : null);
   const saida = (decisao, regra, alvo, motivo = null) => {
@@ -287,8 +287,10 @@ function decidirOrquestrador(req, ctx, { tc, nome, titulo, kind, ps }) {
     if (!ps.length) return saida('negar', 'orquestrador-escrita-sem-caminho', '');
     // O limite da persona (escreve:/nunca:: nunca src/**, tests/**, ADR, arquitetura, VISION.md) vale primeiro, como para os outros papéis.
     if (ps.some((p) => violaLimite('orquestrador', p, cwd || raiz))) return saida('negar', 'limite-do-papel', ps.join(', '));
-    for (const p of raiz ? ps : []) { // sem projeto adotado só vale o limite da persona (o hook também deixa passar)
-      const motivo = escritaDoOrquestrador({ abs: cwd && !isAbsolute(p) ? resolve(cwd, p) : resolve(p), cru: cwd && !isAbsolute(p) ? `${cwd}/${p}` : p, raiz, ferramenta: nome, entrada, sempre: true });
+    // Cada caminho como o pedido o escreveu (sem arrumar `..` pelo texto nem juntar repetidos): a regra de atalhos anda o caminho no disco.
+    const absoluto = (p) => isAbsolute(p) || /^[a-zA-Z]:[\\/]/.test(p);
+    for (const p of raiz ? crus : []) { // sem projeto adotado só vale o limite da persona (o hook também deixa passar)
+      const motivo = escritaDoOrquestrador({ abs: cwd && !absoluto(p) ? resolve(cwd, p) : resolve(p), cru: cwd && !absoluto(p) ? `${cwd}/${p}` : p, raiz, ferramenta: nome, entrada, sempre: true });
       if (motivo) return saida('negar', 'orquestrador-escrita', ps.join(', '));
     }
     return saida('permitir', 'orquestrador-liberado', ps.join(', ')); // escrita dentro do que o papel pode
@@ -316,7 +318,7 @@ export function decidir(req, ctx) {
   const kind = String(tc.kind || '');
   const crus = caminhosCrus(tc);
   const ps = caminhos(tc, typeof ctx.cwd === 'string' && ctx.cwd ? ctx.cwd : null);
-  if (ctx.papel === 'orquestrador') return decidirOrquestrador(req, ctx, { tc, nome, titulo, kind, ps });
+  if (ctx.papel === 'orquestrador') return decidirOrquestrador(req, ctx, { tc, nome, titulo, kind, ps, crus });
   const pedidoDireto = nomeDiretoDoPedido(nome, titulo);
   if (pedidoDireto.conflito) {
     const opcoes = req.options || [];

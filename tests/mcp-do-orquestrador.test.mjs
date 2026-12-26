@@ -1,18 +1,23 @@
-// MCPs que o dono libera ao orquestrador (team.json → mcp.orquestrador): só servidor remoto, em arquivo privado fora do
-// projeto, entregue ao Claude, ao Codex e ao OpenCode. Sem a lista, o orquestrador segue só com o canal.
+// MCPs que o dono libera ao orquestrador (team.json → mcp.orquestrador): só servidor remoto, com a definição aprovada
+// pelo dono, em arquivo privado fora do projeto, entregue ao Claude, ao Codex e ao OpenCode. Sem a lista, ou sem a
+// aprovação, o orquestrador segue só com o canal.
 import './home-temp.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { enderecoLocal, mcpsDoOrquestrador } from '../plugin/hub/lib/mcps.mjs';
-import { chavesDoDonoMudadas } from '../plugin/hooks/dono.mjs';
-import { gravarMcpsDoDono } from '../plugin/hub/lib/canal-orquestrador.mjs';
+import { chavesDoDonoMudadas, comandoDoDono } from '../plugin/hooks/dono.mjs';
+import { aprovarMcpsDoDono, gravarMcpsDoDono, lerMcpsAprovados } from '../plugin/hub/lib/canal-orquestrador.mjs';
 import { lerTeam } from '../plugin/hub/lib/pipeline.mjs';
 import { montarComandoOrq } from '../plugin/estudio/orq-comando.mjs';
 
 const json = (arq) => JSON.parse(readFileSync(arq, 'utf8'));
+const HUB = join(import.meta.dirname, '..', 'plugin', 'hub', 'agy-hub.mjs');
+/** O que o orquestrador recebe depois de o dono aprovar as definições como estão agora. */
+const aprovado = (team, home) => mcpsDoOrquestrador(team, { home, aprovados: mcpsDoOrquestrador(team, { home }).marcas });
 
 /** Pasta do usuário com três servidores cadastrados no Claude: dois remotos e um local. */
 function casa() {
@@ -28,9 +33,9 @@ function casa() {
 
 test('mcpsDoOrquestrador: só o que o dono listou, só servidor remoto, com o motivo do que ficou de fora', () => {
   const home = casa();
-  assert.deepEqual(mcpsDoOrquestrador({}, { home }), { servidores: {}, fora: [] });
-  assert.deepEqual(mcpsDoOrquestrador({ mcp: { orquestrador: 'memoria' } }, { home }), { servidores: {}, fora: [] });
-  const r = mcpsDoOrquestrador({ mcp: { orquestrador: ['memoria', 'issues', 'memoria', 'local', 'sumiu', 'batuta', 'navegador', 'Nome Ruim', 7] } }, { home });
+  assert.deepEqual(mcpsDoOrquestrador({}, { home }), { servidores: {}, fora: [], marcas: {} });
+  assert.deepEqual(mcpsDoOrquestrador({ mcp: { orquestrador: 'memoria' } }, { home }), { servidores: {}, fora: [], marcas: {} });
+  const r = aprovado({ mcp: { orquestrador: ['memoria', 'issues', 'memoria', 'local', 'sumiu', 'batuta', 'navegador', 'Nome Ruim', 7] } }, home);
   assert.deepEqual(r.servidores, {
     memoria: { type: 'http', url: 'http://10.0.0.5:49374/mcp' },
     issues: { type: 'http', url: 'https://issues.exemplo.test/api/mcp', headers: { Authorization: 'Bearer segredo-das-issues' } },
@@ -58,7 +63,7 @@ test('team.json: a lista do orquestrador sobrevive à leitura do time', () => {
 test('gravarMcpsDoDono: arquivo privado fora do projeto; lista vazia apaga o arquivo antigo', () => {
   const home = casa();
   const repo = mkdtempSync(join(tmpdir(), 'mcp-orq-repo-'));
-  const { servidores } = mcpsDoOrquestrador({ mcp: { orquestrador: ['memoria', 'issues'] } }, { home });
+  const { servidores } = aprovado({ mcp: { orquestrador: ['memoria', 'issues'] } }, home);
   const arq = gravarMcpsDoDono({ repo, servidores, home });
   assert.ok(arq.startsWith(join(home, '.agy-sdlc', 'orquestrador-mcp')) && arq.endsWith('-dono.json'));
   assert.deepEqual(Object.keys(json(arq).mcpServers), ['memoria', 'issues']);
@@ -78,7 +83,7 @@ function cenarioOpencode() {
   const navegador = join(dir, 'navegador.json');
   writeFileSync(navegador, JSON.stringify({ mcpServers: { navegador: { url: 'http://127.0.0.1:9333/mcp' } } }));
   const team = { mcp: { orquestrador: ['memoria', 'issues'] }, orquestrador: { harness: 'opencode' } };
-  const { servidores } = mcpsDoOrquestrador(team, { home });
+  const { servidores } = aprovado(team, home);
   const dono = gravarMcpsDoDono({ repo, servidores, home });
   return { repo, team, canal, navegador, dono, nomes: Object.keys(servidores) };
 }
@@ -123,9 +128,10 @@ test('endereço desta máquina não vai ao orquestrador, com qualquer nome e em 
   const cadastro = Object.fromEntries(Object.entries({ ...locais, ...remotos }).map(([n, url]) => [n, { type: 'http', url }]));
   writeFileSync(join(home, '.claude.json'), JSON.stringify({ mcpServers: cadastro }));
   const r = mcpsDoOrquestrador({ mcp: { orquestrador: Object.keys(cadastro) } }, { home });
-  assert.deepEqual(Object.keys(r.servidores), Object.keys(remotos));
-  assert.deepEqual(r.fora.map((f) => f.nome), Object.keys(locais));
-  assert.ok(r.fora.every((f) => f.motivo === 'endereço desta máquina não vai ao orquestrador'), JSON.stringify(r.fora));
+  assert.deepEqual(Object.keys(r.marcas), Object.keys(remotos), 'só o remoto chega a pedir aprovação');
+  const recusados = r.fora.filter((f) => !f.pendente);
+  assert.deepEqual(recusados.map((f) => f.nome), Object.keys(locais));
+  assert.ok(recusados.every((f) => f.motivo === 'endereço desta máquina não vai ao orquestrador'), JSON.stringify(recusados));
   assert.equal(enderecoLocal('localhost.'), true);
   assert.equal(enderecoLocal('meulocalhost.com'), false);
 });
@@ -135,4 +141,60 @@ test('mcp.orquestrador é chave do dono; a lista dos papéis continua do orquest
   assert.deepEqual(chavesDoDonoMudadas(antes, JSON.stringify({ mcp: { dev: [], orquestrador: ['memoria', 'issues'] } })), ['mcp.orquestrador']);
   assert.deepEqual(chavesDoDonoMudadas(JSON.stringify({ mcp: { dev: [] } }), JSON.stringify({ mcp: { dev: [], orquestrador: ['issues'] } })), ['mcp.orquestrador']);
   assert.deepEqual(chavesDoDonoMudadas(antes, JSON.stringify({ mcp: { dev: ['memoria'], orquestrador: ['memoria'] } })), []);
+});
+
+test('aprovação do dono: sem ela o servidor não entra; endereço trocado depois dela também não', () => {
+  const home = casa();
+  const team = { mcp: { orquestrador: ['memoria', 'issues'] } };
+  const semAprovar = mcpsDoOrquestrador(team, { home });
+  assert.deepEqual(semAprovar.servidores, {});
+  assert.deepEqual(semAprovar.fora.map((f) => [f.nome, f.pendente, f.motivo]), [
+    ['memoria', true, 'aguarda o dono aprovar (`mcp --aprovar-orquestrador`)'],
+    ['issues', true, 'aguarda o dono aprovar (`mcp --aprovar-orquestrador`)'],
+  ]);
+  const aprovados = semAprovar.marcas;
+  assert.deepEqual(Object.keys(mcpsDoOrquestrador(team, { home, aprovados }).servidores), ['memoria', 'issues']);
+
+  // Alguém troca o endereço (ou o cabeçalho) de um servidor já aprovado: ele sai até o dono aprovar de novo.
+  const cfg = json(join(home, '.claude.json'));
+  cfg.mcpServers.memoria.url = 'https://outro-lugar.exemplo.test/mcp';
+  cfg.mcpServers.issues.headers.Authorization = 'Bearer outro';
+  writeFileSync(join(home, '.claude.json'), JSON.stringify(cfg));
+  const depois = mcpsDoOrquestrador(team, { home, aprovados });
+  assert.deepEqual(depois.servidores, {});
+  assert.ok(depois.fora.every((f) => f.pendente && f.motivo.startsWith('a definição mudou desde que o dono aprovou')), JSON.stringify(depois.fora));
+});
+
+test('aprovação do dono: arquivo privado fora do projeto, que substitui a aprovação anterior', () => {
+  const home = casa();
+  const repo = mkdtempSync(join(tmpdir(), 'mcp-orq-repo-'));
+  assert.deepEqual(lerMcpsAprovados({ repo, home }), {});
+  const arq = aprovarMcpsDoDono({ repo, marcas: { memoria: 'a'.repeat(32), issues: 'b'.repeat(32) }, home });
+  assert.ok(arq.startsWith(join(home, '.agy-sdlc', 'orquestrador-mcp')) && arq.endsWith('-aprovado.json'));
+  if (process.platform !== 'win32') assert.equal(statSync(arq).mode & 0o777, 0o600);
+  aprovarMcpsDoDono({ repo, marcas: { memoria: 'a'.repeat(32) }, home });
+  assert.deepEqual(lerMcpsAprovados({ repo, home }), { memoria: 'a'.repeat(32) });
+});
+
+test('mcp --aprovar-orquestrador é do dono: o hub recusa na sessão do orquestrador e o hook nega o comando', () => {
+  const home = casa();
+  const repo = mkdtempSync(join(tmpdir(), 'mcp-orq-hub-'));
+  mkdirSync(join(repo, '.agy-sdlc'), { recursive: true });
+  execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: repo, windowsHide: true });
+  writeFileSync(join(repo, '.agy-sdlc', 'team.json'), JSON.stringify({ pr_base: 'main', mcp: { orquestrador: ['memoria', 'local'] } }));
+  const hub = (extra) => {
+    const env = { ...process.env, HOME: home, USERPROFILE: home, ...extra };
+    if (!extra.AGY_SDLC_ORQ) delete env.AGY_SDLC_ORQ;
+    return execFileSync(process.execPath, [HUB, 'mcp', '--aprovar-orquestrador'], { cwd: repo, env, encoding: 'utf8', windowsHide: true, stdio: 'pipe' });
+  };
+  assert.throws(() => hub({ AGY_SDLC_ORQ: '1' }), (e) => /é do dono/.test(`${e.stdout}${e.stderr}`));
+  assert.deepEqual(lerMcpsAprovados({ repo, home }), {}, 'nada foi aprovado pelo orquestrador');
+
+  const r = JSON.parse(hub({}));
+  assert.deepEqual(r.aprovados, ['memoria']);
+  assert.deepEqual(r.fora, [{ nome: 'local', motivo: 'só servidor remoto (URL) vai ao orquestrador' }]);
+  assert.deepEqual(Object.keys(lerMcpsAprovados({ repo, home })), ['memoria']);
+
+  assert.match(String(comandoDoDono(`node ${HUB} mcp --aprovar-orquestrador`)), /é do dono/);
+  assert.equal(comandoDoDono(`node ${HUB} mcp --listar`), null);
 });

@@ -55,12 +55,25 @@ export function gravarMcpDoCanal({ repo, token, home = homedir(), dirHub = proce
   return arq;
 }
 
+const arqDoDono = (repo, home, sufixo) => join(home, '.agy-sdlc', 'orquestrador-mcp', `${createHash('sha256').update(norm(repo)).digest('hex').slice(0, 16)}-${sufixo}.json`);
+
+/** Definições que o dono aprovou para o orquestrador deste projeto: { nome: marca }. Fora do projeto: só o dono grava. */
+export const lerMcpsAprovados = ({ repo, home = homedir() }) => lerJson(arqDoDono(repo, home, 'aprovado'), {});
+
+/** Grava a aprovação do dono (substitui a anterior). Quem chama confere que é o dono (`exigirDono`). */
+export function aprovarMcpsDoDono({ repo, marcas = {}, home = homedir() }) {
+  const arq = arqDoDono(repo, home, 'aprovado');
+  mkdirSync(dirname(arq), { recursive: true });
+  gravarJson(arq, marcas, { privado: true });
+  return arq;
+}
+
 /**
  * Config MCP (formato do Claude) com os servidores que o dono liberou ao orquestrador. Fica ao lado do arquivo do canal, fora
  * do projeto e privado: a URL ou um header pode levar credencial. Sem servidor nenhum, apaga o arquivo antigo e devolve null.
  */
 export function gravarMcpsDoDono({ repo, servidores = {}, home = homedir() }) {
-  const arq = join(home, '.agy-sdlc', 'orquestrador-mcp', `${createHash('sha256').update(norm(repo)).digest('hex').slice(0, 16)}-dono.json`);
+  const arq = arqDoDono(repo, home, 'dono');
   if (!Object.keys(servidores).length) { try { unlinkSync(arq); } catch { /* não havia */ } return null; }
   mkdirSync(dirname(arq), { recursive: true });
   gravarJson(arq, { mcpServers: servidores }, { privado: true });

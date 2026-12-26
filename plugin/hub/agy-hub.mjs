@@ -1071,10 +1071,19 @@ const comandos = {
     // MCPs dos três motores (menu Apps do Estúdio). Segredos nunca saem: a listagem só tem os nomes das chaves.
     //   mcp --listar | mcp --adicionar '<json>' [--motores claude,agy,opencode] | mcp --remover <nome> [--motores ...]
     //   mcp --saude | mcp --papeis <nome> --lista dev,reviewer,tester,document (vazio tira de todos)
+    //   mcp --aprovar-orquestrador (só o dono): aprova as definições de team.json → mcp.orquestrador como estão agora
     const m = await import('./lib/mcps.mjs');
     const motores = flags.motores ? String(flags.motores).split(',').filter((x) => m.MOTORES_MCP.includes(x)) : m.MOTORES_MCP;
     if (flags.adicionar) { let d; try { d = JSON.parse(String(flags.adicionar)); } catch { throw new Error('--adicionar espera um JSON'); } return saida({ ok: true, resultado: m.adicionar(d, motores) }); }
     if (flags.remover) return saida({ ok: true, resultado: m.remover(String(flags.remover), motores) });
+    if (flags['aprovar-orquestrador']) {
+      exigirDono('`mcp --aprovar-orquestrador` (só o dono libera servidor ao orquestrador)');
+      const repo = repoAdotado();
+      const { aprovarMcpsDoDono } = await import('./lib/canal-orquestrador.mjs');
+      const r = m.mcpsDoOrquestrador(lerTeam(repo));
+      aprovarMcpsDoDono({ repo, marcas: r.marcas });
+      return saida({ ok: true, aprovados: Object.keys(r.marcas), fora: r.fora.filter((f) => !f.pendente).map(({ nome, motivo }) => ({ nome, motivo })) });
+    }
     // Fase 2: conexão/login de cada MCP (lento) e liberar um MCP para papéis do time (team.json → mcp).
     if (flags.saude) return saida({ ok: true, saude: m.saude() });
     if (flags.papeis) {

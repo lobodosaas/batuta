@@ -10,7 +10,7 @@
 // Não é sandbox: o que o hook não vê (script em arquivo) a camada 2 (marca nas libs) e o guard de Write/Bash cobrem em parte.
 import { normalizarShell } from '../hub/lib/shell-literal.mjs';
 
-export const SUBS_DO_DONO = ['retomar', 'entregar', 'freios', 'autonomia', 'batedor', 'intent', 'conta-e2e', 'fundacao', 'descartar', 'team'];
+export const SUBS_DO_DONO = ['retomar', 'entregar', 'freios', 'autonomia', 'batedor', 'intent', 'conta-e2e', 'fundacao', 'descartar', 'team', 'mcp'];
 
 const CITA = /agy-hub|\bHUB\b|AGY_SDLC_ORQ|retomar\.mjs/;
 const CITA_LIB = /hub[\\/]+lib\b/;
@@ -210,6 +210,7 @@ function regrasDoDono(args) {
     if (t[i] === 'retomar' && tem(/^--dono(=|$)/)) return '"retomar --dono" libera o teto de rodadas de revisão: é do dono (caixa de entrada do Estúdio → Retomar, ou o terminal dele). Mande a ele a checklist aberta e pare.';
     if (t[i] === 'retomar' && tem(/^--refazer-revisao(=|$)/)) return '"retomar --refazer-revisao" descarta os gaps de uma revisão e a repete: é do dono (terminal dele). Se achar que a revisão reprovou por defeito do hub, descreva o caso ao dono e pare.';
     if (t[i] === 'retomar' && posicionais(resto) === 0) return '`retomar` sem demanda tira a pausa e a parada geral: só o dono faz (Estúdio → Freios → Retomar, ou o terminal dele). Avise-o com o motivo.';
+    if (t[i] === 'mcp' && tem(/^--aprovar-orquestrador(=|$)/)) return '`mcp --aprovar-orquestrador` é do dono: só ele libera servidor ao orquestrador (terminal dele). Avise-o de qual servidor falta e siga sem ele.';
     if (t[i] === 'freios' && tem(/^--(limites|protegidos)(=|$)/)) return 'limites e áreas protegidas são do dono: ele edita no Estúdio (Freios) ou no terminal dele.';
     if (t[i] === 'conta-e2e' && tem(/^--(usuario-env|senha-env|seed|url-login|env-arquivo|remover)(=|$)/)) return '`conta-e2e` é do dono: a conta de teste (e o seed que o hub roda) ele configura no terminal dele. Você pode ver com `conta-e2e --status`.';
     if (t[i] === 'team' && tem(/^--commitar(=|$)/)) return '`team --commitar` é do dono: só ele commita a configuração do time (caixa de entrada do Estúdio, ou o terminal dele). Você pode ver o diff com `team`; deixe a pendência.';

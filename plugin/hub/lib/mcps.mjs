@@ -173,6 +173,19 @@ export const MCP_RESERVADOS = ['batuta', 'navegador'];
  * programa rodando na máquina, e daria ao orquestrador sem shell um jeito de rodar código. A definição vem de onde o dono já
  * cadastrou o servidor (Claude, OpenCode ou agy). → { servidores: { nome: { type: 'http', url, headers? } }, fora: [{ nome, motivo }] }
  */
+/** Endereço desta máquina (loopback, não especificado, link-local): um servidor ali é um programa local por outra porta. */
+export function enderecoLocal(host) {
+  const h = String(host).toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
+  if (h === 'localhost' || h.endsWith('.localhost')) return true;
+  if (/^\d+\.\d+\.\d+\.\d+$/.test(h)) return /^(127|0)\./.test(h) || h.startsWith('169.254.');
+  if (!h.includes(':')) return false;
+  if (h === '::1' || h === '::' || /^fe[89ab][0-9a-f]:/.test(h)) return true;
+  const m = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(h); // IPv4 dentro de IPv6, como o URL o normaliza
+  if (!m) return false;
+  const [a, b] = [parseInt(m[1], 16), parseInt(m[2], 16)];
+  return enderecoLocal(`${a >> 8}.${a & 255}.${b >> 8}.${b & 255}`);
+}
+
 export function mcpsDoOrquestrador(team, opcoes = {}) {
   const nomes = Array.isArray(team?.mcp?.orquestrador) ? [...new Set(team.mcp.orquestrador)] : [];
   const servidores = {}; const fora = [];
@@ -182,6 +195,10 @@ export function mcpsDoOrquestrador(team, opcoes = {}) {
     const d = definicaoAcp(nome, opcoes);
     if (!d) { fora.push({ nome, motivo: 'não cadastrado em nenhum motor' }); continue; }
     if (d.type !== 'http' || !d.url) { fora.push({ nome, motivo: 'só servidor remoto (URL) vai ao orquestrador' }); continue; }
+    let u = null;
+    try { u = new URL(d.url); } catch { /* URL que não se lê */ }
+    if (!u || !/^https?:$/.test(u.protocol)) { fora.push({ nome, motivo: 'URL inválida' }); continue; }
+    if (enderecoLocal(u.hostname)) { fora.push({ nome, motivo: 'endereço desta máquina não vai ao orquestrador' }); continue; }
     servidores[nome] = { type: 'http', url: d.url, ...(d.headers?.length ? { headers: Object.fromEntries(d.headers.map((h) => [h.name, h.value])) } : {}) };
   }
   return { servidores, fora };

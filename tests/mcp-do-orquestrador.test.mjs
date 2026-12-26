@@ -6,7 +6,8 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { mcpsDoOrquestrador } from '../plugin/hub/lib/mcps.mjs';
+import { enderecoLocal, mcpsDoOrquestrador } from '../plugin/hub/lib/mcps.mjs';
+import { chavesDoDonoMudadas } from '../plugin/hooks/dono.mjs';
 import { gravarMcpsDoDono } from '../plugin/hub/lib/canal-orquestrador.mjs';
 import { lerTeam } from '../plugin/hub/lib/pipeline.mjs';
 import { montarComandoOrq } from '../plugin/estudio/orq-comando.mjs';
@@ -109,4 +110,29 @@ test('Claude Code: o arquivo do dono entra como mais um --mcp-config', () => {
   assert.equal(r.ok, true, r.erro);
   const args = r.args.join(' ');
   assert.ok(args.includes(`--mcp-config ${canal}`) && args.includes(`--mcp-config ${dono}`), args);
+});
+
+test('endereço desta máquina não vai ao orquestrador, com qualquer nome e em qualquer escrita', () => {
+  const home = mkdtempSync(join(tmpdir(), 'mcp-orq-home-'));
+  const locais = {
+    volta: 'http://127.0.0.1:9333/mcp', nome: 'http://localhost:8080/mcp', subnome: 'http://api.localhost/mcp',
+    seis: 'http://[::1]:8080/mcp', mapeado: 'http://[::ffff:127.0.0.1]/mcp', decimal: 'http://2130706433/mcp',
+    zero: 'http://0.0.0.0:8080/mcp', enlace: 'http://169.254.169.254/mcp', enlace6: 'http://[fe80::1]/mcp',
+  };
+  const remotos = { rede: 'http://100.64.0.7:49374/mcp', dominio: 'https://issues.exemplo.test/api/mcp', privado: 'http://192.168.0.20/mcp' };
+  const cadastro = Object.fromEntries(Object.entries({ ...locais, ...remotos }).map(([n, url]) => [n, { type: 'http', url }]));
+  writeFileSync(join(home, '.claude.json'), JSON.stringify({ mcpServers: cadastro }));
+  const r = mcpsDoOrquestrador({ mcp: { orquestrador: Object.keys(cadastro) } }, { home });
+  assert.deepEqual(Object.keys(r.servidores), Object.keys(remotos));
+  assert.deepEqual(r.fora.map((f) => f.nome), Object.keys(locais));
+  assert.ok(r.fora.every((f) => f.motivo === 'endereço desta máquina não vai ao orquestrador'), JSON.stringify(r.fora));
+  assert.equal(enderecoLocal('localhost.'), true);
+  assert.equal(enderecoLocal('meulocalhost.com'), false);
+});
+
+test('mcp.orquestrador é chave do dono; a lista dos papéis continua do orquestrador', () => {
+  const antes = JSON.stringify({ mcp: { dev: [], orquestrador: ['memoria'] } });
+  assert.deepEqual(chavesDoDonoMudadas(antes, JSON.stringify({ mcp: { dev: [], orquestrador: ['memoria', 'issues'] } })), ['mcp.orquestrador']);
+  assert.deepEqual(chavesDoDonoMudadas(JSON.stringify({ mcp: { dev: [] } }), JSON.stringify({ mcp: { dev: [], orquestrador: ['issues'] } })), ['mcp.orquestrador']);
+  assert.deepEqual(chavesDoDonoMudadas(antes, JSON.stringify({ mcp: { dev: ['memoria'], orquestrador: ['memoria'] } })), []);
 });

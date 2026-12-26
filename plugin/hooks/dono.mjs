@@ -13,8 +13,9 @@
 // Não é sandbox: barra o caminho óbvio, e o que escapar (um script que grava o arquivo) fica no registro de eventos.
 import { normalizarShell } from '../hub/lib/shell-literal.mjs';
 import { donoNoHub, indirecaoNoHub } from './indirecao.mjs';
-export const CHAVES_DO_DONO = ['protegidos', 'limites', 'fuso', 'autonomia', 'batedor', 'amostragem', 'resumo_diario', 'e2e.conta', 'enxame', 'orquestrador'];
+export const CHAVES_DO_DONO = ['protegidos', 'limites', 'fuso', 'autonomia', 'batedor', 'amostragem', 'resumo_diario', 'e2e.conta', 'enxame', 'orquestrador', 'mcp.orquestrador'];
 // Chave com ponto = caminho dentro do team.json (e2e.conta: nomes de variável e o seed, que o hub roda).
+// mcp.orquestrador: os servidores que o próprio orquestrador recebe; se ele pudesse mudar a lista, se daria acesso.
 const valorDe = (obj, chave) => chave.split('.').reduce((o, k) => (o && typeof o === 'object' ? o[k] : undefined), obj);
 // O nome solto basta: `cd .agy-sdlc && rm pausa.json` não cita a pasta no mesmo trecho.
 const ARQ_FREIOS = /\b(pausa|parada|ausente)\.json\b/i;

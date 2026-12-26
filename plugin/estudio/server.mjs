@@ -678,7 +678,11 @@ export async function iniciarEstudio(repo, porta = 4710, { novoToken = false, pa
     if (navegadorDisponivel(t)) l.push(navegador.gravarMcpOrquestrador(repo));
     try { l.push(gravarMcpDoCanal({ repo, token: tokenDoCanal() })); } catch { /* sem canal, o orquestrador segue só com a CLI */ }
     // MCPs que o dono liberou ao orquestrador (team.json → mcp.orquestrador): arquivo privado, fora do projeto.
-    try { const a = gravarMcpsDoDono({ repo, servidores: mcpsDoOrquestrador(t).servidores }); if (a) l.push(a); } catch { /* sem eles, o orquestrador segue com o canal */ }
+    try {
+      const { servidores, fora } = mcpsDoOrquestrador(t);
+      for (const f of fora) console.log(`orquestrador: o MCP "${f.nome}" do team.json não entra (${f.motivo})`);
+      const a = gravarMcpsDoDono({ repo, servidores }); if (a) l.push(a);
+    } catch { /* sem eles, o orquestrador segue com o canal */ }
     return l;
   };
   /** Por que o orquestrador não abre com a config do painel Time (motor que não é de orquestrador), ou null. */

@@ -4,7 +4,7 @@
 import './home-temp.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
@@ -145,4 +145,17 @@ setTimeout(() => {}, 20000);
     for (let i = 0; i < 60 && !saida.includes('inspetor') && p.exitCode === null; i++) await dormir(50);
     assert.match(saida, /inspetor fechado/);
   } finally { p.kill('SIGKILL'); }
+});
+
+test('W10: a ponte que reabriu e continua legível não abre o orquestrador', { skip: pular }, () => {
+  // A marca diz que a reabertura já aconteceu; sem a biblioteca carregada, o processo segue legível.
+  const pasta = mkdtempSync(join(tmpdir(), 'w10-ponte-'));
+  const abertura = join(pasta, 'abertura.json');
+  writeFileSync(abertura, JSON.stringify({ cwd: pasta, arqPonte: join(pasta, 'cfg', 'ponte.json') }));
+  const ponte = join(dirname(fileURLToPath(import.meta.url)), '..', 'plugin', 'hub', 'ponte-opencode.mjs');
+  const env = { ...process.env, BATUTA_PONTE_PROTEGIDA: '1' };
+  delete env.LD_PRELOAD;
+  const r = spawnSync(process.execPath, [ponte, abertura], { env, encoding: 'utf8', timeout: 60000, windowsHide: true });
+  assert.equal(r.status, 2, r.stderr);
+  assert.match(r.stderr, /não ficou protegido/);
 });

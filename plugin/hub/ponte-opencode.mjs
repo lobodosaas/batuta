@@ -41,8 +41,12 @@ if (process.platform === 'linux') {
   const r = compilarSemDespejo(dirname(a.arqPonte));
   if (!r.lib) { console.error(`agy-sdlc: o orquestrador OpenCode precisa de um compilador C no Linux (cc, gcc ou clang) para tirar a senha do servidor do alcance dos outros processos: ${r.motivo}. Instale um e abra de novo.`); process.exit(2); }
   // Este processo também se fecha: reabre a si mesmo com a biblioteca (só volta daqui quando não reabriu). Num Node sem
-  // `process.execve` ele segue como processo comum, e a memória dele fica ao alcance de quem pode depurá-lo.
-  if (ambienteLegivel(process.pid)) reabrirComBiblioteca(r.lib);
+  // `process.execve` ele segue como processo comum, e a memória dele fica ao alcance de quem pode depurá-lo. Se já
+  // reabriu e continua legível, a biblioteca não carregou nele: não abre.
+  if (ambienteLegivel(process.pid)) {
+    reabrirComBiblioteca(r.lib);
+    if (process.env.BATUTA_PONTE_PROTEGIDA) { console.error('agy-sdlc: este processo reabriu com a biblioteca de isolamento e não ficou protegido (ela não carregou no Node); o orquestrador OpenCode não abre'); process.exit(2); }
+  }
   isolado = r.lib;
   marcaDaLib = r.marca;
 }

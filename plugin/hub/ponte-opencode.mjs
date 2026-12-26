@@ -4,22 +4,29 @@
 // hub (lib/ponte-opencode.mjs) e abre a TUI do OpenCode ligada a essa sessão, no mesmo terminal.
 // Uso: node ponte-opencode.mjs <abertura.json>   (arquivo privado gravado pelo Estúdio; a senha nunca passa por argumento)
 // No Linux a senha também não passa pelo ambiente dos processos do OpenCode: vai por um descritor (lib/sem-despejo.mjs).
+// Este processo guarda a senha na memória: não abre o inspetor do Node e, no Linux, fica não despejável.
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { closeSync, mkdirSync, openSync, readdirSync, realpathSync, renameSync, unlinkSync } from 'node:fs';
 import { dirname, join, resolve, sep } from 'node:path';
+import inspector from 'node:inspector';
 import { createServer } from 'node:net';
 import { REGRAS_DA_SESSAO, criarTradutor } from './lib/ponte-opencode.mjs';
-import { ambienteComSenhaPorDescritor, ambienteLegivel, compilarSemDespejo, entregarSenha, senhaExposta, stdioComSenha } from './lib/sem-despejo.mjs';
+import { ambienteComSenhaPorDescritor, ambienteLegivel, bibliotecaIntacta, compilarSemDespejo, entregarSenha, reabrirComBiblioteca, senhaExposta, stdioComSenha } from './lib/sem-despejo.mjs';
 import { anexarJsonl, gravarJson, lerJson } from './lib/util.mjs';
+
+// O Node abre o inspetor quando recebe SIGUSR1, e qualquer processo do mesmo usuário manda o sinal: pelo inspetor se lê
+// a memória deste processo, onde a senha fica. Com um ouvinte do sinal o inspetor não abre (medido no Node 24.22).
+process.on('SIGUSR1', () => {});
+const inspetorAberto = () => { try { return !!inspector.url(); } catch { return false; } };
 
 const a = lerJson(process.argv[2], null);
 if (!a?.cwd || !a?.arqPonte) { console.error('agy-sdlc: abertura do orquestrador OpenCode ausente ou ilegível'); process.exit(2); }
 // O servidor usa os dados do dono (o login do OpenCode 2.x fica no cofre do sistema e no banco dele: uma pasta de dados
 // separada abre sem login). Por isso as regras salvas do projeto são conferidas na abertura, mais abaixo.
 const ambiente = { ...process.env };
+delete ambiente.BATUTA_PONTE_PROTEGIDA;
 const bin = Array.isArray(a.bin) && a.bin.length ? a.bin : ['opencode'];
-const senha = randomBytes(18).toString('hex');
 // Ambiente dos DOIS processos do OpenCode (servidor e tela): sem config do projeto e sem atualização automática, e a senha.
 // O OpenCode só aceita a senha por variável. No Linux, posta no ambiente ela ficaria em /proc/<pid>/environ, que qualquer
 // processo do mesmo usuário lê (um agente do time com shell falaria com este servidor por fora da política). Lá a senha
@@ -29,14 +36,24 @@ const semSenha = { ...ambiente, OPENCODE_CONFIG_PROJECT_DISABLE: '1', OPENCODE_D
 delete semSenha.OPENCODE_SERVER_PASSWORD;
 delete semSenha.OPENCODE_PASSWORD;
 let isolado = false;
+let marcaDaLib = null;
 if (process.platform === 'linux') {
   const r = compilarSemDespejo(dirname(a.arqPonte));
   if (!r.lib) { console.error(`agy-sdlc: o orquestrador OpenCode precisa de um compilador C no Linux (cc, gcc ou clang) para tirar a senha do servidor do alcance dos outros processos: ${r.motivo}. Instale um e abra de novo.`); process.exit(2); }
+  // Este processo também se fecha: reabre a si mesmo com a biblioteca (só volta daqui quando não reabriu). Num Node sem
+  // `process.execve` ele segue como processo comum, e a memória dele fica ao alcance de quem pode depurá-lo.
+  if (ambienteLegivel(process.pid)) reabrirComBiblioteca(r.lib);
   isolado = r.lib;
+  marcaDaLib = r.marca;
 }
+if (inspetorAberto()) { console.error('agy-sdlc: este processo abriu com o inspetor do Node ligado (--inspect ou SIGUSR1): por ele se lê a senha do servidor OpenCode. O orquestrador não abre.'); process.exit(2); }
+// A senha só nasce depois que o processo está fechado.
+const senha = randomBytes(18).toString('hex');
 const ambienteOc = isolado ? ambienteComSenhaPorDescritor(semSenha, isolado) : { ...semSenha, OPENCODE_SERVER_PASSWORD: senha };
 /** Abre um processo do OpenCode (servidor ou tela); no Linux a senha é entregue pelo descritor. */
 const abrirOc = (args, stdio, env) => {
+  // A biblioteca fica numa pasta que outro processo do mesmo usuário alcança: trocada, o programa abriria sem a proteção.
+  if (isolado && !bibliotecaIntacta(isolado, marcaDaLib)) { console.error('agy-sdlc: a biblioteca de isolamento da senha foi trocada depois de compilada; o orquestrador OpenCode não abre'); process.exit(2); }
   const p = spawn(bin[0], [...bin.slice(1), ...args], { cwd: a.cwd, stdio: isolado ? stdioComSenha(stdio) : stdio, windowsHide: true, env });
   if (isolado) entregarSenha(p, senha);
   return p;
@@ -95,10 +112,22 @@ let pronto = false;
 for (let i = 0; i < 80 && !pronto && !saindo; i++) { await dormir(500); try { pronto = (await api('GET', '/api/session/active')).ok; } catch { /* ainda subindo */ } }
 if (!pronto) { console.error('agy-sdlc: o servidor OpenCode do orquestrador não respondeu'); encerrar(1); }
 
-// Conferência do isolamento da senha (Linux): o ambiente do servidor não pode ser legível (a biblioteca não carregou, como
-// num binário estático) e nenhum processo dele pode mostrar a senha no ambiente. A vigia repete a segunda parte.
+// Conferência do isolamento da senha (Linux): o ambiente do servidor e o da tela não podem ser legíveis (a biblioteca não
+// carregou, como num binário estático) e nenhum processo pode mostrar a senha no ambiente. A vigia repete as duas partes.
 const pidsDoOc = () => [servidor.pid, tui?.pid].filter((p) => Number.isInteger(p));
-const senhaAVista = () => (isolado ? senhaExposta(pidsDoOc(), senha) : null);
+const senhaAVista = () => (isolado ? senhaExposta(null, senha) : null);
+// Processo do OpenCode com o ambiente legível em duas voltas seguidas da vigia (uma só pode ser o instante entre o
+// processo nascer e a biblioteca carregar).
+const abertos = new Map();
+const ocAberto = () => {
+  if (!isolado) return null;
+  for (const pid of pidsDoOc()) {
+    if (!ambienteLegivel(pid)) { abertos.delete(pid); continue; }
+    abertos.set(pid, (abertos.get(pid) || 0) + 1);
+    if (abertos.get(pid) >= 2) return pid;
+  }
+  return null;
+};
 if (isolado && !saindo) {
   if (ambienteLegivel(servidor.pid)) { console.error('agy-sdlc: o processo do servidor OpenCode não ficou protegido (a biblioteca de isolamento não carregou neste binário); o orquestrador não abre'); encerrar(1); }
   const pid = senhaAVista();
@@ -173,8 +202,11 @@ const vigiar = async () => {
   if (saindo || vigiando) return;
   vigiando = true;
   try {
+    if (inspetorAberto()) return violacao('o inspetor do Node foi aberto no processo que guarda a senha do servidor OpenCode');
     const pidDaSenha = senhaAVista();
     if (pidDaSenha) return violacao(`a senha do servidor OpenCode apareceu no ambiente do processo ${pidDaSenha}, ao alcance de outros processos`);
+    const pidAberto = ocAberto();
+    if (pidAberto) return violacao(`o processo ${pidAberto} do OpenCode ficou sem a proteção da senha (a biblioteca de isolamento não carregou nele)`);
     const regra = await estadoDaRegra();
     if (regra === 'mudou') return violacao('a regra de permissão da sessão do orquestrador foi trocada por fora do hub');
     let salvas = null;

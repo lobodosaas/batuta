@@ -12,6 +12,7 @@ import { dirname, join, resolve, sep } from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { comTrava, gravarJson, lerJson, lerJsonl, slugValido } from './util.mjs';
+import { exigirDono } from './dono-sessao.mjs';
 import { mascarar } from './mascarar.mjs';
 import { violaLimite } from './limite-papel.mjs';
 import { git } from './git.mjs';
@@ -60,8 +61,9 @@ const arqDoDono = (repo, home, sufixo) => join(home, '.agy-sdlc', 'orquestrador-
 /** Definições que o dono aprovou para o orquestrador deste projeto: { nome: marca }. Fora do projeto: só o dono grava. */
 export const lerMcpsAprovados = ({ repo, home = homedir() }) => lerJson(arqDoDono(repo, home, 'aprovado'), {});
 
-/** Grava a aprovação do dono (substitui a anterior). Quem chama confere que é o dono (`exigirDono`). */
+/** Grava a aprovação do dono (substitui a anterior). Só o dono: recusa dentro da sessão do orquestrador. */
 export function aprovarMcpsDoDono({ repo, marcas = {}, home = homedir() }) {
+  exigirDono('aprovar servidor MCP para o orquestrador');
   const arq = arqDoDono(repo, home, 'aprovado');
   mkdirSync(dirname(arq), { recursive: true });
   gravarJson(arq, marcas, { privado: true });

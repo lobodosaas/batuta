@@ -193,12 +193,13 @@ const marcaDaDefinicao = (s) => createHash('sha256').update(JSON.stringify([s.ur
 /**
  * Servidores que o orquestrador recebe: os nomes de `team.json` → `mcp.orquestrador` cuja definição o dono aprovou
  * (`opcoes.aprovados`: { nome: marca }, guardado fora do projeto). Devolve { servidores, fora, marcas }: `fora` traz o
- * motivo de cada recusa (`pendente` = só falta o dono aprovar) e `marcas` a marca de cada definição válida, para aprovar.
+ * motivo de cada recusa (`pendente` = só falta o dono aprovar), `marcas` a marca de cada definição válida e `vistas`
+ * o que o dono confere antes de aprovar (endereço sem segredo, nomes dos cabeçalhos, marca, situação).
  */
 export function mcpsDoOrquestrador(team, opcoes = {}) {
   const aprovados = opcoes.aprovados && typeof opcoes.aprovados === 'object' ? opcoes.aprovados : {};
   const nomes = Array.isArray(team?.mcp?.orquestrador) ? [...new Set(team.mcp.orquestrador)] : [];
-  const servidores = {}; const fora = []; const marcas = {};
+  const servidores = {}; const fora = []; const marcas = {}; const vistas = {};
   for (const nome of nomes) {
     if (typeof nome !== 'string' || !NOME_MCP.test(nome)) { fora.push({ nome: String(nome).slice(0, 41), motivo: 'nome inválido' }); continue; }
     if (MCP_RESERVADOS.includes(nome)) { fora.push({ nome, motivo: 'nome reservado do orquestrador' }); continue; }
@@ -211,6 +212,8 @@ export function mcpsDoOrquestrador(team, opcoes = {}) {
     if (enderecoLocal(u.hostname)) { fora.push({ nome, motivo: 'endereço desta máquina não vai ao orquestrador' }); continue; }
     const s = { type: 'http', url: d.url, ...(d.headers?.length ? { headers: Object.fromEntries(d.headers.map((h) => [h.name, h.value])) } : {}) };
     marcas[nome] = marcaDaDefinicao(s);
+    // O que o dono confere antes de aprovar: para onde vai (sem usuário, senha nem parâmetros) e quais cabeçalhos leva.
+    vistas[nome] = { nome, endereco: `${u.origin}${u.pathname}`, cabecalhos: Object.keys(s.headers || {}), marca: marcas[nome], situacao: aprovados[nome] === marcas[nome] ? 'aprovado' : aprovados[nome] ? 'mudou' : 'novo' };
     // O dono aprova a definição exata. Sem aprovação, ou com endereço trocado depois dela, o servidor não entra.
     if (aprovados[nome] !== marcas[nome]) {
       fora.push({ nome, pendente: true, motivo: aprovados[nome] ? 'a definição mudou desde que o dono aprovou (`mcp --aprovar-orquestrador`)' : 'aguarda o dono aprovar (`mcp --aprovar-orquestrador`)' });
@@ -218,7 +221,7 @@ export function mcpsDoOrquestrador(team, opcoes = {}) {
     }
     servidores[nome] = s;
   }
-  return { servidores, fora, marcas };
+  return { servidores, fora, marcas, vistas };
 }
 
 const semAnsi = (s) => String(s).replace(/\x1b\[[0-9;]*m/g, '');

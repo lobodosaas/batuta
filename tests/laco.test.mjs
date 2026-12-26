@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { tmpdir, uptime } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { executar, iniciarStage, lerLaco, MAX_LANCES, marcarAcordado, passo, JANELA_RESULTADO_MS } from '../plugin/hub/lib/laco.mjs';
@@ -243,7 +243,9 @@ test('G3: pid vivo sem batida recente não é trava viva (pid reaproveitado); co
   const grava = (o) => writeFileSync(arq, JSON.stringify({ pid: process.pid, ...o }));
   grava({ inicio: Date.now(), batida: Date.now() }); assert.equal(lerTrava(arq).vivo, true);
   grava({ inicio: Date.now() - 3600000, batida: Date.now() - 3600000 }); assert.equal(lerTrava(arq).vivo, false);
-  grava({ inicio: Date.now() - 3600000, batida: Date.now() - 20000 }); assert.equal(lerTrava(arq).vivo, true, 'estágio longo que bate continua vivo');
+  // Trava de antes do boot é morta: numa máquina ligada há menos de uma hora, o início "antigo" é o próprio boot.
+  const antigo = Date.now() - Math.min(3600000, Math.round(uptime() * 1000));
+  grava({ inicio: antigo, batida: Date.now() - 20000 }); assert.equal(lerTrava(arq).vivo, true, 'estágio longo que bate continua vivo');
   grava({ inicio: Date.now() - 3600000, laco: true }); assert.equal(lerTrava(arq).vivo, false, 'laço sem batida e velha');
   grava({ inicio: Date.now() }); assert.equal(lerTrava(arq).vivo, true, 'trava antiga, sem batida: regra de antes');
 });

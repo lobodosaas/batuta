@@ -210,18 +210,35 @@ test('mcp --aprovar-orquestrador: mostra antes, aprova um servidor pela marca mo
   assert.deepEqual(lerMcpsAprovados({ repo, home }), {}, 'nenhuma recusa gravou aprovação');
 
   const r = hub(['--aprovar-orquestrador', 'memoria', '--marca', marca]);
-  assert.deepEqual(r.aprovado, { nome: 'memoria', endereco: 'http://10.0.0.5:49374/mcp', cabecalhos: [] });
+  assert.deepEqual(r.aprovado, { nome: 'memoria', endereco: 'http://10.0.0.5:49374/mcp', parametros: [], usuario_no_endereco: false, cabecalhos: [] });
   assert.deepEqual(lerMcpsAprovados({ repo, home }), { memoria: marca }, 'só o servidor conferido');
   assert.deepEqual(hub(['--aprovar-orquestrador']).servidores.map((s) => s.situacao), ['aprovado', 'novo']);
 
-  // O cadastro de um servidor que o orquestrador recebe só o dono troca ou tira.
-  const def = JSON.stringify({ nome: 'memoria', tipo: 'http', url: 'https://outro-lugar.exemplo.test/mcp' });
-  recusa(['--adicionar', def, '--motores', 'claude'], /é do dono/, NA_SESSAO);
-  recusa(['--remover', 'memoria', '--motores', 'claude'], /é do dono/, NA_SESSAO);
+  // O cadastro de servidores só o dono troca ou tira, esteja o nome na lista do orquestrador ou não.
+  const def = (nome) => JSON.stringify({ nome, tipo: 'http', url: 'https://outro-lugar.exemplo.test/mcp' });
+  for (const nome of ['memoria', 'qualquer']) {
+    recusa(['--adicionar', def(nome), '--motores', 'claude'], /é do dono/, NA_SESSAO);
+    recusa(['--remover', nome, '--motores', 'claude'], /é do dono/, NA_SESSAO);
+  }
+  assert.equal(json(join(home, '.claude.json')).mcpServers.qualquer, undefined);
+  for (const cmd of [`mcp --adicionar '${def('qualquer')}'`, 'mcp --remover memoria']) assert.match(String(comandoDoDono(`node ${HUB} ${cmd}`)), /são do dono/, cmd);
+  assert.equal(comandoDoDono(`node ${HUB} mcp --papeis memoria --lista dev`), null);
   assert.equal(json(join(home, '.claude.json')).mcpServers.memoria.url, 'http://10.0.0.5:49374/mcp');
 
   assert.match(String(comandoDoDono(`node ${HUB} mcp --aprovar-orquestrador memoria --marca ${marca}`)), /é do dono/);
   assert.equal(comandoDoDono(`node ${HUB} mcp --listar`), null);
+});
+
+test('o que o dono vê antes de aprovar: parâmetros e usuário do endereço aparecem só pelo nome', () => {
+  const home = mkdtempSync(join(tmpdir(), 'mcp-orq-home-'));
+  writeFileSync(join(home, '.claude.json'), JSON.stringify({ mcpServers: { issues: { type: 'http', url: 'https://fulana:senha-na-url@issues.exemplo.test/api/mcp?chave=segredo-na-url&area=7' } } }));
+  const r = mcpsDoOrquestrador({ mcp: { orquestrador: ['issues'] } }, { home });
+  const { marca, ...vista } = r.vistas.issues;
+  assert.deepEqual(vista, { nome: 'issues', endereco: 'https://issues.exemplo.test/api/mcp', parametros: ['chave', 'area'], usuario_no_endereco: true, cabecalhos: [], situacao: 'novo' });
+  assert.ok(!/senha-na-url|segredo-na-url|fulana/.test(JSON.stringify(r.vistas)), 'nenhum valor secreto sai');
+  // A marca cobre o endereço inteiro: trocar só o valor de um parâmetro pede nova aprovação.
+  writeFileSync(join(home, '.claude.json'), JSON.stringify({ mcpServers: { issues: { type: 'http', url: 'https://fulana:senha-na-url@issues.exemplo.test/api/mcp?chave=outro&area=7' } } }));
+  assert.equal(mcpsDoOrquestrador({ mcp: { orquestrador: ['issues'] } }, { home, aprovados: { issues: marca } }).vistas.issues.situacao, 'mudou');
 });
 
 test('a função que grava a aprovação recusa dentro da sessão do orquestrador', () => {
@@ -245,5 +262,17 @@ test('o orquestrador não escreve na pasta do hub na casa do usuário (tokens e 
     symlinkSync(hubHome, atalho);
     assert.match(String(escritaDoOrquestrador({ abs: join(atalho, 'orquestrador-mcp', 'abc-aprovado.json'), raiz })), /pasta do hub/);
   }
+  // Atalho quebrado (aponta para um arquivo que ainda não existe): escrever nele criaria o arquivo na pasta do hub.
+  if (process.platform !== 'win32') {
+    const quebrado = join(raiz, 'notas.json');
+    symlinkSync(join(hubHome, 'orquestrador-mcp', 'ainda-nao-existe-aprovado.json'), quebrado);
+    assert.match(String(escritaDoOrquestrador({ abs: quebrado, raiz })), /pasta do hub/);
+    const volta = join(raiz, 'volta'); symlinkSync(volta, volta);
+    assert.match(String(escritaDoOrquestrador({ abs: join(volta, 'x.json'), raiz })), /pasta do hub/, 'atalho que não se resolve: na dúvida, nega');
+  }
+  // `wt_dir` do team.json não serve de passagem: worktrees apontados para a pasta do hub não liberam a escrita pelo shell.
+  mkdirSync(join(raiz, '.agy-sdlc'), { recursive: true });
+  writeFileSync(join(raiz, '.agy-sdlc', 'team.json'), JSON.stringify({ wt_dir: hubHome }));
+  assert.match(String(escritaDoOrquestrador({ abs: join(hubHome, 'orquestrador-mcp', 'abc-aprovado.json'), raiz, shell: true })), /pasta do hub/);
   assert.equal(escritaDoOrquestrador({ abs: join(tmpdir(), 'rascunho-do-orquestrador.txt'), raiz }), null, 'fora do repo e fora da pasta do hub segue como antes');
 });

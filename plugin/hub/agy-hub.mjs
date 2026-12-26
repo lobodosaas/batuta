@@ -1075,11 +1075,11 @@ const comandos = {
     //   mcp --aprovar-orquestrador <nome> --marca <marca> (só o dono): aprova a definição que foi mostrada
     const m = await import('./lib/mcps.mjs');
     const motores = flags.motores ? String(flags.motores).split(',').filter((x) => m.MOTORES_MCP.includes(x)) : m.MOTORES_MCP;
-    // Servidor que o orquestrador recebe (team.json → mcp.orquestrador): só o dono troca ou tira o cadastro.
-    const doOrquestrador = (nome) => { try { return (lerTeam(repoAdotado()).mcp?.orquestrador || []).includes(nome); } catch { return false; } };
-    const soDono = (nome) => { if (doOrquestrador(nome)) exigirDono(`mexer no cadastro de "${nome}" (servidor liberado ao orquestrador)`); };
-    if (flags.adicionar) { let d; try { d = JSON.parse(String(flags.adicionar)); } catch { throw new Error('--adicionar espera um JSON'); } soDono(d?.nome); return saida({ ok: true, resultado: m.adicionar(d, motores) }); }
-    if (flags.remover) { soDono(String(flags.remover)); return saida({ ok: true, resultado: m.remover(String(flags.remover), motores) }); }
+    // O cadastro de servidores vale para a máquina inteira e alimenta o que o orquestrador recebe: só o dono cadastra ou
+    // tira (o Estúdio faz por ele, no menu Apps). O orquestrador lista e libera para os papéis.
+    if (flags.adicionar || flags.remover) exigirDono('`mcp --adicionar` e `mcp --remover` (o cadastro de servidores é do dono: Estúdio → Apps)');
+    if (flags.adicionar) { let d; try { d = JSON.parse(String(flags.adicionar)); } catch { throw new Error('--adicionar espera um JSON'); } return saida({ ok: true, resultado: m.adicionar(d, motores) }); }
+    if (flags.remover) return saida({ ok: true, resultado: m.remover(String(flags.remover), motores) });
     if (flags['aprovar-orquestrador']) {
       exigirDono('`mcp --aprovar-orquestrador` (só o dono libera servidor ao orquestrador)');
       const repo = repoAdotado();
@@ -1096,7 +1096,7 @@ const comandos = {
       // Guarda só as aprovações de nomes que seguem na lista do dono.
       const novos = Object.fromEntries(Object.keys(r.marcas).filter((n) => n === nome || aprovados[n] === r.marcas[n]).map((n) => [n, r.marcas[n]]));
       aprovarMcpsDoDono({ repo, marcas: novos });
-      return saida({ ok: true, aprovado: { nome: v.nome, endereco: v.endereco, cabecalhos: v.cabecalhos }, fora });
+      return saida({ ok: true, aprovado: { nome: v.nome, endereco: v.endereco, parametros: v.parametros, usuario_no_endereco: v.usuario_no_endereco, cabecalhos: v.cabecalhos }, fora });
     }
     // Fase 2: conexão/login de cada MCP (lento) e liberar um MCP para papéis do time (team.json → mcp).
     if (flags.saude) return saida({ ok: true, saude: m.saude() });

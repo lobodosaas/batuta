@@ -212,8 +212,9 @@ export function mcpsDoOrquestrador(team, opcoes = {}) {
     if (enderecoLocal(u.hostname)) { fora.push({ nome, motivo: 'endereço desta máquina não vai ao orquestrador' }); continue; }
     const s = { type: 'http', url: d.url, ...(d.headers?.length ? { headers: Object.fromEntries(d.headers.map((h) => [h.name, h.value])) } : {}) };
     marcas[nome] = marcaDaDefinicao(s);
-    // O que o dono confere antes de aprovar: para onde vai (sem usuário, senha nem parâmetros) e quais cabeçalhos leva.
-    vistas[nome] = { nome, endereco: `${u.origin}${u.pathname}`, cabecalhos: Object.keys(s.headers || {}), marca: marcas[nome], situacao: aprovados[nome] === marcas[nome] ? 'aprovado' : aprovados[nome] ? 'mudou' : 'novo' };
+    // O que o dono confere antes de aprovar: para onde vai, quais parâmetros e cabeçalhos leva (só os nomes) e se há
+    // usuário ou senha no endereço. Os valores não saem; a marca cobre o endereço inteiro e os cabeçalhos.
+    vistas[nome] = { nome, endereco: `${u.origin}${u.pathname}`, parametros: [...new Set(u.searchParams.keys())], usuario_no_endereco: Boolean(u.username || u.password), cabecalhos: Object.keys(s.headers || {}), marca: marcas[nome], situacao: aprovados[nome] === marcas[nome] ? 'aprovado' : aprovados[nome] ? 'mudou' : 'novo' };
     // O dono aprova a definição exata. Sem aprovação, ou com endereço trocado depois dela, o servidor não entra.
     if (aprovados[nome] !== marcas[nome]) {
       fora.push({ nome, pendente: true, motivo: aprovados[nome] ? 'a definição mudou desde que o dono aprovou (`mcp --aprovar-orquestrador`)' : 'aguarda o dono aprovar (`mcp --aprovar-orquestrador`)' });

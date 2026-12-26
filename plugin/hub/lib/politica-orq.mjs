@@ -4,9 +4,9 @@
 //   escritaDoOrquestrador  → motivo (texto) para negar a escrita de um arquivo, ou null
 //   shellDoOrquestrador    → motivo para negar um comando de shell, ou null
 // O texto do motivo é o mesmo que o hook sempre mostrou; o hook só o embrulha no JSON do harness.
-import { readFileSync, realpathSync } from 'node:fs';
+import { lstatSync, readFileSync, readlinkSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, dirname, isAbsolute, join, relative } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { chavesDoDonoMudadas, comandoDoDono, conteudoDepois } from '../../hooks/dono.mjs';
 import { EXT_SCRIPT, comandoDeScript, demandaAtiva, scriptSuspeito, vale } from '../../hooks/script-dono.mjs';
 import { linhaDeOrigem, linhaDeStatus } from './aprovacao.mjs';
@@ -18,14 +18,36 @@ import { casaLiteral } from './shell-literal.mjs';
 import { raizWorktrees } from './worktrees.mjs';
 
 const dentroDe = (f, d) => { const r = relative(d, f); return !r.startsWith('..') && !isAbsolute(r); };
-/** Caminho sem atalhos (symlink): resolve o trecho que existe e recoloca o que ainda não existe. */
-function semAtalho(p) {
+/**
+ * Caminho sem atalhos (symlink): resolve o trecho que existe e recoloca o que ainda não existe. Atalho quebrado (aponta
+ * para um arquivo que ainda não existe) é seguido à mão: escrever nele cria o arquivo no destino. Devolve null quando
+ * não dá para saber onde o caminho cai (atalhos demais, trecho que existe e não se lê).
+ */
+function semAtalho(p, saltos = 0) {
   const resto = [];
   for (let d = p; ; d = dirname(d)) {
-    try { return join(realpathSync(d), ...resto); } catch { /* ainda não existe: sobe um nível */ }
+    try { return join(realpathSync.native(d), ...resto); } catch { /* não existe, ou é atalho quebrado */ }
+    let st = null;
+    try { st = lstatSync(d); } catch { /* não existe mesmo: sobe um nível */ }
+    if (st?.isSymbolicLink()) {
+      if (saltos >= 16) return null;
+      let alvo;
+      try { alvo = readlinkSync(d); } catch { return null; }
+      return semAtalho(join(resolve(dirname(d), alvo), ...resto), saltos + 1);
+    }
+    if (st) return null;
     if (dirname(d) === d) return p;
     resto.unshift(basename(d));
   }
+}
+// macOS e Windows não distinguem caixa no disco: `~/.AGY-SDLC` é a mesma pasta.
+const SEM_CAIXA = process.platform === 'win32' || process.platform === 'darwin';
+const mesmaCaixa = (p) => (SEM_CAIXA ? p.toLowerCase() : p);
+/** O alvo cai na pasta do hub? Na dúvida (caminho que não se resolve), sim. */
+function naPastaDoHub(abs) {
+  const real = semAtalho(abs);
+  if (real === null) return true;
+  return pastasDoHub().some((d) => dentroDe(mesmaCaixa(real), mesmaCaixa(semAtalho(d) ?? d)));
 }
 /** Pasta do hub na casa do usuário (tokens, aprovações do dono, registro de projetos, portal): fora de qualquer repo. */
 const pastasDoHub = () => [process.env.AGY_SDLC_HOME, join(homedir(), '.agy-sdlc')].filter(Boolean);
@@ -78,8 +100,9 @@ export function escritaDoOrquestrador({ abs, raiz, ferramenta = 'Write', entrada
 
   // Worktrees do time (podem ficar fora do repo, em team.wt_dir): nunca se editam à mão.
   // Pelo shell o orquestrador roda os verify e testes DENTRO do worktree (`npm test > ../t.log`): ali só vale o resto. Edição de código à mão no worktree é pela ferramenta de arquivo.
+  // Antes da regra dos worktrees: `wt_dir` é do team.json e não pode servir de passagem para a pasta do hub.
+  if (naPastaDoHub(abs)) return MSG_PASTA_HUB;
   if (dentroDe(abs, wtRaiz)) return shell ? null : MSG_WT;
-  if (pastasDoHub().some((d) => dentroDe(semAtalho(abs), semAtalho(d)))) return MSG_PASTA_HUB;
   if (rel.startsWith('..') || isAbsolute(rel)) return null;
 
   // Windows não distingue caixa (rel já veio em minúsculas); nos outros sistemas a caixa conta, como no hook de sempre.

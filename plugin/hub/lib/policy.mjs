@@ -106,18 +106,29 @@ function ehSegredo(p, cwd) {
 const COMANDO_QUE_GRAVA = /\b(Set-Content|Add-Content|Out-File|New-Item|Copy-Item|Move-Item|tee|mv|cp|touch|mkdir)\b|\bsed\s+-i/i;
 // Isenção só com a palavra inteira: `>&1x` e `> nul.txt` gravam arquivo.
 // Separador é só o do shell: \r, \f e espaço Unicode fazem parte do nome do arquivo, embora o \s do JavaScript os aceite.
-const FIM_DA_PALAVRA = String.raw`["'\`)}]*(?=[ \t\n;|&]|$)`;
-const SO_DESCRITOR = new RegExp(String.raw`^(?:\d+|-)${FIM_DA_PALAVRA}`);
-const DESTINO_DESCARTADO = new RegExp(String.raw`^["']?(?:\/dev\/null|nul|\$null)${FIM_DA_PALAVRA}`, 'i');
+const FIM_DA_PALAVRA = String.raw`[)}\`]*(?=[ \t\n;|&]|$)`;
+// $null só é destino nulo no PowerShell; em bash e zsh é uma variável, que o comando pode definir de muitos jeitos.
+const NULOS = process.platform === 'win32' ? String.raw`\/dev\/null|nul|\$null` : String.raw`\/dev\/null|nul`;
+/** A palavra inteira é `alvo`? `aberta`: aspa já aberta antes do operador (`bash -c "x 2>&1"`), a única que pode fechar no fim. */
+const soIsto = (alvo, aberta) => new RegExp(String.raw`^(["']?)(?:${alvo})\1[)}\`]*${aberta ? `${aberta}?` : ''}${FIM_DA_PALAVRA}`, 'i');
+/** Aspa aberta no fim do texto ('' se nenhuma). */
+function aspaAberta(texto) {
+  let a = '';
+  for (let i = 0; i < texto.length; i++) {
+    const c = texto[i];
+    if (c === '\\' && a !== "'") i++;
+    else if (a) { if (c === a) a = ''; } else if (c === '"' || c === "'") a = c;
+  }
+  return a;
+}
 /** Algum redirecionamento de saída vai para arquivo? Vê todas as formas: >, >>, N>, &>, >&, >| e as do zsh (>!, >&|, >>&!). */
 function redirecionaParaArquivo(cmd) {
-  // $null só é destino nulo no PowerShell; em bash e zsh é uma variável, que o comando pode definir (null=, read, for, printf -v).
-  const citaNull = /null/i.test(cmd.replace(/\/dev\/null/gi, '').replace(/>[ \t]*["']?\$null/gi, ''));
   for (const m of cmd.matchAll(/&?>+&?[|!]?[ \t\n]*/g)) {
     const resto = cmd.slice(m.index + m[0].length);
     if (!resto || /^[|&;]/.test(resto)) continue;
-    if (m[0].trim() === '>&' && SO_DESCRITOR.test(resto)) continue;
-    if (DESTINO_DESCARTADO.test(resto) && !(citaNull && /^["']?\$/.test(resto))) continue;
+    const aberta = aspaAberta(cmd.slice(0, m.index));
+    if (m[0].trim() === '>&' && soIsto(String.raw`\d+|-`, aberta).test(resto)) continue;
+    if (soIsto(NULOS, aberta).test(resto)) continue;
     return true;
   }
   return false;

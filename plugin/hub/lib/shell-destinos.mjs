@@ -6,15 +6,15 @@
 import { posix } from 'node:path';
 
 // Comandos que não gravam em arquivo pelos argumentos.
-const SO_LEEM = new Set(['cd', 'echo', 'printf', 'cat', 'head', 'tail', 'grep', 'ls', 'wc', 'pwd', 'true', 'false', 'test', '[', 'cut', 'tr', 'stat', 'basename', 'dirname', 'sleep', 'exit']);
+const SO_LEEM = new Set(['cd', 'echo', 'printf', 'cat', 'head', 'tail', 'grep', 'ls', 'wc', 'pwd', 'true', 'false', 'cut', 'tr', 'stat', 'basename', 'dirname', 'sleep', 'exit']);
 // Comandos em que todo argumento que não é opção é um destino.
 const ESCREVEM = new Set(['tee', 'mkdir', 'touch']);
 const OPCAO_NODE = /^--(?:test|test-only|no-warnings|experimental-strip-types|test-(?:name-pattern|reporter|timeout|concurrency|isolation)(?:=.*)?)$/;
 const OPCAO_NPM = /^(?:--|-s|--silent|--run)$/;
 const EXECUTORES = new Set(['vitest', 'jest', 'mocha', 'ava']);
 const OPCAO_SET = /^[-+][eux]*o?$/;
-// Nomes que mudam como o shell acha arquivo ou comando, ou que ele mesmo preenche.
-const NOME_ESPECIAL = /^(?:PATH|path|HOME|IFS|CDPATH|cdpath|PWD|OLDPWD|ENV|BASH_ENV|ZDOTDIR|NODE_OPTIONS|NODE_PATH|pipestatus|PIPESTATUS)$/;
+// Nomes que mudam como o shell acha arquivo ou comando, ou que ele mesmo preenche (o valor lido não seria o atribuído).
+const NOME_ESPECIAL = /^(?:_.*|BASH.*|ZSH.*|zsh.*|NODE.*|npm_.*|PATH|path|fpath|FPATH|HOME|IFS|CDPATH|cdpath|PWD|OLDPWD|ENV|ZDOTDIR|SHELLOPTS|GLOBIGNORE|LD_.*|RANDOM|SRANDOM|SECONDS|EPOCH.*|LINENO|REPLY|reply|OPTARG|OPTIND|MATCH|match|argv|ARGC|ARGV0|status|options|prompt|FUNCNAME|DIRSTACK|dirstack|GROUPS|E?UID|E?GID|USERNAME|PPID|TTYIDLE|TRY_BLOCK.*|SHLVL|HIST.*|COLUMNS|LINES|pipestatus|PIPESTATUS)$/;
 const ABSOLUTO = /^(?:\/|[A-Za-z]:\/)/;
 
 class Duvida extends Error {}
@@ -138,7 +138,9 @@ export function gravaNaPastaPorShell(cmd, naPasta) {
     const [bin, ...args] = seg.palavras;
     if (!bin) return;
     if (bin.atribuicao) { atribuir(bin, seg); return; }
-    if (bin.incerta || (bin.curinga && bin.texto !== '[')) duvida();
+    if (bin.incerta || bin.curinga) duvida();
+    // Mesmo entre aspas simples: comando que avalia o argumento como conta (`exit 'a[$(x)]'` no zsh) rodaria a substituição.
+    if (args.some((a) => /\$\(|`/.test(a.texto))) duvida();
     const nome = bin.texto.replace(/^\/(?:usr\/(?:local\/)?)?bin\//, '');
     const opcoes = args.filter((a) => a.texto.startsWith('-')).map((a) => a.texto);
     const outros = args.filter((a) => !a.texto.startsWith('-'));

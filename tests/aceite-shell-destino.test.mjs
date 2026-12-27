@@ -107,10 +107,28 @@ test('desvios achados na revisão de segurança: destino que uma leitura por reg
     `node --test --test-reporter-destination=tests/aceite/x.mjs > ${tmp}/a`,
     `node gera.mjs tests/aceite/x.mjs > ${tmp}/a`,
     `dd of=tests/aceite/x.mjs > ${tmp}/a`,
+    // variável que o shell preenche, conta que executa substituição, falso descritor, falso destino nulo
+    `_=${tmp}; echo ${wt}/tests/aceite; echo x > $_/x.mjs`,
+    `RANDOM=${tmp}; ls tests/aceite; echo x > $RANDOM/x.mjs`,
+    `test -v 'a[$(cp ${tmp}/a tests/aceite/x.mjs)]' > ${tmp}/a`,
+    `exit 'a[$(node gera.mjs tests/aceite/x.mjs)]' > ${tmp}/a`,
+    'ls tests/aceite >&1x',
+    'ls tests/aceite 1> nul.txt',
   ]) {
     const d = shell(cmd, 'dev', { escrita: [wt] });
     assert.equal(d.decisao, 'negar', cmd);
   }
+});
+
+test('o reviewer não grava com descritor, &> nem >|; duplicar descritor e destino nulo seguem livres', () => {
+  const rv = (cmd) => shell(cmd, 'reviewer', { qualidadePasta: undefined });
+  for (const cmd of ['ls 1>a.txt', 'ls &>a.txt', 'ls >|a.txt', 'ls 2>>a.txt']) assert.equal(rv(cmd).regra, 'reviewer-nao-escreve-por-shell', cmd);
+  for (const cmd of ['ls 2>&1', 'ls 2>/dev/null', 'ls 2>>/dev/null', 'ls &>/dev/null', '(ls 2>&1)', 'ls 2>&-', 'ls 2>&1 | head -5']) assert.equal(rv(cmd).decisao, 'permitir', cmd);
+});
+
+test('docs/arquitetura: gravação com descritor também é barrada', () => {
+  const d = shell('ls &>docs/arquitetura/x.md', 'dev', { escrita: [wt] });
+  assert.equal(d.regra, 'arquitetura-protegida');
 });
 
 test('leitura e execução sem gravar em arquivo seguem livres, mesmo com comando fora da lista', () => {

@@ -105,8 +105,13 @@ function ehSegredo(p, cwd) {
 // O reviewer só lê: não escreve por redirecionamento do shell (2>&1, >/dev/null e > NUL continuam livres).
 const ESCREVE_POR_SHELL = /(^|[^\d&>])>>?\s*(?!&|\/dev\/null\b|nul\b|\$null\b)[^\s|&;]|\b(Set-Content|Add-Content|Out-File|New-Item|Copy-Item|Move-Item|tee|mv|cp|touch|mkdir)\b|\bsed\s+-i/i;
 
-// Redirecionamento para arquivo que o regex acima não vê: com descritor (1>x), &>x, >|x e >&x. 2>&1 e o destino nulo ficam de fora.
-const REDIRECIONA_COM_DESCRITOR = /(?:\d>>?|&>>?|>\||>&)\s*(?![&>\d-]|\/dev\/null\b|nul\b|\$null\b)[^\s|&;]/i;
+// Redirecionamento para arquivo que o regex acima não vê: com descritor (1>x), &>x, >|x e >&x. Ficam de fora 2>&1 (só duplica o
+// descritor) e o destino nulo, e só quando são a palavra inteira: `>&1x` e `> nul.txt` gravam arquivo.
+const FIM_DA_PALAVRA = String.raw`["'\`)}]*(?=[\s;|&]|$)`;
+const NULO = String.raw`["']?(?:\/dev\/null|nul|\$null)${FIM_DA_PALAVRA}`;
+const REDIRECIONA_COM_DESCRITOR = new RegExp(String.raw`(?:(?:\d>>?|&>>?|>\|)\s*(?![&>]|${NULO})|>&\s*(?!(?:\d+|-)${FIM_DA_PALAVRA}|${NULO}))[^\s|&;]`, 'i');
+/** O comando grava em arquivo por shell? Um detector só para todas as regras que barram a gravação. */
+const escrevePorShell = (cmd) => casaLiteral(ESCREVE_POR_SHELL, cmd) || casaLiteral(REDIRECIONA_COM_DESCRITOR, cmd);
 
 // O plano.html só muda pelo hub (`marcar`): nenhum agente escreve nele, por ferramenta de arquivo ou pelo shell. O caminho é
 // normalizado antes de comparar (`..`, contrabarra, espaço ou ponto no fim, fluxo ::$DATA, nome curto PLANO~1.HTM, caixa).
@@ -375,7 +380,7 @@ export function decidir(req, ctx) {
     else if (casaLiteral(CRIAR_LINK, cmd)) regra = 'criar-link-proibido';
     else if (dockerCompose && ctx.docker !== true) regra = 'docker-desligado';
     else if (SO_LEITURA.has(ctx.papel) && casaLiteral(/\b(npm|pnpm|yarn)\s+(i|install|add)\b/i, cmd)) regra = 'reviewer-nao-instala';
-    else if (SO_LEITURA.has(ctx.papel) && casaLiteral(ESCREVE_POR_SHELL, cmd)) regra = 'reviewer-nao-escreve-por-shell';
+    else if (SO_LEITURA.has(ctx.papel) && escrevePorShell(cmd)) regra = 'reviewer-nao-escreve-por-shell';
     else if (ctx.papel === 'gerente' && casaLiteral(/\bgit(?:\.exe)?\b/i, cmd) && !GIT_LEITURA_GERENTE.test(cmd)) regra = 'gerente-git-so-leitura';
     else if (ctx.papel === 'gerente' && casaLiteral(/\bagy-hub\b/i, cmd) && !hubDoGerente(cmd, ctx)) regra = 'gerente-hub-fora-da-lista';
     else if (unicaNegacaoRede && comandoDeRedeLocal(cmd, { rede: ctx.rede, cwd: ctx.cwd }).ok) { decisao = 'permitir'; regra = 'rede-local'; }
@@ -461,7 +466,7 @@ export function decidir(req, ctx) {
     const textoAceite = comando(tc);
     // Por shell conta o destino da gravação: rodar a suíte da pasta e guardar o log fora dela passa (o tester do e2e sem app faz
     // isso). Destino que não dá para ler por inteiro nega, como antes (shell-destinos.mjs).
-    const shellAceite = !!textoAceite && reShell.test(textoAceite.split('\\').join('/').toLowerCase()) && (casaLiteral(ESCREVE_POR_SHELL, textoAceite) || REDIRECIONA_COM_DESCRITOR.test(textoAceite)) && gravaNaPastaPorShell(textoAceite, naPasta);
+    const shellAceite = !!textoAceite && reShell.test(textoAceite.split('\\').join('/').toLowerCase()) && escrevePorShell(textoAceite) && gravaNaPastaPorShell(textoAceite, naPasta);
     if (escreveAceite || shellAceite) {
       decisao = 'negar'; regra = 'aceite-protegido';
       if (shellAceite && !escreveAceite) motivoDaRegra = `o comando cita a pasta da suíte de aceite (${ctx.qualidadePasta}) e grava algo, e o hub não conseguiu confirmar que o destino da gravação fica fora dela. Rodar e ler os testes da pasta pode; gravar nela não. Use só o comando de teste e o log, com o destino por extenso em caminho absoluto fora da pasta (sem curinga, comentário, bloco nem substituição de comando), ou faça a gravação em comando separado, sem citar a pasta.`;
@@ -482,7 +487,7 @@ export function decidir(req, ctx) {
     const noArq = (x) => /(^|\/)docs\/arquitetura(\/|$)/.test(String(x).split('\\').join('/').replace(/::\$data.*$/i, '').replace(/[ .]+$/, '').toLowerCase());
     const escreveArq = (kind === 'edit' || kind === 'move' || kind === 'delete' || FERRAMENTA_QUE_ESCREVE.test(nome)) && ps.some((p) => noArq(posix.normalize(String(p).split('\\').join('/'))));
     const textoArq = comando(tc);
-    const shellArq = !!textoArq && /docs[\\/]+arquitetura/i.test(textoArq) && casaLiteral(ESCREVE_POR_SHELL, textoArq);
+    const shellArq = !!textoArq && /docs[\\/]+arquitetura/i.test(textoArq) && escrevePorShell(textoArq);
     if (escreveArq || shellArq) { decisao = 'negar'; regra = 'arquitetura-protegida'; }
   }
 

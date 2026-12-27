@@ -15,14 +15,20 @@ const todasAsFormas = (segredos) => (segredos || []).filter(Boolean).flatMap(for
 /** Troca cada segredo por *** no texto, em qualquer das formas. */
 export const semSegredos = (texto, segredos = []) => todasAsFormas(segredos).reduce((t, s) => t.split(s).join('***'), String(texto ?? ''));
 
-// Campos de vocabulário fechado do resultado: um segredo igual a uma dessas palavras não pode mudar o veredito.
-const CAMPO_FECHADO = new Set(['papel', 'status', 'veredito', 'resultado', 'bloqueio_tipo', 'id', 'dono', 'run', 'inicio', 'fim']);
-/** O mesmo num objeto: só os textos livres mudam; as chaves, os números e os campos de vocabulário fechado ficam. */
+// Vocabulário fechado do resultado: um segredo igual a uma dessas palavras não pode mudar o veredito. Vale pelo valor, não pelo
+// nome do campo: texto livre escrito num `status` ou `id` é limpo como o resto.
+const VOCABULARIO = {
+  papel: /^[a-z]{2,20}$/, status: /^(ok|falha|bloqueado|nao_executado|erro)$/, veredito: /^(aprovado|reprovado)$/, resultado: /^(pass|fail|erro)$/,
+  bloqueio_tipo: /^(spec|ambiente|acesso)$/, id: /^[A-Z]{1,3}[\d.]{1,6}$/, dono: /^(\*|dev-\d{1,3}|qualidade|orquestrador)$/, run: /^[a-z]{2,12}-\d{1,4}[a-z]?$/, inicio: /^\d{4}-\d\d-\d\dT[\d:.]+Z$/, fim: /^\d{4}-\d\d-\d\dT[\d:.]+Z$/,
+};
+/** O mesmo num objeto: muda todo texto, inclusive o nome de campo que o agente inventou; números e vocabulário fechado ficam. */
 export function objetoSemSegredos(v, segredos, campo = '') {
-  if (typeof v === 'string') return CAMPO_FECHADO.has(campo) ? v : semSegredos(v, segredos);
+  if (typeof v === 'string') return Object.hasOwn(VOCABULARIO, campo) && VOCABULARIO[campo].test(v) ? v : semSegredos(v, segredos);
   if (Array.isArray(v)) return v.map((x) => objetoSemSegredos(x, segredos, campo));
-  return v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, objetoSemSegredos(x, segredos, k)])) : v;
+  return v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [CAMPOS_DO_HUB.has(k) ? k : semSegredos(k, segredos), objetoSemSegredos(x, segredos, k)])) : v;
 }
+// Nomes que o hub lê no resultado: nunca mudam, mesmo que o segredo seja igual a um deles.
+const CAMPOS_DO_HUB = new Set([...Object.keys(VOCABULARIO), 'r', 'motivo', 'resultado_agente', 'resumo', 'bloqueio', 'criterios', 'gaps', 'observado', 'descricao', 'evidencia', 'placar', 'licoes', 'arquivos', 'testes', 'itens', 'motivo_ambiente', 'console_erros', 'orientacao']);
 
 /** Sessão TUI: o agente lê o prompt.md, então o segredo vai por um arquivo fora do runDir e o prompt só diz onde. */
 export function gravarArquivoDeSegredos(arquivo, segredos) {

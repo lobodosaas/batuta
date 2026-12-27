@@ -51,6 +51,8 @@ test('segredo com aspas, barra e acento sai também na forma de JSON e de URL; o
   assert.equal(readFileSync(join(dir, 'b.log'), 'utf8'), 'GET /login?s=***\ncru ***\n');
   const limpo = ocultarToken({ r: { veredito: 'aprovado', criterios: [{ id: 'A1', observado: 'aprovado com aprovado' }] } }, 'aprovado');
   assert.deepEqual(limpo.r, { veredito: 'aprovado', criterios: [{ id: 'A1', observado: '*** com ***' }] });
+  const solto = ocultarToken({ r: { status: `ok ${SENHA}`, id: SENHA, [`campo ${SENHA}`]: 1 } }, SENHA);
+  assert.deepEqual(solto.r, { status: 'ok ***', id: '***', 'campo ***': 1 }, 'campo fechado com texto livre, e nome de campo inventado');
 });
 
 test('D-10: o tester recebe o endereço com token; prompt.md, resultado e eventos ficam sem ele', { timeout: 300000 }, () => {

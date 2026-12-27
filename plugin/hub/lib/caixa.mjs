@@ -183,7 +183,11 @@ function juntarMudancasDoTime(avisos) {
   const doTime = avisos.filter((a) => a.codigo === 'config_fora' && !a.dados.origemInvalida && Array.isArray(a.dados.mudancas)).sort((x, y) => (Date.parse(x.t) || 0) - (Date.parse(y.t) || 0));
   if (doTime.length < 2) return avisos;
   const campos = new Map();
-  for (const m of doTime.flatMap((a) => a.dados.mudancas)) campos.set(m.campo, { campo: m.campo, antes: campos.has(m.campo) ? campos.get(m.campo).antes : m.antes, depois: m.depois });
+  for (const m of doTime.flatMap((a) => a.dados.mudancas)) {
+    // "Antes" diferente do último "depois": o painel gravou no meio. O saldo recomeça dali, senão a mudança nova poderia sumir na conta.
+    const c = campos.get(m.campo);
+    campos.set(m.campo, { campo: m.campo, antes: c && JSON.stringify(c.depois) === JSON.stringify(m.antes) ? c.antes : m.antes, depois: m.depois });
+  }
   const mudancas = [...campos.values()].filter((m) => JSON.stringify(m.antes) !== JSON.stringify(m.depois));
   const outros = avisos.filter((a) => !doTime.includes(a));
   return mudancas.length ? [...outros, { ...doTime.at(-1), dados: { mudancas, vezes: doTime.length } }] : outros;

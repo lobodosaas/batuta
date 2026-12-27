@@ -98,6 +98,18 @@ test('trocar, voltar e trocar de novo: o item mostra a troca que ficou', () => {
   assert.match(l[0].detalhe, /motores\.tester: agy → claude/);
 });
 
+test('o painel gravou entre duas edições: a mudança nova não some na conta', async () => {
+  const { registrarOrigem } = await import('../plugin/hub/lib/config-origem.mjs');
+  const repo = pasta(); const arq = join(repo, '.agy-sdlc', 'team.json');
+  gravar(arq, time('agy')); conferirOrigem(repo);
+  gravar(arq, time('claude')); conferirOrigem(repo); // fora: agy → claude
+  registrarOrigem(repo, time('opencode'), time('claude')); gravar(arq, time('opencode')); conferirOrigem(repo); // painel
+  gravar(arq, time('agy')); conferirOrigem(repo); // fora: opencode → agy
+  const l = itensDoProjeto(repo, Date.now(), { idioma: 'pt' }).filter((i) => i.tipo === 'config_fora');
+  assert.equal(l.length, 1);
+  assert.match(l[0].detalhe, /motores\.tester: opencode → agy/);
+});
+
 test('registro do painel estragado não é engolido pelo agrupamento', () => {
   const repo = pasta(); const arq = join(repo, '.agy-sdlc', 'team.json');
   gravar(arq, time('agy')); conferirOrigem(repo);

@@ -232,6 +232,9 @@ function posicionais(tokens) {
 
 const msg = (c) => `comando do hub com ${c} não passa: o hook não sabe o que ele vira. Escreva o comando do hub na forma simples (node …/agy-hub.mjs <comando> <flags>), sem variável no subcomando, eval nem envelope.`;
 
+// O processo nasce fora da árvore do Estúdio: nem o ambiente nem os pais dizem de onde ele veio.
+const AGENDADORES = new Set(['systemd-run', 'at', 'batch', 'crontab']);
+const ENVOLVE = new Set(['sudo', 'env', 'nohup', 'setsid', 'timeout', 'nice', 'exec', 'command', 'xargs', 'time']);
 // O mesmo dentro do texto que um shell -c ou um eval vai rodar.
 const ZERA_EM_TEXTO = /(?:^|[\s;&|(\/])(?:env\s+(?:-\S*\s+)*(?:-(?=\s)|-[a-zA-Z]*i|--i)|exec\s+-[a-z]*c)/;
 /** `env -i cmd`, `env - cmd`, `env --ignore-environment cmd` e `exec -c cmd`: o filho nasce sem as marcas do Estúdio, e fora dele os hooks não agem. */
@@ -273,6 +276,7 @@ function analisar(comando) {
     // A marca: citar em texto (commit, echo) é livre; mexer nela por unset, export, env, $env:, Remove-Item, node -e não.
     if (/AGY_SDLC_ORQ/i.test(textoDe(seg)) && !LE_MARCA.has(nome)) return { indirecao: 'mexe na marca AGY_SDLC_ORQ (variável de ambiente da sessão do orquestrador)' };
 
+    if (!LE_MARCA.has(nome) && todos.some((w, i) => AGENDADORES.has(nomeDe(w)) && (i === 0 || w === head || ENVOLVE.has(nomeDe(todos[0]))))) return { indirecao: 'entrega o comando a outro gerente de processos (systemd-run, at, batch, crontab), onde ele roda sem as marcas da sessão. Rode direto; para esperar, use `despertar` do hub' };
     const interno = INDIR.has(nome) || (SHELLS.has(nome) && resto.some((w) => FLAG_SHELL_C.test(w.litN)));
     if ((!LE_MARCA.has(nome) && zeraAmbiente(todos)) || (interno && todos.some((w) => ZERA_EM_TEXTO.test(w.litN)))) return { indirecao: 'zera o ambiente do comando (env -i, exec -c), e a marca do orquestrador vai junto' };
 

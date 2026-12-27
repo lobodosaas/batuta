@@ -22,7 +22,7 @@ export const casaSemAspas = (re, comando) => re.test(comando) || re.test(String(
 
 // Palavras que o agente nunca pode montar por variável: o que a política nega (git que muda o remoto, apagar, rede,
 // hub, sistema).
-const SENSIVEL = /\b(git|gh|rm|rmdir|unlink|shred|rimraf|trash|del|erase|curl|wget|ssh|scp|sftp|iwr|irm|agy-hub|Remove-Item|Clear-Content|Invoke-WebRequest|Invoke-RestMethod|shutdown|format|setx|bcdedit|takeown|icacls|diskpart)\b/i;
+const SENSIVEL = /\b(git|gh|rm|rmdir|unlink|shred|rimraf|trash|del|erase|curl|wget|ssh|scp|sftp|iwr|irm|agy-hub|Remove-Item|Clear-Content|Invoke-WebRequest|Invoke-RestMethod|shutdown|(?<!-)format|setx|bcdedit|takeown|icacls|diskpart)\b/i;
 const POS = String.raw`(^|[;&|(\n]\s*)((sudo|nohup|time|nice|command)\s+)*`;
 const SEMPRE = [
   new RegExp(POS + String.raw`(eval|source|exec|iex|invoke-expression|alias)(\s|$)`, 'i'),

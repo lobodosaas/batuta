@@ -50,7 +50,9 @@ const NEGAR_COMANDO = [
   // Segredos e rotas de controle do Estúdio: nenhum agente lê o token nem fala com o orquestrador por fora.
   /(estudio-servidor|opencode-servidor)\.json|\.agy-sdlc[\\/](portal|avisos)\.json|x-(estudio|portal)-token|\/api\/(orq|pty|vigia|token[\\/]trocar)\b/i,
   SEGREDO_NO_COMANDO,
-  /\b(format|diskpart|shutdown|reg\s+(add|delete)|bcdedit|takeown|icacls|setx)\b/i,
+  /\b(diskpart|Format-Volume|Clear-Disk|shutdown|reg\s+(add|delete)|bcdedit|takeown|icacls|setx)\b/i,
+  // `format` só como comando (`format c:`): a opção `git log --format=...` e a palavra num argumento não formatam disco.
+  /(^|[\s;&|(`'"\\/])format(\.com|\.exe)?["']?\s+(\/\S+\s+)*["']?[a-z]:/i,
   BLOQUEAR_REDE,
   /\bnpm\s+(publish|login|adduser|token)\b/i,
   /\b(ssh|scp|sftp)\s/i,
@@ -472,7 +474,12 @@ export function decidir(req, ctx) {
     // Shell (kind execute, ou o texto do pedido do tester/OpenCode): o que cita o plano só passa se for uma leitura simples.
     const textoDoPedido = comando(tc) || (kind === 'read' || kind === 'search' ? '' : [nome, titulo].sort((x, y) => y.length - x.length)[0]);
     const doShell = !!textoDoPedido && (casaSemAspas(MENCIONA_PLANO, textoDoPedido) || casaLiteral(/\bagy-hub/i, textoDoPedido)) && !LEITURA_UNICA.test(textoDoPedido) && !HUB_DO_TESTER.test(textoDoPedido) && !hubDoGerente(textoDoPedido, ctx);
-    if (doArquivo || doShell) { decisao = 'negar'; regra = 'plano-protegido'; }
+    if (doArquivo || doShell) {
+      decisao = 'negar'; regra = 'plano-protegido';
+      // Nada do plano no comando, só o próprio worktree junto de um `..` (um `cat <<EOF` com `import '../../src/x.mjs'`): o texto da regra não ajudava.
+      const semWorktree = textoDoPedido.replace(/\.agy-sdlc[\\/]+wt[\\/]/gi, '');
+      if (!doArquivo && semWorktree !== textoDoPedido && !casaSemAspas(MENCIONA_PLANO, semWorktree) && !casaLiteral(/\bagy-hub/i, semWorktree)) motivoDaRegra = 'o comando cita o seu worktree (.agy-sdlc/wt) e também um caminho com "..", e o hub não consegue provar que ele fica dentro do worktree. Para gravar arquivo, mesmo com "../" no conteúdo, use a ferramenta de escrita de arquivo; para rodar comando, use caminhos sem "..".';
+    }
   }
 
   // E5/T1: o limite da persona (escreve:/nunca: do frontmatter) soma aos freios acima, que vencem na regra citada

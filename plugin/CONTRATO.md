@@ -343,7 +343,7 @@ Todo evento que pede decisão do orquestrador vira um alerta: vai para `.agy-sdl
 | `reserva` | atenção | a API do motor do papel falhou e o hub passou a tarefa ao `motores.reserva` (uma vez por troca, com modelos, motivo e ajuste de esforço) | acompanha; o principal volta sozinho no reset, com uma sessão que dá certo nele ou com a troca do modelo daquela família |
 | `motor_volta` | info | o motor principal voltou a ser usado depois da troca | só acompanha |
 | `config_fora` | info | `motores`, `modelos`, `esforco` ou `execucao` do `team.json` mudaram fora do painel | só acompanha; o dono vê o antes e o depois na caixa |
-| `nao_abriu` | erro | a sessão do agy nem abriu | `doctor`; vê o log do agy no run |
+| `nao_abriu` | erro | a sessão do agente nem abriu | `doctor`; vê o motivo no `eventos.jsonl` do run |
 | `entrega_volta` | erro | a entrega achou código não revisado pela terceira vez | acha a causa (hook, commit à mão, processo), corrige e `retomar` |
 | `preparo` | erro | o `preparar` do worktree falhou | corrige o comando no `team.json` e retoma |
 | `tempo` | erro | passou do tempo máximo do papel | decide entre relançar e dividir a tarefa |

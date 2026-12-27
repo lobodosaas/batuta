@@ -30,8 +30,10 @@ const barras = (p) => String(p).replace(/\\/g, '/');
 /**
  * Comando do hook. O harness roda o comando num shell (Git Bash, cmd ou PowerShell): node sem aspas (no PowerShell um
  * caminho entre aspas seguido de argumento não é comando) e o script entre aspas. node do hub se o caminho não tem espaço.
+ * arqPonte vai como argumento: a conversa reaberta à mão com o mesmo --settings não herda BATUTA_PONTE do Estúdio, e sem
+ * a configuração a ponte nega todas as ferramentas. Com o caminho no comando, a política do hub segue valendo nela.
  */
-export const comandoPonte = (node = process.execPath, script = SCRIPT_PONTE) => `${/\s/.test(node) ? 'node' : barras(node)} "${barras(script)}"`;
+export const comandoPonte = (node = process.execPath, script = SCRIPT_PONTE, arqPonte = null) => `${/\s/.test(node) ? 'node' : barras(node)} "${barras(script)}"${arqPonte ? ` "${barras(arqPonte)}"` : ''}`;
 
 /** Binário do harness: AGY_SDLC_CLAUDE_BIN / AGY_SDLC_CODEX_BIN (testes, "cmd|arg"), o exe do npm (Codex no Windows), ou o PATH. */
 export function binDoHarness(motor) {
@@ -160,12 +162,12 @@ export function prepararHarness(o) {
     const mcp = join(cfg, 'claude-mcp.json');
     // permissions: o dontAsk nega o que a ponte não liberar; deny explícito para o que nunca passa (vale até sem a ponte).
     const deny = Array.isArray(o.deny) ? o.deny : ['Bash(git push:*)', 'Bash(git commit:*)', 'Bash(gh:*)', 'Bash(rm:*)', 'Bash(curl:*)', 'Bash(wget:*)'];
-    gravarJson(settings, { permissions: { defaultMode: 'dontAsk', deny }, hooks: hooksDaPonte('claude'), disableAllHooks: false, enableAllProjectMcpServers: false }, { privado: true });
+    gravarJson(settings, { permissions: { defaultMode: 'dontAsk', deny }, hooks: hooksDaPonte('claude', comandoPonte(undefined, undefined, arqPonte)), disableAllHooks: false, enableAllProjectMcpServers: false }, { privado: true });
     gravarJson(mcp, { mcpServers: mcps }, { privado: true });
     args = (retomar, sessionId) => [...argsClaude({ sessionId, retomar, settings, mcp, modelo: o.modelo, esforco, nome: o.nome, settingSources: o.settingSources ?? '' }), ...(o.argsExtra || [])];
   } else {
     const escrita = [o.runDir, ...((o.permissoes?.escrita) || [])];
-    args = (retomar, sessionId) => [...argsCodex({ sessionId, retomar, cwd: o.cwd, escrita, modelo: o.modelo, esforco, mcps, hooks: hooksDaPonte('codex'), semMcp: o.semMcp === true, ...(o.confianca ? { confianca: o.confianca } : {}), ...(o.plataforma ? { plataforma: o.plataforma } : {}), ...(o.projetos ? { projetos: o.projetos } : {}), ...(o.excluirTmp ? { excluirTmp: true } : {}), ...(o.sandbox ? { sandbox: o.sandbox } : {}) }), ...(o.argsExtra || [])];
+    args = (retomar, sessionId) => [...argsCodex({ sessionId, retomar, cwd: o.cwd, escrita, modelo: o.modelo, esforco, mcps, hooks: hooksDaPonte('codex', comandoPonte(undefined, undefined, arqPonte)), semMcp: o.semMcp === true, ...(o.confianca ? { confianca: o.confianca } : {}), ...(o.plataforma ? { plataforma: o.plataforma } : {}), ...(o.projetos ? { projetos: o.projetos } : {}), ...(o.excluirTmp ? { excluirTmp: true } : {}), ...(o.sandbox ? { sandbox: o.sandbox } : {}) }), ...(o.argsExtra || [])];
   }
   return { cfg, arqPonte, eventos, esforco, args, env: { npm_config_yes: 'true', BATUTA_PONTE: arqPonte } };
 }

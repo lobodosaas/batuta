@@ -120,6 +120,17 @@ test('M5: pela resposta, o papel do bloco tem de ser o da sessão (exigido)', ()
   assert.deepEqual(resultadoDaResposta(bloco(r), 'reviewer'), r, 'sem exigir, como antes');
 });
 
+// Medido na demanda d5 do projeto de teste: aprovado, sem gaps, com um item sem status. O hub aceitou e depois contou como falha.
+test('reviewer: item sem status é recusado na entrega, dizendo qual; com status, passa', () => {
+  const r = (itens) => validarObjeto({ papel: 'reviewer', status: 'ok', veredito: 'aprovado', gaps: [], itens }, 'reviewer');
+  const ruim = r([{ id: 'A1', status: 'ok' }, { id: 'A2', evidencia: 'x:1' }, { id: 'A3', status: ' ' }]);
+  assert.equal(ruim.ok, false);
+  assert.match(ruim.motivo, /item sem status: A2, A3/);
+  assert.equal(r([{ id: 'A1', status: 'ok' }, { id: 'A2', status: 'falha' }]).ok, true);
+  assert.equal(r([]).ok, true);
+  assert.equal(validarObjeto({ papel: 'reviewer', status: 'bloqueado', itens: [{ id: 'A1' }] }, 'reviewer').ok, true, 'bloqueado não precisa responder os itens');
+});
+
 test('M5: bloco json no meio do turno (antes de uma ferramenta) não vale como resultado', { timeout: 180000 }, () => {
   const t = projetoHub({ cenario: { recusa_reviewer: 'antes_da_ferramenta' } });
   t.hub('stage', 'todo');

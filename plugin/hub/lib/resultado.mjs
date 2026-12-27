@@ -75,6 +75,12 @@ export function validarObjeto(r, papel, opts = {}) {
   if (comVeredito && r.status === 'ok' && !['aprovado', 'reprovado'].includes(r.veredito)) {
     return { ok: false, motivo: 'campo veredito ausente ou invalido' };
   }
+  // Item sem status volta ao reviewer na hora. Aceito, contava como falha: um "aprovado" sem gap nenhum virava reprovação, e o dev
+  // gastava uma tentativa mexendo em código certo.
+  if (papel === 'reviewer' && r.status === 'ok' && Array.isArray(r.itens)) {
+    const semStatus = r.itens.filter((i) => i && typeof i === 'object' && !String(i.status ?? '').trim()).map((i) => String(i.id ?? '?').slice(0, 40));
+    if (semStatus.length) return { ok: false, motivo: `item sem status: ${semStatus.join(', ')} (use "ok" ou "falha")` };
+  }
   // Com plano.html: sem item para algum A do plano, o resultado volta ao agente (pelo canal: "resultado recusado").
   if (papel === 'reviewer' && r.status === 'ok' && opts.idsPlano?.length) {
     const dados = new Set((Array.isArray(r.itens) ? r.itens : []).filter((i) => i && typeof i === 'object').map((i) => String(i.id ?? '').trim().toUpperCase()));

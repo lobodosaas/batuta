@@ -57,6 +57,7 @@ import { criarTrocaCota, cotaNaTela, rateLimitsDoRollout, rolloutDoCodex } from 
 import { homeCodexOrq, montarComandoOrq, sessaoDaPonte } from './orq-comando.mjs';
 import { ultimaConversaAgyOrq } from '../hub/lib/orquestrador-agy.mjs';
 import { vigiarParada } from './parada.mjs';
+import { anotarTamanho, lerTamanhos, relativos, trechos } from './gravacao.mjs';
 import { connect as conectarSocket } from 'node:net';
 import { execFile, execFileSync } from 'node:child_process';
 
@@ -77,6 +78,7 @@ const ESTATICOS = {
   '/i18n.js': join(AQUI, 'public', 'i18n.js'),
   '/monitor.js': join(AQUI, 'public', 'monitor.js'),
   '/area-transferencia.js': join(AQUI, 'public', 'area-transferencia.js'),
+  '/gravacao.js': join(AQUI, 'public', 'gravacao.js'),
   '/modal.js': join(AQUI, 'public', 'modal.js'),
   '/caixa-rotas.js': join(AQUI, 'public', 'caixa-rotas.js'),
   '/inicio-orq.js': join(AQUI, 'public', 'inicio-orq.js'),
@@ -435,11 +437,13 @@ export function saidaFalsa({ exitCode, pid, plataforma = process.platform, vivo 
   return plataforma === 'win32' && (exitCode === undefined || exitCode === null) && vivo(pid);
 }
 
+const arqTamanhos = (tela) => join(dirname(tela), 'tela-tamanhos.json');
 /** Um terminal (pty) com replay do que já saiu. Continua guardando o buffer depois de encerrado. */
 class Terminal {
   constructor(id, { rotulo, cmd, args, cwd, env, sobDemanda }) {
     Object.assign(this, { id, rotulo, cmd, args, cwd, env, sobDemanda });
     this.proc = null; this.buffer = ''; this.clientes = new Set(); this.cols = 120; this.rows = 32;
+    this.tamanhos = []; // em que largura cada trecho do buffer foi desenhado (gravacao.mjs)
     this.inicio = null; this.fim = null; this.codigo = null; this.ultimaSaida = 0;
     this.totalSaida = 0; // total de caracteres já emitidos: só cresce, mesmo com o buffer cortado
     this.ultimoEnter = null; // totalSaida no último Enter escrito nesta sessão (null: ainda não houve turno)
@@ -451,6 +455,7 @@ class Terminal {
     if (this.antesDeIniciar) { try { if (this.antesDeIniciar() === false) return; } catch { /* segue mesmo assim */ } }
     const pty = exigir('@lydell/node-pty');
     this.proc = pty.spawn(this.cmd, this.args, { name: 'xterm-256color', cols: this.cols, rows: this.rows, cwd: this.cwd, env: this.env, useConptyDll: false });
+    this.anotarTamanho();
     this.inicio = new Date().toISOString(); this.fim = null; this.codigo = null; this.desdeInicio = '';
     this.ultimoEnter = null;
     this.proc.onData((d) => {
@@ -498,11 +503,23 @@ class Terminal {
   }
   gravar() {
     if (!this.arquivo) return;
-    try { mkdirSync(dirname(this.arquivo), { recursive: true }); writeFileSync(this.arquivo, this.buffer); } catch { /* disco */ }
+    try { mkdirSync(dirname(this.arquivo), { recursive: true }); writeFileSync(this.arquivo, this.buffer); writeFileSync(arqTamanhos(this.arquivo), JSON.stringify(this.tamanhosDoBuffer())); } catch { /* disco */ }
   }
   redimensionar(cols, rows) {
     this.cols = Math.min(Math.max(cols, 20), 400); this.rows = Math.min(Math.max(rows, 5), 200);
-    if (this.proc) try { this.proc.resize(this.cols, this.rows); } catch { /* saindo */ }
+    if (this.proc) try { this.proc.resize(this.cols, this.rows); this.anotarTamanho(); } catch { /* saindo */ }
+  }
+  anotarTamanho() { this.tamanhos = anotarTamanho(this.tamanhos, { em: this.totalSaida, cols: this.cols, rows: this.rows }); }
+  tamanhosDoBuffer() { return relativos(this.tamanhos, this.totalSaida - this.buffer.length); }
+  /** Continua a gravação do terminal anterior deste card, com os tamanhos dela. */
+  herdar(anterior, separador) {
+    this.buffer = anterior.buffer + separador;
+    this.tamanhos = anterior.tamanhosDoBuffer().map((x) => ({ ...x, em: x.em - this.buffer.length + this.totalSaida }));
+  }
+  /** Tela salva em disco (Estúdio reiniciado). */
+  restaurar(arquivo) {
+    this.buffer = readFileSync(arquivo, 'utf8'); this.totalSaida = this.buffer.length; this.arquivo = arquivo; this.fim = new Date().toISOString();
+    try { this.tamanhos = lerTamanhos(readFileSync(arqTamanhos(arquivo), 'utf8')); } catch { /* gravação antiga: vale o tamanho padrão */ }
   }
   /** O que saiu desde que este processo abriu (o buffer guarda também as sessões anteriores). */
   saidaRecente() { return this.desdeInicio || ''; }
@@ -521,7 +538,7 @@ class Terminal {
   }
   anexar(ws) {
     this.clientes.add(ws);
-    if (this.buffer) ws.send(JSON.stringify({ tipo: 'saida', dados: this.buffer }));
+    if (this.buffer) ws.send(JSON.stringify({ tipo: 'gravacao', trechos: trechos(this.buffer, this.tamanhosDoBuffer(), { encerrado: !this.proc }) }));
     ws.send(JSON.stringify({ tipo: this.proc ? 'vivo' : (this.fim ? 'encerrado' : 'parado'), rotulo: this.rotulo, sobDemanda: this.sobDemanda, codigo: this.codigo }));
     ws.on('message', (raw) => {
       let m; try { m = JSON.parse(String(raw)); } catch { return; }
@@ -1088,7 +1105,7 @@ export async function iniciarEstudio(repo, porta = 4710, { novoToken = false, pa
     const arq = telaDe(id);
     if (!arq || !existsSync(arq)) return null;
     const term = new Terminal(id, { rotulo: id, cmd: agyExe, args: [], cwd: repo, env: envLimpo(), sobDemanda: false });
-    term.buffer = readFileSync(arq, 'utf8'); term.totalSaida = term.buffer.length; term.arquivo = arq; term.fim = new Date().toISOString();
+    term.restaurar(arq);
     terminais.set(id, term);
     return term;
   };
@@ -1123,7 +1140,7 @@ export async function iniciarEstudio(repo, porta = 4710, { novoToken = false, pa
     const atual = terminais.get(id);
     const term = new Terminal(id, { rotulo: `${n.id} · OpenCode`, cmd: ocExe, args: [...ocPre, 'attach', srv.url, '--session', n.sessionId, '--dir', cwd], cwd, env: envLimpo({ OPENCODE_SERVER_PASSWORD: srv.senha }), sobDemanda: false });
     term.arquivo = telaDe(id);
-    if (atual && atual.rotulo === term.rotulo) term.buffer = atual.buffer + '\r\n\x1b[33m─── reconectado ───\x1b[0m\r\n';
+    if (atual && atual.rotulo === term.rotulo) term.herdar(atual, '\r\n\x1b[33m─── reconectado ───\x1b[0m\r\n');
     terminais.set(id, term);
     term.iniciar();
   };
@@ -1543,7 +1560,7 @@ export async function iniciarEstudio(repo, porta = 4710, { novoToken = false, pa
           : new Terminal(b.id, { rotulo: b.rotulo || b.id, cmd: agyExe, args: [...agyPre, ...b.args], cwd: b.cwd, env: envPty(b.env), sobDemanda: false });
         if (Number.isInteger(b.cols) && Number.isInteger(b.rows)) { term.cols = b.cols; term.rows = b.rows; }
         term.arquivo = telaDe(b.id);
-        if (atual) term.buffer = atual.buffer + '\r\n\x1b[33m─── relançado ───\x1b[0m\r\n';
+        if (atual) term.herdar(atual, '\r\n\x1b[33m─── relançado ───\x1b[0m\r\n');
         terminais.set(b.id, term);
         term.iniciar();
         return json(res, 200, { ok: true, ...term.resumo() });
@@ -1612,7 +1629,7 @@ export async function iniciarEstudio(repo, porta = 4710, { novoToken = false, pa
         if (!argsSeguros(r.motor, r.args)) return json(res, 400, { erro: 'args recusados: abririam o harness sem a política do hub', codigo: 'args' });
         const [hExe, ...hPre] = binDoHarness(r.motor);
         const term = new Terminal(id, { rotulo: r.rotulo, cmd: hExe, args: [...hPre, ...r.args], cwd: r.cwd, env: envPtyHarness(r.motor, r.env), sobDemanda: false });
-        if (atual) term.buffer = atual.buffer + '\r\n\x1b[33m─── nova conversa ───\x1b[0m\r\n';
+        if (atual) term.herdar(atual, '\r\n\x1b[33m─── nova conversa ───\x1b[0m\r\n');
         terminais.set(id, term);
         term.iniciar();
         return json(res, 200, { ok: true, id, motor: r.motor });

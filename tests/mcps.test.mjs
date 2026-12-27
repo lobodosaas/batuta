@@ -1,9 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { adicionar, lerListaAgy, listar, remover, validar } from '../plugin/hub/lib/mcps.mjs';
+import { adicionar, arqMcpsBatuta, definicaoAcp, foraDoAlcanceDoAgy, lerListaAgy, listar, remover, validar } from '../plugin/hub/lib/mcps.mjs';
+import { escritaDoOrquestrador } from '../plugin/hub/lib/politica-orq.mjs';
 
 function ambiente({ agyLista = 'NAME TYPE STATUS COMMAND/URL\n', agyOk = true } = {}) {
   const home = mkdtempSync(join(tmpdir(), 'agy-mcp-'));
@@ -40,7 +41,7 @@ test('mcps: agy fora do ar não derruba a listagem', () => {
 
 test('mcps: adicionar stdio monta os CLIs sem shell e grava o OpenCode', () => {
   const { op, chamadas, home } = ambiente();
-  const r = adicionar({ nome: 'fs', tipo: 'stdio', comando: 'npx', args: ['-y', '@mcp/fs', '/work'], env: { TOKEN: 'x y' } }, undefined, op);
+  const r = adicionar({ nome: 'fs', tipo: 'stdio', comando: 'npx', args: ['-y', '@mcp/fs', '/work'], env: { TOKEN: 'x y' } }, ['claude', 'agy', 'opencode'], op);
   assert.deepEqual(r, { claude: 'ok', agy: 'ok', opencode: 'ok' });
   assert.ok(chamadas.some((c) => c.join(' ') === 'claude mcp add -s user fs -e TOKEN=x y -- npx -y @mcp/fs /work'));
   assert.ok(chamadas.some((c) => c.join(' ') === 'agy mcp add --env TOKEN=x y fs -- npx -y @mcp/fs /work'));
@@ -55,7 +56,7 @@ test('mcps: adicionar http com header e remover dos três', () => {
   assert.ok(chamadas.some((c) => c.join(' ') === 'claude mcp add -s user --transport http api https://api.exemplo/mcp -H Authorization: Bearer T'));
   assert.ok(chamadas.some((c) => c.join(' ') === 'agy mcp add --type http --header Authorization: Bearer T api https://api.exemplo/mcp'));
   const r = remover('api', undefined, op);
-  assert.deepEqual(r, { claude: 'ok', agy: 'ok', opencode: 'ok' });
+  assert.deepEqual(r, { batuta: 'ok', claude: 'ok', agy: 'ok', opencode: 'ok' });
   assert.ok(!JSON.parse(readFileSync(join(home, '.config', 'opencode', 'opencode.json'), 'utf8')).mcp.api);
 });
 
@@ -101,4 +102,31 @@ test('mcps fase 2: liberar um MCP para papéis grava o team.json sem tocar nos o
   assert.deepEqual(m2.dev, ['outro']); assert.deepEqual(m2.tester, ['playwright']);
   assert.equal(JSON.parse(readFileSync(arq, 'utf8')).pr_base, 'dev');
   assert.throws(() => liberarParaPapeis(arq, 'kaneo', ['orquestrador']), /papel/);
+});
+
+test('mcps: por padrão o servidor fica só no Batuta e não toca na configuração geral de nenhum motor', () => {
+  const { op, home, chamadas } = ambiente();
+  const antes = ['.claude.json', '.config/opencode/opencode.json'].map((f) => readFileSync(join(home, f), 'utf8'));
+  assert.deepEqual(adicionar({ nome: 'meu-mcp', tipo: 'http', url: 'https://x.exemplo/mcp', headers: { Authorization: 'Bearer SEGREDO' } }, undefined, op), { batuta: 'ok' });
+  assert.deepEqual(['.claude.json', '.config/opencode/opencode.json'].map((f) => readFileSync(join(home, f), 'utf8')), antes);
+  assert.equal(chamadas.length, 0, 'nenhum CLI de motor foi chamado');
+  const m = listar(op).mcps.find((x) => x.nome === 'meu-mcp');
+  assert.ok(m.motores.batuta && !m.motores.claude && !m.motores.agy && !m.motores.opencode);
+  assert.doesNotMatch(JSON.stringify(m), /SEGREDO/);
+  assert.deepEqual(definicaoAcp('meu-mcp', { home }), { type: 'http', name: 'meu-mcp', url: 'https://x.exemplo/mcp', headers: [{ name: 'Authorization', value: 'Bearer SEGREDO' }] }, 'o hub entrega na sessão do papel');
+  if (process.platform !== 'win32') assert.equal(statSync(arqMcpsBatuta(home)).mode & 0o777, 0o600);
+  assert.ok(escritaDoOrquestrador({ abs: arqMcpsBatuta(), raiz: home }), 'o orquestrador não edita a lista');
+  assert.deepEqual(remover('meu-mcp', ['batuta'], op), { batuta: 'ok' });
+  assert.equal(definicaoAcp('meu-mcp', { home }), null);
+});
+
+test('mcps: a lista do Batuta vence a do motor; o agy no terminal não enxerga o que está só no Batuta', () => {
+  const { op, home } = ambiente();
+  adicionar({ nome: 'kaneo', tipo: 'stdio', comando: 'npx', args: ['kaneo'] }, ['batuta'], op);
+  assert.equal(definicaoAcp('kaneo', { home }).command, 'npx');
+  assert.equal(foraDoAlcanceDoAgy(['kaneo'], { home }), true);
+  assert.equal(foraDoAlcanceDoAgy(['playwright', 'ai-memory'], { home }), false);
+  mkdirSync(join(home, '.gemini', 'config'), { recursive: true });
+  writeFileSync(join(home, '.gemini', 'config', 'mcp_config.json'), JSON.stringify({ mcpServers: { kaneo: { command: 'npx' } } }));
+  assert.equal(foraDoAlcanceDoAgy(['kaneo'], { home }), false);
 });

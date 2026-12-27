@@ -1678,7 +1678,7 @@
       const tr = el('tr');
       const nome = el('td'); nome.append(el('b', '', m.nome), el('span', 'alvo', m.alvo || '')); tr.append(nome, el('td', '', m.tipo));
       const precisaLogin = [];
-      for (const mo of ['claude', 'agy', 'opencode']) {
+      for (const mo of ['batuta', 'claude', 'agy', 'opencode']) {
         const v = m.motores[mo]; const sd = r.saude?.[mo]?.[m.nome];
         if (v && sd === 'login') { precisaLogin.push(mo); tr.append(el('td', 'login', t('apps.login'))); continue; }
         tr.append(el('td', v ? (v.ativo && sd !== 'erro' ? 'ok' : 'off') : 'nao', v ? (!v.ativo ? t('apps.desligado') : sd === 'erro' ? '✘' : '✓') : '—'));

@@ -24,7 +24,7 @@ export const ALERTAS = {
   config_fora: { nivel: 'info', acao: 'motores, modelos, esforço ou execução do team.json mudaram fora do painel do Estúdio; o dono vê o antes e o depois na caixa de entrada' },
   cota: { nivel: 'erro', acao: 'a cota do motor acabou e o time não tem motor reserva; troque o motor do agente (agy-hub controle <slug> <agente> trocar --motor opencode [--modelo X]) ou espere o reset; para não repetir, configure Time → Motor reserva' },
   api: { nivel: 'erro', acao: 'a API do modelo falhou mesmo com as tentativas; pode ser cota ou instabilidade; espere e retome, ou troque o modelo do papel no team.json' },
-  nao_abriu: { nivel: 'erro', acao: 'a sessão do agy nem abriu; rode agy-hub doctor e veja o log do agy no run' },
+  nao_abriu: { nivel: 'erro', acao: 'a sessão do agente nem abriu; o motivo está no eventos.jsonl do run (no agy, também no agy-tui.log). Rode agy-hub doctor para conferir o motor' },
   modo_acp: { nivel: 'info', acao: 'o Estúdio não respondeu e o agente rodou sem tela (ACP); funciona, mas não aparece no card' },
   preparo: { nivel: 'erro', acao: 'o preparo do worktree falhou (team.json → preparar); corrija o comando e retome' },
   tempo: { nivel: 'erro', acao: 'o agente passou do tempo máximo; veja o que ele fez e decida entre relançar e dividir a tarefa' },

@@ -190,6 +190,9 @@ A pasta abre só para leitura de propósito: cada gravação passa pela aprovaç
 - Para criar ou alterar arquivo, use a ferramenta de edição (apply_patch). Não grave pelo shell (cat >, tee, sed -i).
 - Comando que precisa gravar ou usar a rede: peça para rodar fora da sandbox, com a justificativa.
 - "Read-only file system" não é bloqueio de ambiente: refaça a gravação por um desses caminhos. Só reporte bloqueio se o hub negar.`;
+/** O Codex em ACP via a saída alternativa (bloco json) no fim do prompt e pulava a ferramenta, que estava disponível. */
+export const NOTA_CANAL_CODEX = `## Como entregar nesta sessão
+A ferramenta entregar_resultado, do servidor MCP batuta, existe nesta sessão: entregue por ela. O bloco json na resposta é só para sessão sem a ferramenta.`;
 
 /** O adaptador do motor pode abrir? Com a variável de teste, o comando dela existe (o programa e o script, se for caminho). */
 export function adaptadorInstalado(motor) {

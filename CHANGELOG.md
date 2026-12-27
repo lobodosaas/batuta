@@ -9,6 +9,11 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões: 
 - **O orquestrador pode usar os MCPs que o dono liberar.** Em `team.json`, `mcp.orquestrador` lista os servidores remotos (por URL) que o orquestrador recebe além do canal do hub, como a memória do projeto e o gerenciador de issues. Vale para Claude Code, Codex e OpenCode. Servidor local, endereço desta máquina e os nomes `batuta` e `navegador` não entram por essa lista. O dono confere o endereço de cada servidor com `mcp --aprovar-orquestrador` e aprova um por um (`mcp --aprovar-orquestrador <nome> --marca <marca>`); se o endereço mudar depois, o servidor sai até nova aprovação.
 
 ### Corrigido
+- **O terminal de um agente aparece inteiro no card.** A gravação era redesenhada na largura do card, menor que a do terminal em que o agente trabalhou: o texto saía cortado, com letras empilhadas na borda. Agora cada trecho é desenhado na largura em que foi feito e só depois se ajusta ao card.
+- **O Codex tem o próprio avatar na lista de sessões.** Aparecia com o do hub.
+- **Uma revisão aprovada não vira mais reprovação por um item sem status.** O hub aceitava a entrega e depois contava o item como falha: o dev perdia uma tentativa mexendo em código certo. Agora a entrega volta na hora ao reviewer, dizendo qual item.
+- **O orquestrador pode encerrar o turno enquanto o hub espera para repetir um estágio.** O aviso mandava não agir e, ao mesmo tempo, não o deixava parar.
+- **O alerta de sessão que não abriu não culpa mais o agy** quando o motor é outro.
 - **O Codex 0.180 abre no terminal.** Ele passou a perguntar como abrir a pasta e só avisa que os hooks estão ativos depois da primeira mensagem: o hub esperava 90 segundos, três vezes, e desistia. Agora o hub abre a pasta restrita, manda um aceno que não pede nada e só então a tarefa. Sem os hooks, a sessão continua não recebendo a tarefa.
 - **O Codex sem terminal (ACP) entrega pelo canal do hub e sabe como gravar.** O pedido de permissão das ferramentas chegava sem nome e era negado, e ele desistia ao ver a pasta só para leitura.
 - **O dev de uma demanda de bug sabe que o teste de reprodução está congelado.** A tarefa listava o arquivo como dele e nada dizia que mexer ali reprova o build: a primeira tentativa se perdia.

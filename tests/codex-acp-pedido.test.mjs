@@ -6,7 +6,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { decidir } from '../plugin/hub/lib/policy.mjs';
 import { completarPedido } from '../plugin/hub/lib/nome-mcp.mjs';
-import { NOTA_SANDBOX_CODEX } from '../plugin/hub/lib/adaptadores.mjs';
+import { NOTA_CANAL_CODEX, NOTA_SANDBOX_CODEX } from '../plugin/hub/lib/adaptadores.mjs';
+import { textoPersona } from '../plugin/hub/lib/motores.mjs';
 
 const opcoes = [{ optionId: 'allow_once', kind: 'allow_once' }, { optionId: 'cancel', kind: 'reject_once' }];
 const pedido = (extra = {}, meta = { is_mcp_tool_approval: true }) => ({ sessionId: 's', toolCall: { toolCallId: 'exec-1', kind: 'execute', status: 'pending', ...extra }, _meta: meta, options: opcoes });
@@ -53,4 +54,11 @@ test('o Codex em ACP recebe a nota de como gravar; o worker liga as duas coisas'
   const fonte = readFileSync(new URL('../plugin/hub/lib/worker.mjs', import.meta.url), 'utf8');
   assert.match(fonte, /motor === 'codex' \? `\$\{NOTA_SANDBOX_CODEX\}/);
   assert.match(fonte, /completarPedido\(pedido, passosAbertos\.get\(/);
+  assert.match(NOTA_CANAL_CODEX, /entregar_resultado[\s\S]*existe nesta sessão/);
+  assert.match(fonte, /motor === 'codex' && o\.canal !== false \? `\\n\\n\$\{NOTA_CANAL_CODEX\}`/);
+});
+
+test('persona fora do agy: avisa que as skills citadas não existem ali', () => {
+  assert.match(textoPersona('sdlc-reviewer'), /revisar-spec[\s\S]*só existem no agy[\s\S]*não procure os arquivos/);
+  assert.equal(textoPersona('persona-que-nao-existe'), '');
 });

@@ -156,6 +156,7 @@
   class Tela {
     constructor(host, ptyId, { sobDemanda = false } = {}) {
       this.host = host; this.ptyId = ptyId; this.vivo = false; this.fechado = false;
+      this.espera = null; // saída que chega enquanto a gravação é redesenhada (lista), ou null
       this.term = new window.Terminal({ fontFamily: '"JetBrains Mono", ui-monospace, monospace', fontSize: 12, cursorBlink: true, scrollback: 8000, allowProposedApi: false,
         theme: sobDemanda
           ? { background: '#0b0f15', foreground: '#e6dcd6', cursor: '#d97757', selectionBackground: '#5a3326' } // Claude (Clay)
@@ -194,7 +195,7 @@
       // (bracketed paste) quando o programa aceita; teclas de controle (Enter, setas, Ctrl+…) saem na hora, depois
       // do texto pendente, para a ordem nunca mudar.
       let rajada = ''; let timerRajada = null;
-      const enviar = (d) => { if (this.ws?.readyState === 1 && this.vivo) this.ws.send(JSON.stringify({ tipo: 'entrada', dados: d })); };
+      const enviar = (d) => { if (this.ws?.readyState === 1 && this.vivo && !this.espera) this.ws.send(JSON.stringify({ tipo: 'entrada', dados: d })); };
       const soltar = () => {
         clearTimeout(timerRajada); timerRajada = null;
         if (!rajada) return;
@@ -281,9 +282,19 @@
       return this.inicio?.montar(reiniciar);
     }
     ajustar() {
-      if (this.fechado) return;
+      if (this.fechado || this.espera) return; // redesenhando a gravação: o ajuste vem no fim
       try { this.fit.fit(); } catch (e) { return; }
       if (this.ws?.readyState === 1) this.ws.send(JSON.stringify({ tipo: 'tamanho', cols: this.term.cols, rows: this.term.rows }));
+    }
+    escrever(d) { if (this.espera) this.espera.push(d); else this.term.write(d); }
+    /** O que já saiu, na largura em que foi desenhado; só depois o terminal toma o tamanho do card. */
+    async redesenhar(trechos) {
+      const minha = this.espera = [];
+      await window.Gravacao.reproduzir(this.term, trechos);
+      if (this.fechado || this.espera !== minha) return; // reconectou no meio: a gravação nova assume
+      this.espera = null;
+      this.ajustar();
+      for (const d of minha) this.term.write(d);
     }
     conectar() {
       if (this.fechado) return;
@@ -291,13 +302,14 @@
       this.ws.onopen = () => this.ajustar();
       this.ws.onmessage = (m) => {
         let msg; try { msg = JSON.parse(m.data); } catch (e) { return; }
-        if (msg.tipo === 'saida') this.term.write(msg.dados);
+        if (msg.tipo === 'saida') this.escrever(msg.dados);
+        else if (msg.tipo === 'gravacao') this.redesenhar(msg.trechos);
         else if (msg.tipo === 'vivo') { this.vivo = true; if (this.botao) this.botao.hidden = true; this.ajustar(); }
         else if (msg.tipo === 'parado') { this.vivo = false; if (this.botao) this.montarInicio(false); }
         else if (msg.tipo === 'erro') { notificar({ titulo: t('orq.erroInicio'), texto: msg.texto || '', marca: 'claude', tipo: 'erro' }); }
         else if (msg.tipo === 'encerrado' || msg.tipo === 'fim') {
           this.vivo = false;
-          if (msg.tipo === 'fim') this.term.write(`\r\n\x1b[90m[${t('term.encerrada')}${msg.codigo != null ? ` · ${t('term.codigo', { n: msg.codigo })}` : ''}]\x1b[0m\r\n`);
+          if (msg.tipo === 'fim') this.escrever(`\r\n\x1b[90m[${t('term.encerrada')}${msg.codigo != null ? ` · ${t('term.codigo', { n: msg.codigo })}` : ''}]\x1b[0m\r\n`);
           if (this.botao) this.montarInicio(true);
         }
       };
@@ -1245,7 +1257,7 @@
   }
 
   // ---------- avatares das sessões (pixel, desenhados aqui) ----------
-  // Os mesmos personagens do site: mascote do Claude Code, arco do Antigravity e bloco do OpenCode; o hub é a batuta.
+  // Os mesmos personagens do site: mascote do Claude Code, arco do Antigravity, bloco do OpenCode e hexágono do Codex; o hub é a batuta.
   // Um canvas de 44 px por sessão, reaproveitado entre atualizações. Cada um tem o seu relógio: olha para os lados,
   // pisca e, de vez em quando, pula, acena ou se inclina. Trabalhando, balança mais rápido.
   const avatares = new Map();
@@ -1297,6 +1309,16 @@
       for (const ex of [10, 15]) {
         if (s.pisca) q(x + ex, y + 12, 3, 1, LUZ);
         else { q(x + ex + s.ox, y + 10 + s.oy, 3, 4, LUZ); q(x + ex + s.ox + (s.ox > 0 ? 2 : 0), y + 11 + s.oy, 1, 2, '#151111'); }
+      }
+    },
+    // Codex: o hexágono da marca, com olhos.
+    codex(g, q, s) {
+      const x = 6 + s.dx, y = 5 + s.dy;
+      const meia = (l) => Math.min(16, 4 + 2 * Math.min(l, 16 - l)); // meia largura de cada faixa de 2 px
+      for (let l = 0; l < 17; l++) { const m = meia(l); q(x + 16 - m, y + l * 2, m * 2, 2, '#0c7a60'); if (l > 0 && l < 16) q(x + 18 - m, y + l * 2, m * 2 - 4, 2, l < 3 ? '#3cc49f' : '#10a37f'); }
+      for (const ex of [10, 19]) {
+        if (s.pisca) q(x + ex, y + 18, 3, 1, LUZ);
+        else { q(x + ex + s.ox, y + 14 + s.oy, 3, 6, LUZ); q(x + ex + s.ox + (s.ox > 0 ? 2 : 0), y + 15 + s.oy, 1, 3, OLHO); }
       }
     },
     hub(g, q, s) {

@@ -78,6 +78,12 @@ export function semPipeline(repo) {
   return lista;
 }
 
+/** Minutos até a repetição marcada pelo hub, com 2 de folga para o estágio andar (5 se não há hora). */
+function minutosAte(quando) {
+  const ms = Date.parse(quando) - Date.now();
+  return Number.isFinite(ms) ? Math.max(1, Math.ceil(ms / 60000)) + 2 : 5;
+}
+
 /** Um estágio está rodando agora? (trava com processo vivo) */
 export function estagioRodando(repo, slug) {
   const t = lerTrava(join(repo, 'specs', slug, '.lock'));
@@ -146,7 +152,8 @@ export function pendencias(repo, ausente, { plano = false, comDono = false } = {
     if (semEstagio && ['rodando', 'bloqueado', 'esgotado'].includes(d.estado)) continue; // o hub recusaria: espera o dono
     if (d.estado === 'rodando') itens.push({ slug: d.slug, situacao: `rodando · ${d.estagio} · tentativa ${d.tentativa_build}`, instrucao: `rode o próximo estágio: HUB stage ${d.slug} (em segundo plano) e acompanhe` });
     else if (d.estado === 'aguardando_aprovacao') itens.push({ slug: d.slug, situacao: 'aguardando a sua aprovação', instrucao: `aplique a skill aprovar e rode HUB approve ${d.slug} --rubrica ... ou HUB reject ${d.slug} --gaps ...` });
-    else if (d.estado === 'aguardando_infra') itens.push({ slug: d.slug, situacao: `aguardando ambiente até ${d.infra?.proxima || 'nova tentativa'}`, instrucao: `o hub repete sozinho às ${d.infra?.proxima || 'na próxima verificação'}; não aja` });
+    // `espera`: não há o que fazer agora. O gancho de parada pede o despertador uma vez e deixa o turno acabar.
+    else if (d.estado === 'aguardando_infra') itens.push({ slug: d.slug, espera: true, situacao: `aguardando ambiente até ${d.infra?.proxima || 'nova tentativa'}`, instrucao: `o hub repete sozinho às ${d.infra?.proxima || 'na próxima verificação'}; não aja no estágio. Agende HUB despertar --em +${minutosAte(d.infra?.proxima)}m --nota "conferir ${d.slug} depois da repetição do hub" e encerre o turno` });
     else if (d.estado === 'bloqueado' && d.revisao_teto) { if (comDono) itens.push({ slug: d.slug, doDono: true, situacao: (d.revisao_teto.config ? `teto de falhas de configuração: ${d.motivo || ''}` : `teto de rodadas de revisão: ${d.motivo || ''}`).trim(), instrucao: d.revisao_teto.config ? `é do dono (aviso na caixa dele): não rode retomar; diga a ele numa mensagem só o que está errado na configuração (gaps_config no pipeline.json) e rode ${pararCmd}` : `é do dono (checklist aberta na caixa dele): não rode retomar; mande a ele a checklist numa mensagem só e rode ${pararCmd}` }); }
     else if (['bloqueado', 'esgotado'].includes(d.estado) && pendenciaNegacao(repo, d.slug)) { if (comDono) { const n = pendenciaNegacao(repo, d.slug); itens.push({ slug: d.slug, doDono: true, situacao: `${n.papel} negado 3 vezes pela política (${n.regra}: ${n.alvo})`, instrucao: `é do dono: o limite de escrita do papel (team.json → limites.gerados, protegidos) só ele muda; não amplie nem contorne. Mande a ele uma mensagem só com o papel, a regra e o caminho e rode ${pararCmd}` }); } }
     else if (d.estado === 'bloqueado') itens.push({ slug: d.slug, situacao: `bloqueada: ${d.motivo || 'sem motivo'}`, instrucao: `analise o motivo; se der para resolver (tarefa ambígua, infra passageira), ajuste e rode HUB retomar ${d.slug}; se não der, rode ${pararCmd}` });

@@ -17,11 +17,19 @@ export function lerSessaoCanal({ cwd = process.cwd(), home = homedir() } = {}) {
   try { return lerJson(arqSessao(cwd, home), { sessoes: [] }).sessoes || []; } catch { return []; }
 }
 
-export function registrarSessaoCanal({ cwd, runDir, papel, token, home = homedir() }) {
+/** O processo do hub que registrou a sessão ainda existe? Registro sem pid (versão antiga) fica: não dá para saber. */
+const hubVivo = (s) => { if (!Number.isInteger(s.pid)) return true; try { process.kill(s.pid, 0); return true; } catch (e) { return e.code !== 'ESRCH'; } };
+
+/**
+ * Registra a sessão do agente na pasta. O hub que morreu no meio (queda, processo encerrado) não tira o registro dele; com
+ * dois na mesma pasta o canal não sabe de quem é a entrega e oferece zero ferramentas ao agente. Por isso o registro novo leva
+ * o pid do hub e tira os de hub morto. A limpeza é aqui, no hub, e não na leitura: o servidor do canal pode rodar isolado.
+ */
+export function registrarSessaoCanal({ cwd, runDir, papel, token, home = homedir(), pid = process.pid }) {
   const arq = arqSessao(cwd, home);
   comTrava(arq, () => {
-    const sessoes = lerSessaoCanal({ cwd, home }).filter((s) => s.token !== token);
-    sessoes.push({ runDir, papel, token, desde: new Date().toISOString() });
+    const sessoes = lerSessaoCanal({ cwd, home }).filter((s) => s.token !== token && hubVivo(s));
+    sessoes.push({ runDir, papel, token, pid, desde: new Date().toISOString() });
     gravarJson(arq, { sessoes }, { privado: true });
   }, { esperar: true });
   return arq;

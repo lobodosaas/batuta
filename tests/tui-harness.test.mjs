@@ -367,7 +367,17 @@ test('Codex num card pequeno: "esc to interrupt" antigo seguido do rodapé livre
   assert.equal(r.res.ok, true, JSON.stringify(r.res));
 });
 
+// Medido na fundação do projeto de teste (arquiteto, 120 colunas): nem o rodapé foi redesenhado. O hook Stop avisou o fim do turno.
+for (const motor of ['codex', 'claude']) {
+  test(`${motor}: o aviso de fim de turno vale mais que a tela`, { timeout: 60000 }, async () => {
+    const telaFinal = 'Working(30s  •esc to interrupt)  └ Tip: Use /agents · Running hook4 tol calls';
+    const r = await rodarFake({ motor, cenario: { ...(motor === 'codex' ? { codex180: true } : {}), telaFinal, entregar: 'resposta', resultado: RESULTADO_REV }, espera: 20 });
+    assert.equal(r.res.ok, true, JSON.stringify(r.res));
+  });
+}
+
 test('telaOcupada: vale o que foi desenhado por último', () => {
+  assert.equal(telaOcupada('Working (30s • esc to interrupt) Running hook  Worked for 36s  •20:29', TELA.codex), false);
   const { codex, claude } = TELA;
   assert.equal(telaOcupada('? for shortcuts … esc to interrupt', codex), true);
   assert.equal(telaOcupada('esc to interrupt … ? for shortcuts', codex), false);

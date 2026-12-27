@@ -13,7 +13,7 @@ import { registrarSessaoCanal } from '../plugin/hub/lib/canal-sessao.mjs';
 
 const MCP = fileURLToPath(new URL('../plugin/hub/mcp-batuta.mjs', import.meta.url));
 const temp = () => mkdtempSync(join(tmpdir(), 'agy-canal-sf-'));
-const pidMorto = () => spawnSync(process.execPath, ['-e', '']).pid;
+const pidMorto = () => spawnSync(process.execPath, ['-e', ''], { windowsHide: true }).pid;
 const ambiente = (home) => {
   const env = { ...process.env, HOME: home, USERPROFILE: home };
   for (const k of ['BATUTA_RUN_DIR', 'BATUTA_PAPEL', 'BATUTA_CWD', 'BATUTA_TOKEN', 'AGY_SDLC_ORQ_TOKEN']) delete env[k];

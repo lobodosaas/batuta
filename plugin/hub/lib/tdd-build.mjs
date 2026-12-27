@@ -3,8 +3,8 @@
 //     trava contra teste enfraquecido (test-guard.mjs) sobre o diff da demanda. Determinístico, antes do verify e da revisão.
 //  2. suiteDeAceite: roda `team.qualidade.cmd` na raiz da integração (o cmd é relativo à raiz, como o verify.cmd) e, se quebrar,
 //     aponta a story dona do teste. Suíte que não executou nenhum teste nunca conta como verde.
-import { mkdirSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { existsSync, mkdirSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
 import { git } from './git.mjs';
 import { gapsDaSuiteDeAceite } from './regressao.mjs';
 import { checarTestes, conferirTesteJunto, semTesteDoDono } from './test-guard.mjs';
@@ -71,6 +71,19 @@ export function placarDe(texto) {
   return pass === null ? {} : { placar: `${pass}/${pass + (fail ?? 0)}` };
 }
 
+const MARCA_ARQUIVOS = '{arquivos}';
+// O mesmo critério de nome do estágio aceite (aceite.mjs): arquivo de teste tem "test", "spec" ou "aceite" no nome.
+const NOME_DE_TESTE = /test|spec|aceite|accept/i;
+const entreAspas = (a) => (/^[\w./-]+$/.test(a) ? a : `"${a.replace(/(["\\$`])/g, '\\$1')}"`);
+
+/** Testes da pasta de aceite na integração (versionados e novos, sem os ignorados), em ordem: o que `{arquivos}` vira no build. */
+export function testesDaPastaDeAceite(wt, pasta) {
+  const p = norm(pasta).replace(/\/$/, '');
+  if (!p || p === '.') return [];
+  const lista = linhas(git(wt, ['-c', 'core.quotepath=off', 'ls-files', '--cached', '--others', '--exclude-standard', '--', p], { permitirFalha: true })).map(norm);
+  return [...new Set(lista)].filter((f) => NOME_DE_TESTE.test(basename(f)) && existsSync(join(wt, f))).sort();
+}
+
 /**
  * Suíte de aceite inteira na integração. `rodar(cwd, verify, log)` é o rodarVerifyAsync do stages (trava por máquina incluída).
  * Devolve `null` (passou, ou sem `qualidade`) ou o resultado do estágio (`fail` com gaps; `erro` de ambiente).
@@ -80,7 +93,20 @@ export async function suiteDeAceite({ wt, base, tocados, team, log, rodar, event
   if (!q?.cmd || !String(q.cmd).trim()) { evento({ estado: 'pulado', motivo: 'team.json sem qualidade.cmd' }); return null; }
   // F15: o cmd do team.json é relativo à raiz do worktree (um glob "tests/aceite/**" não acha nada com cwd na pasta).
   const cwd = wt;
-  const verify = { ...(team.verify || {}), cmd: q.cmd, ...(q.timeout_s ? { timeout_s: q.timeout_s } : {}) };
+  // O cmd em forma de modelo (`node --test {arquivos}`, o que o adopt sugere) roda aqui com todos os testes da pasta de aceite:
+  // a palavra {arquivos} nunca vai ao shell como está (o node respondia "Could not find '{arquivos}'" e o build reprovava).
+  let cmd = q.cmd;
+  if (cmd.includes(MARCA_ARQUIVOS)) {
+    const pasta = norm(q.pasta).replace(/\/$/, '');
+    if (!pasta || pasta === '.') {
+      evento({ estado: 'config', motivo: 'qualidade.cmd usa {arquivos} sem qualidade.pasta', comando: q.cmd });
+      return resultadoDeConfig({ motivo: `a suíte de aceite do team.json não roda (${q.cmd}): o comando usa {arquivos} e falta qualidade.pasta`, gaps: [{ descricao: `team.json → qualidade.cmd ("${q.cmd}") usa {arquivos}, que no build vira a lista dos testes de qualidade.pasta, e o team.json não tem qualidade.pasta. Preencha qualidade.pasta (ex.: "tests/aceite") e rode retomar. Não é culpa do dev.` }] });
+    }
+    const testes = testesDaPastaDeAceite(wt, pasta);
+    if (!testes.length) { evento({ estado: 'pulado', motivo: `a pasta de aceite ${pasta} não tem teste: não há suíte para rodar`, comando: q.cmd }); return null; }
+    cmd = cmd.split(MARCA_ARQUIVOS).join(testes.map(entreAspas).join(' '));
+  }
+  const verify = { ...(team.verify || {}), cmd, ...(q.timeout_s ? { timeout_s: q.timeout_s } : {}) };
   delete verify.pastas;
   try { mkdirSync(dirname(log), { recursive: true }); } catch { /* o log é só diagnóstico */ }
   let v = await rodar(cwd, verify, log);

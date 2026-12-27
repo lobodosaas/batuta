@@ -73,6 +73,53 @@ test('destino que não dá para ler (variável sem valor, substituição, curing
   }
 });
 
+test('desvios achados na revisão de segurança: destino que uma leitura por regex não via continua negado', () => {
+  for (const cmd of [
+    // redirecionamentos colados, com descritor, com clobber, os dois canais, ida e volta
+    `echo a >${tmp}/a>tests/aceite/x.mjs`,
+    `echo a 1>tests/aceite/x.mjs >${tmp}/a`,
+    `echo a &>tests/aceite/x.mjs >${tmp}/a`,
+    `echo a >& tests/aceite/x.mjs >${tmp}/a`,
+    `echo a >| ${wt}/tests/aceite/x.mjs`,
+    `echo a >! ${wt}/tests/aceite/x.mjs`,
+    `echo a > ${tmp}/a <> ${wt}/tests/aceite/x.mjs`,
+    // argumento do escritor depois de um redirecionamento
+    `echo a | tee > ${tmp}/a ${wt}/tests/aceite/x.mjs`,
+    `echo a | tee ${tmp}/a 2>/dev/null ${wt}/tests/aceite/x.mjs`,
+    // aspas e barra de escape
+    `echo a > ${tmp}/a; te\\e ${wt}/tests/aceite/x.mjs`,
+    `echo a > ${tmp}/a; c""p ${tmp}/a ${wt}/tests/aceite/x.mjs`,
+    `echo a > ${wt}/tests/ac\\eite/x.mjs; ls tests/aceite`,
+    // variável redefinida de um jeito que a leitura simples não acompanha
+    `D=${tmp}; printf -v D ${wt}/tests/aceite; echo x > $D/x.mjs`,
+    `D=${tmp}; readonly D=${wt}/tests/aceite; echo x > $D/x.mjs`,
+    `D=${tmp}; true && D=${wt}/tests/aceite; echo x > $D/x.mjs`,
+    `D=${tmp}; if true; then D=${wt}/tests/aceite; fi; echo x > $D/x.mjs`,
+    `D=${tmp}; D+=/../integracao/tests/aceite; echo x > $D/x.mjs`,
+    `echo x > \${D:=${wt}/tests/aceite}/x.mjs`,
+    `D="${tmp}/a ${wt}/tests/aceite/x.mjs"; touch $D`,
+    // subir de pasta, bloco, subshell, heredoc, código inline, opção que grava, comando fora da lista
+    `echo x > ${tmp}/../../../../agy-wt/integracao/tests/aceite/x.mjs`,
+    `{ echo x > ${tmp}/a; }; ls tests/aceite`,
+    `(echo x > ${tmp}/a); ls tests/aceite`,
+    `cat > ${tmp}/a <<EOF\ntests/aceite\nEOF`,
+    `node -e "require('fs').writeFileSync('tests/aceite/x.mjs','')" > ${tmp}/a`,
+    `node --test --test-reporter-destination=tests/aceite/x.mjs > ${tmp}/a`,
+    `node gera.mjs tests/aceite/x.mjs > ${tmp}/a`,
+    `dd of=tests/aceite/x.mjs > ${tmp}/a`,
+  ]) {
+    const d = shell(cmd, 'dev', { escrita: [wt] });
+    assert.equal(d.decisao, 'negar', cmd);
+  }
+});
+
+test('leitura e execução sem gravar em arquivo seguem livres, mesmo com comando fora da lista', () => {
+  for (const cmd of ['git diff tests/aceite 2>/dev/null', 'git log --oneline -- tests/aceite 2>&1', 'node --test tests/aceite/soma.test.mjs 2>>/dev/null', 'node --test tests/aceite/soma.test.mjs &> /dev/null', 'node --test tests/aceite/soma.test.mjs >&2']) {
+    const d = shell(cmd, 'dev', { escrita: [wt] });
+    assert.equal(d.decisao, 'permitir', `${cmd} → ${d.regra}`);
+  }
+});
+
 test('a negação por shell diz o que barrou e como seguir, em vez de mandar usar o navegador', () => {
   const d = shell('node --test tests/aceite/soma.test.mjs > $SAIDA/a.log');
   assert.equal(d.regra, 'aceite-protegido');

@@ -47,6 +47,25 @@ test('sugestão de plugin LSP: o card não pede o dono, mas a mensagem automáti
   ctx.tela = LSP; assert.equal(e.estado().precisaDoDono, false, 'sugestão nova conta do zero');
 });
 
+// Como o Claude Code escreve de verdade: palavra, movimento do cursor, palavra. Sem os espaços depois de tirar o ANSI.
+const semEspaco = (t) => t.split('\n').map((l) => l.trim().split(/ +/).join('')).join('\n');
+const RETIDA = 'Held message from another session\n Another Claude session sent a message\n Deliver by default: /config\n ❯ Deny — drop it and tell the sender it was declined\n   Deliver this message to Claude\n ctrl+x a to always deliver › · esc to cancel';
+
+test('menu do Claude Code escrito com movimento de cursor é pergunta aberta: card em atenção e nada colado', () => {
+  for (const [nome, tela] of [['mensagem retida', RETIDA], ['permissão', PERMISSAO], ['menu numerado', 'Qual?\n❯ 1. Sim\n 2. Não']]) {
+    const s = estadoCom(semEspaco(tela)).e.estado();
+    assert.equal(s.pergunta, true, nome);
+    assert.equal(s.precisaDoDono, true, nome);
+  }
+  const lsp = estadoCom(semEspaco(LSP)).e.estado();
+  assert.deepEqual([lsp.pergunta, lsp.precisaDoDono], [true, false], 'a sugestão de LSP continua passageira');
+});
+
+test('menu já respondido que ficou na tela não segura o orquestrador', () => {
+  for (const rodape of ["❯ \n don't ask on (shift+tab to cycle)", '❯ \n ? for shortcuts', '❯ \n bypass permissions on']) assert.equal(estadoCom(semEspaco(`${RETIDA}\n${rodape}`)).e.estado().pergunta, false, rodape);
+  assert.equal(estadoCom('❯ escreva aqui').e.estado().pergunta, false);
+});
+
 test('pergunta de permissão pede o dono na hora, inclusive depois de uma sugestão de LSP', () => {
   assert.equal(estadoCom(PERMISSAO).e.estado().precisaDoDono, true);
   assert.equal(perguntaPassageira(`${LSP}\n${PERMISSAO}`), false);

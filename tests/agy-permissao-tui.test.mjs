@@ -114,6 +114,12 @@ test('log sem o pedido (o agente grava na pasta dele): a tela mostra o menu, e a
   assert.equal(r.ok, false);
 });
 
+test('pedido de MCP ou de arquivo na tela, sem linha no log: a cutucada também não dá Enter', { timeout: 120000 }, async () => {
+  const { st } = await comPedido('node --test', { semLog: true, semEvento: 0.1, menu: 'Allow calling this tool?\n> 1. Yes' });
+  assert.deepEqual(st.teclas, []);
+  assert.equal(st.textos.length, 1);
+});
+
 test('menu que o hub não reconhece: não aperta nada e avisa o dono', { timeout: 120000 }, async () => {
   const { r, st, eventos } = await comPedido('node --test', { menu: '> A. Outra coisa' });
   assert.deepEqual(st.teclas, []);

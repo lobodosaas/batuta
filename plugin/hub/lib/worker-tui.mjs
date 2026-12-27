@@ -430,13 +430,16 @@ async function rodarSessaoTui(o, estudio, info) {
   const tecla = (dados) => api('/api/pty/escrever', { id: ptyId, dados }).catch(() => {});
   const resolvidos = new Set(); // passos que o hub já respondeu: o texto do menu ainda pode estar na cauda da tela
   /**
-   * Há pedido aberto? Pelo log, ou pela tela com um comando ainda sem resultado na transcrição: o log fica onde o agente grava,
-   * então "sem pedido" no log não basta para dar Enter.
+   * Há pedido aberto? Pelo log, ou pela tela com uma chamada ainda sem resultado na transcrição (comando, MCP ou arquivo): o log
+   * fica onde o agente grava, então "sem pedido" no log não basta para dar Enter. Tela que não deu para ler conta como aberto.
    */
   const pedidoAberto = async () => {
     if (harness) return false;
     if (passoPedido() !== null) return true;
-    return comandosPendentes(transcript()).some((c) => c.cmd !== null && !resolvidos.has(c.passo)) && MENU_DE_COMANDO.test(((await tela()).tela || '').slice(-3000));
+    if (!comandosPendentes(transcript()).some((c) => !resolvidos.has(c.passo))) return false;
+    const t = await tela();
+    const cauda = (t.tela || '').slice(-3000);
+    return t.vivo === null || MENU_DE_COMANDO.test(cauda) || PERGUNTA.test(cauda);
   };
   const pedidosVistos = new Map(); // passo → { voltas, registrado }: a transcrição e a tela podem chegar depois do log
   const VOLTAS_DO_PEDIDO = 4;
@@ -510,7 +513,7 @@ async function rodarSessaoTui(o, estudio, info) {
     // run começa depois dele (salvo no sessao.json pelo fechar), sem trocar de novo nem repetir o resto do lote.
     for (const c of ctl.slice(sessao.controleLidos)) {
       // Mensagem e cutucada esperam a decisão do pedido de permissão aberto (enviar() não cola nada com ele na tela).
-      if (['mensagem', 'cutucar'].includes(c.acao) && passoPedido() !== null) break;
+      if (['mensagem', 'cutucar'].includes(c.acao) && await pedidoAberto()) break;
       sessao.controleLidos++;
       anexarJsonl(eventos, { tipo: 'controle', acao: c.acao, texto: c.texto || '' });
       if (c.acao === 'mensagem' && c.texto) await enviar(`Orientação do orquestrador: ${String(c.texto).slice(0, 4000)}\nContinue a MESMA tarefa considerando isso. ${LEMBRETE_ENTREGA}`, 'orientação do orquestrador');

@@ -19,6 +19,8 @@ import { limparVolta, marcarVolta, registrarResultado, seguirNaVolta, TESTE_GLOB
 
 /** Vezes que o dev pode devolver o teste de aceite ao papel qualidade (reportar_bloqueio) antes de a demanda bloquear (E5/T7). */
 export const MAX_VOLTAS_ACEITE = 2;
+/** Vezes que o dev de bug pode devolver o teste de reprodução ao estágio reproduzir antes de a demanda bloquear. */
+export const MAX_VOLTAS_REPRODUCAO = 2;
 
 export const ADW = {
   feature: ['build', 'review', 'e2e', 'document', 'aprovar'],
@@ -276,6 +278,12 @@ export function transicionar(repo, p, team, r) {
     p.voltas_aceite = (p.voltas_aceite || 0) + 1;
     if (p.voltas_aceite > MAX_VOLTAS_ACEITE) { p.estado = 'bloqueado'; p.motivo = `o dev contestou o teste de aceite ${p.voltas_aceite} vezes: ${r.motivo}`; }
     else { p.estagio = 'aceite'; p.estado = 'rodando'; p.gaps_aceite = (r.gaps || []).map((g) => ({ ...g })); delete p.motivo; }
+  } else if (r.voltar_reproducao && p.estagios.includes('reproduzir')) {
+    // O dev de bug contestou o teste de reprodução congelado (erro que só o verify pega): volta ao reproduzir e ele reescreve
+    // o teste. Não gasta tentativa de build. Passou do teto, a demanda bloqueia (o orquestrador ou o dono decide).
+    p.voltas_reproducao = (p.voltas_reproducao || 0) + 1;
+    if (p.voltas_reproducao > MAX_VOLTAS_REPRODUCAO) { p.estado = 'bloqueado'; p.motivo = `o dev contestou o teste de reprodução ${p.voltas_reproducao} vezes: ${r.motivo}`; }
+    else { p.estagio = 'reproduzir'; p.estado = 'rodando'; p.gaps_reproducao = (r.gaps || []).map((g) => ({ ...g })); delete p.motivo; }
   } else if (r.ambiente) {
     if (r.resultado === 'fail') {
       p.estagio = 'build'; p.estado = 'rodando';

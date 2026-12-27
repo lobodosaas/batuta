@@ -1139,7 +1139,7 @@ export async function iniciarEstudio(repo, porta = 4710, { novoToken = false, pa
   // Sem demanda o card do orquestrador é fixo ("pronto para planejar"); pergunta aberta na TUI (Trust this folder?, sandbox, permissão) vale mais.
   const comPerguntaDoOrq = (g) => {
     const o = g.nos.find((x) => x.id === 'orq');
-    if (o && orq.vivo && orqEstado.estado().pergunta) { o.estado = 'atencao'; o.statusChave = 'atencao'; o.status = 'precisa de você'; }
+    if (o && orq.vivo && orqEstado.estado().precisaDoDono) { o.estado = 'atencao'; o.statusChave = 'atencao'; o.status = 'precisa de você'; }
     return g;
   };
   const comTerminais = (g) => {
@@ -1149,7 +1149,7 @@ export async function iniciarEstudio(repo, porta = 4710, { novoToken = false, pa
       o.perfil = orq.vivo ? (orq.perfil || null) : (lerRegOrq().perfil || null);
       o.perfilRotulo = o.perfil ? rotuloDe(o.perfil) : null;
       if (!orq.vivo) { o.estado = 'fila'; o.statusChave = 'parado'; o.status = 'parado'; }
-      else if (orqEstado.estado().pergunta) { o.estado = 'atencao'; o.statusChave = 'atencao'; o.status = 'precisa de você'; } // pergunta aberta na TUI (confiança da pasta, permissão): espera o dono
+      else if (orqEstado.estado().precisaDoDono) { o.estado = 'atencao'; o.statusChave = 'atencao'; o.status = 'precisa de você'; } // pergunta aberta na TUI (confiança da pasta, permissão): espera o dono
       else if (orqOcupado() || ocupado(orq)) { o.estado = 'ativo'; o.statusChave = 'ativo'; o.status = 'trabalhando'; }
       else if (o.statusChave === 'ok') { o.estado = 'monitorando'; o.statusChave = 'monitorando'; o.status = 'monitorando'; } // terminal aberto e quieto: esperando
     }

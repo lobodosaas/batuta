@@ -129,6 +129,23 @@ test('W2: lerNode sobre TAP: asserção, arquivo que não carrega e zero testes'
   assert.equal(lerNode('TAP version 13\n1..0\n# tests 0\n').veredito, 'invalido');
 });
 
+// Medido nas demandas c3a, c3b e c3d do projeto de teste: a qualidade escreveu a asserção certa, a mensagem citava o código do erro
+// de import e o hub a recusava como "import quebrado", gastando uma tentativa de aceite.
+const COM_CODIGO = "import test from 'node:test'; import assert from 'node:assert/strict';\nasync function carregar() { try { return (await import('../../src/novo.mjs')).criar; } catch (e) { assert.fail(`o ponto de entrada src/novo.mjs deve existir e exportar criar (${e.code})`); } }\ntest('A1', async () => { const criar = await carregar(); assert.equal(criar(), 1); });\n";
+test('W2: asserção cuja mensagem cita ERR_MODULE_NOT_FOUND é vermelho válido (saída de texto)', () => {
+  const r = rodar({ [A]: COM_CODIGO }, 'node --test "tests/aceite/**/*.test.mjs"');
+  assert.equal(r.ok, true, r.motivo);
+  assert.equal(rodar({ [A]: COM_CODIGO }).ok, true);
+});
+
+test('W2: asserção num arquivo não esconde o import quebrado de outro', () => {
+  const r = rodar({ [A]: COM_CODIGO, 'tests/aceite/b.test.mjs': "import test from 'node:test'; import { x } from 'pacote-que-nao-existe-xyz';\ntest('b', () => x());\n" }, 'node --test "tests/aceite/**/*.test.mjs"');
+  assert.equal(r.ok, false);
+  assert.equal(r.tipo_vermelho, 'import');
+  const juntos = "✖ A1 (1ms)\n\n✖ failing tests:\n\ntest at a.test.mjs:1:1\n✖ A1 (1ms)\n  AssertionError [ERR_ASSERTION]: falta src/x.mjs (ERR_MODULE_NOT_FOUND)\n      at f (a.mjs:1:1) {\n    code: 'ERR_ASSERTION'\n  }\n\ntest at b.test.mjs:1:1\n✖ B1 (1ms)\n  Error [ERR_MODULE_NOT_FOUND]: Cannot find package 'pacote-x' imported from /r/b.test.mjs\n";
+  assert.equal(lerNode(juntos).tipo, 'import');
+});
+
 test('W2: pytest: asserção é aceita; erro de coleta, import, sintaxe e zero testes reprovam', () => {
   const ass = '============ FAILURES ============\n____ test_triplo ____\n    def test_triplo():\n>       assert dobro(2) == 6\nE       assert 4 == 6\n\ntests/aceite/test_a.py:3: AssertionError\n1 failed in 0.02s\n';
   assert.equal(lerPytest(ass).veredito, 'assercao');

@@ -6,8 +6,9 @@ import { dentro, norm } from './util.mjs';
 import { comandoDeRedeLocal } from './rede-local.mjs';
 import { motivoDeNegar } from './gerente-escrita.mjs';
 import { regraDeTestePesado } from './teste-pesado.mjs';
-import { casaLiteral, casaSemAspas, indirecaoDeAgente } from './shell-literal.mjs';
+import { casaLiteral, casaSemAspas, indirecaoDeAgente, normalizarShell } from './shell-literal.mjs';
 import { DESTINO_NULO, SEPARADOR, lexar } from './shell-lexar.mjs';
+import { gravaNaPastaPorShell } from './shell-destinos.mjs';
 import { violaLimite, ehNomeDoResultadoDoRun, ehResultadoDoProprioRun, temTravessia } from './limite-papel.mjs';
 import { analisarNomeDiretoAgy, nomeDiretoDoPedido, ehCanalBatutaDireto } from './nome-mcp.mjs';
 import { escritaDoOrquestrador, shellDoOrquestrador } from './politica-orq.mjs';
@@ -49,7 +50,11 @@ const NEGAR_COMANDO = [
   // Segredos e rotas de controle do Estúdio: nenhum agente lê o token nem fala com o orquestrador por fora.
   /(estudio-servidor|opencode-servidor)\.json|\.agy-sdlc[\\/](portal|avisos)\.json|x-(estudio|portal)-token|\/api\/(orq|pty|vigia|token[\\/]trocar)\b/i,
   SEGREDO_NO_COMANDO,
-  /\b(format|diskpart|shutdown|reg\s+(add|delete)|bcdedit|takeown|icacls|setx)\b/i,
+  /\b(diskpart|Format-Volume|Clear-Disk|shutdown|reg\s+(add|delete)|bcdedit|takeown|icacls|setx)\b/i,
+  // `format` na posição de comando, com qualquer argumento, ou seguido de unidade em qualquer lugar: a opção `git log --format=...`
+  // e a palavra num argumento de outro comando não formatam disco.
+  /(?:^|[;&|(\n`{]|\bcmd(?:\.exe)?\s+\/[ck])\s*["']?(?:[^\s"';&|]*[\\/])?format(?:\.com|\.exe)?["']?(?=\s|$)/i,
+  /(^|[\s;&|(`'"\\/])format(\.com|\.exe)?["']?\s+(\/\S+\s+)*["']?([a-z]:|\\\\)/i,
   BLOQUEAR_REDE,
   /\bnpm\s+(publish|login|adduser|token)\b/i,
   /\b(ssh|scp|sftp)\s/i,
@@ -101,8 +106,47 @@ function ehSegredo(p, cwd) {
   try { return SEGREDO.test(realpathSync(abs)); } catch { return false; }
 }
 
-// O reviewer só lê: não escreve por redirecionamento do shell (2>&1, >/dev/null e > NUL continuam livres).
-const ESCREVE_POR_SHELL = /(^|[^\d&>])>>?\s*(?!&|\/dev\/null\b|nul\b|\$null\b)[^\s|&;]|\b(Set-Content|Add-Content|Out-File|New-Item|Copy-Item|Move-Item|tee|mv|cp|touch|mkdir)\b|\bsed\s+-i/i;
+// O reviewer só lê: não escreve por shell (2>&1, >/dev/null e > NUL continuam livres).
+const COMANDO_QUE_GRAVA = /\b(Set-Content|Add-Content|Out-File|New-Item|Copy-Item|Move-Item|tee|mv|cp|touch|mkdir)\b|\bsed\s+-i/i;
+// Isenção só com a palavra inteira: `>&1x` e `> nul.txt` gravam arquivo.
+// Separador é só o do shell: \r, \f e espaço Unicode fazem parte do nome do arquivo, embora o \s do JavaScript os aceite.
+const FIM_DA_PALAVRA = String.raw`(?=[ \t\n;|&)]|$)`;
+const NULOS = String.raw`\/dev\/null|nul`;
+/** A palavra inteira é `alvo`? `aberta`: aspa já aberta antes do operador (`bash -c "x 2>&1"`), a única que pode fechar no fim. */
+const soIsto = (alvo, aberta) => new RegExp(String.raw`^(["']?)(?:${alvo})\1${aberta ? `${aberta}?` : ''}${FIM_DA_PALAVRA}`, 'i');
+/** Aspa aberta no fim do texto; '' se nenhuma, ou se há construção em que contar aspas não basta (substituição, comentário, heredoc). */
+function aspaAberta(texto) {
+  if (/\$[({'"]|`|#|<</.test(texto)) return '';
+  let a = '';
+  for (let i = 0; i < texto.length; i++) {
+    const c = texto[i];
+    if (c === '\\' && a !== "'") i++;
+    else if (a) { if (c === a) a = ''; } else if (c === '"' || c === "'") a = c;
+  }
+  return a;
+}
+/** Algum redirecionamento de saída vai para arquivo? Vê todas as formas: >, >>, N>, &>, >&, >| e as do zsh (>!, >&|, >>&!). */
+function redirecionaParaArquivo(cmd, powershell) {
+  // $null só é destino nulo no PowerShell, e se o comando não fala dele em outro lugar; em bash e zsh é uma variável qualquer.
+  const nulos = powershell && !/null/i.test(cmd.replace(/\/dev\/null/gi, '').replace(/>[ \t]*\$null/gi, '')) ? String.raw`${NULOS}|\$null` : NULOS;
+  for (const m of cmd.matchAll(/&?>+&?[|!]?[ \t\n]*/g)) {
+    const resto = cmd.slice(m.index + m[0].length);
+    if (!resto || /^[|&;]/.test(resto)) continue;
+    const aberta = aspaAberta(cmd.slice(0, m.index));
+    if (m[0].trim() === '>&' && soIsto(String.raw`\d+|-`, aberta).test(resto)) continue;
+    if (soIsto(nulos, aberta).test(resto)) continue;
+    return true;
+  }
+  return false;
+}
+/**
+ * O comando grava em arquivo por shell? Um detector só para todas as regras que barram a gravação. `ferramenta`: a do pedido;
+ * no Windows o Bash do Claude Code é o Git Bash, e as outras ferramentas de shell são PowerShell.
+ */
+function escrevePorShell(cmd, ferramenta = '') {
+  const powershell = process.platform === 'win32' && !/bash/i.test(ferramenta);
+  return casaLiteral(COMANDO_QUE_GRAVA, cmd) || redirecionaParaArquivo(cmd, powershell) || redirecionaParaArquivo(normalizarShell(cmd), powershell);
+}
 
 // O plano.html só muda pelo hub (`marcar`): nenhum agente escreve nele, por ferramenta de arquivo ou pelo shell. O caminho é
 // normalizado antes de comparar (`..`, contrabarra, espaço ou ponto no fim, fluxo ::$DATA, nome curto PLANO~1.HTM, caixa).
@@ -327,6 +371,7 @@ export function decidir(req, ctx) {
   }
   let decisao = 'negar';
   let regra = 'padrao-negar';
+  let motivoDaRegra = ''; // o porquê específico da negação, quando o texto genérico da regra enganaria o agente
   let alvo = ps.join(', ');
   const proprioRun = podeExcecaoResultado(kind, nome) && ehResultadoProprio(ctx, ps, crus);
 
@@ -370,7 +415,7 @@ export function decidir(req, ctx) {
     else if (casaLiteral(CRIAR_LINK, cmd)) regra = 'criar-link-proibido';
     else if (dockerCompose && ctx.docker !== true) regra = 'docker-desligado';
     else if (SO_LEITURA.has(ctx.papel) && casaLiteral(/\b(npm|pnpm|yarn)\s+(i|install|add)\b/i, cmd)) regra = 'reviewer-nao-instala';
-    else if (SO_LEITURA.has(ctx.papel) && casaLiteral(ESCREVE_POR_SHELL, cmd)) regra = 'reviewer-nao-escreve-por-shell';
+    else if (SO_LEITURA.has(ctx.papel) && escrevePorShell(cmd, nome)) regra = 'reviewer-nao-escreve-por-shell';
     else if (ctx.papel === 'gerente' && casaLiteral(/\bgit(?:\.exe)?\b/i, cmd) && !GIT_LEITURA_GERENTE.test(cmd)) regra = 'gerente-git-so-leitura';
     else if (ctx.papel === 'gerente' && casaLiteral(/\bagy-hub\b/i, cmd) && !hubDoGerente(cmd, ctx)) regra = 'gerente-hub-fora-da-lista';
     else if (unicaNegacaoRede && comandoDeRedeLocal(cmd, { rede: ctx.rede, cwd: ctx.cwd }).ok) { decisao = 'permitir'; regra = 'rede-local'; }
@@ -431,7 +476,12 @@ export function decidir(req, ctx) {
     // Shell (kind execute, ou o texto do pedido do tester/OpenCode): o que cita o plano só passa se for uma leitura simples.
     const textoDoPedido = comando(tc) || (kind === 'read' || kind === 'search' ? '' : [nome, titulo].sort((x, y) => y.length - x.length)[0]);
     const doShell = !!textoDoPedido && (casaSemAspas(MENCIONA_PLANO, textoDoPedido) || casaLiteral(/\bagy-hub/i, textoDoPedido)) && !LEITURA_UNICA.test(textoDoPedido) && !HUB_DO_TESTER.test(textoDoPedido) && !hubDoGerente(textoDoPedido, ctx);
-    if (doArquivo || doShell) { decisao = 'negar'; regra = 'plano-protegido'; }
+    if (doArquivo || doShell) {
+      decisao = 'negar'; regra = 'plano-protegido';
+      // Nada do plano no comando, só o próprio worktree junto de um `..` (um `cat <<EOF` com `import '../../src/x.mjs'`): o texto da regra não ajudava.
+      const semWorktree = textoDoPedido.replace(/\.agy-sdlc[\\/]+wt[\\/]/gi, '');
+      if (!doArquivo && semWorktree !== textoDoPedido && !casaSemAspas(MENCIONA_PLANO, semWorktree) && !casaLiteral(/\bagy-hub/i, semWorktree)) motivoDaRegra = 'o comando cita o seu worktree (.agy-sdlc/wt) e também um caminho com "..", e o hub não consegue provar que ele fica dentro do worktree. Para gravar arquivo, mesmo com "../" no conteúdo, use a ferramenta de escrita de arquivo; para rodar comando, use caminhos sem "..".';
+    }
   }
 
   // E5/T1: o limite da persona (escreve:/nunca: do frontmatter) soma aos freios acima, que vencem na regra citada
@@ -454,8 +504,13 @@ export function decidir(req, ctx) {
     const naPasta = (x) => re.test(String(x).split('\\').join('/').replace(/::\$data.*$/i, '').replace(/[ .]+$/, '').toLowerCase());
     const escreveAceite = (kind === 'edit' || kind === 'move' || kind === 'delete' || FERRAMENTA_QUE_ESCREVE.test(nome)) && ps.some((p) => naPasta(posix.normalize(String(p).split('\\').join('/'))));
     const textoAceite = comando(tc);
-    const shellAceite = !!textoAceite && reShell.test(textoAceite.split('\\').join('/').toLowerCase()) && casaLiteral(ESCREVE_POR_SHELL, textoAceite);
-    if (escreveAceite || shellAceite) { decisao = 'negar'; regra = 'aceite-protegido'; }
+    // Por shell conta o destino da gravação: rodar a suíte da pasta e guardar o log fora dela passa (o tester do e2e sem app faz
+    // isso). Destino que não dá para ler por inteiro nega, como antes (shell-destinos.mjs).
+    const shellAceite = !!textoAceite && reShell.test(textoAceite.split('\\').join('/').toLowerCase()) && escrevePorShell(textoAceite, nome) && gravaNaPastaPorShell(textoAceite, naPasta);
+    if (escreveAceite || shellAceite) {
+      decisao = 'negar'; regra = 'aceite-protegido';
+      if (shellAceite && !escreveAceite) motivoDaRegra = `o comando cita a pasta da suíte de aceite (${ctx.qualidadePasta}) e grava algo, e o hub não conseguiu confirmar que o destino da gravação fica fora dela. Rodar e ler os testes da pasta pode; gravar nela não. Use só o comando de teste e o log, com o destino por extenso em caminho absoluto fora da pasta (sem curinga, comentário, bloco nem substituição de comando), ou faça a gravação em comando separado, sem citar a pasta.`;
+    }
   }
 
   // W7: nenhum papel de agente escreve na pasta de controle do hub (team.json, registros): uma chave do dono mudada num worktree
@@ -472,12 +527,12 @@ export function decidir(req, ctx) {
     const noArq = (x) => /(^|\/)docs\/arquitetura(\/|$)/.test(String(x).split('\\').join('/').replace(/::\$data.*$/i, '').replace(/[ .]+$/, '').toLowerCase());
     const escreveArq = (kind === 'edit' || kind === 'move' || kind === 'delete' || FERRAMENTA_QUE_ESCREVE.test(nome)) && ps.some((p) => noArq(posix.normalize(String(p).split('\\').join('/'))));
     const textoArq = comando(tc);
-    const shellArq = !!textoArq && /docs[\\/]+arquitetura/i.test(textoArq) && casaLiteral(ESCREVE_POR_SHELL, textoArq);
+    const shellArq = !!textoArq && /docs[\\/]+arquitetura/i.test(textoArq) && escrevePorShell(textoArq, nome);
     if (escreveArq || shellArq) { decisao = 'negar'; regra = 'arquitetura-protegida'; }
   }
 
   const opts = req.options || [];
   const quer = decisao === 'permitir' ? /allow_once/ : /reject_once/;
   const opt = opts.find((o) => quer.test(o.kind || '')) || opts.find((o) => (decisao === 'permitir' ? /allow/ : /reject|deny/).test(`${o.kind} ${o.optionId}`));
-  return { decisao, regra, ferramenta: nome || titulo || kind, alvo, optionId: opt?.optionId ?? null };
+  return { decisao, regra, ferramenta: nome || titulo || kind, alvo, optionId: opt?.optionId ?? null, ...(decisao === 'negar' && motivoDaRegra ? { motivo: motivoDaRegra } : {}) };
 }

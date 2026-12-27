@@ -217,3 +217,24 @@ export function soDocs(wt, base) {
   const documento = (f) => !MD_DE_AGENTE.test(f) && (DOCS_TEXTO.test(f) || MD.test(f) || IMAGEM.test(f));
   return saida.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).filter((f) => !documento(f));
 }
+
+// ---------------------------------------------------------------- refazer a reprodução
+// O hub prova o teste de reprodução só pelo executor de testes e congela o arquivo. Um erro que só o verify do projeto pega
+// (tipos, lint) deixava a demanda sem saída: o verify nunca passava e o dev não podia tocar no teste. A saída é a do teste de
+// aceite (aceite.mjs, contestaAceite): o dev contesta, a demanda volta ao estágio reproduzir e ele reescreve o teste.
+const CITA_REPRODUCAO = /reprodu[cç][aã]o/i;
+
+/** O que o dev lê quando esbarra no teste congelado: o gap do verify e o do teste alterado levam este texto. */
+export const DICA_REPRODUCAO = 'Se o erro está no próprio teste de reprodução (tipos, lint ou outra checagem que só o verify do projeto faz), não o edite: chame reportar_bloqueio com tipo "spec", citando "teste de reprodução" e o erro. A demanda volta ao estágio de reprodução e você reescreve o teste lá.';
+
+/** Dev de demanda bug contestou o teste de reprodução (reportar_bloqueio tipo spec citando a reprodução)? */
+export function contestaReproducao(p, resultadoDoDev) {
+  if (!/^bug(-|$)/.test(p?.adw || '') || !p.reproducao?.teste || !p.estagios?.includes('reproduzir') || resultadoDoDev?.bloqueio_tipo !== 'spec') return false;
+  return CITA_REPRODUCAO.test(String(resultadoDoDev.bloqueio || resultadoDoDev.resumo || ''));
+}
+
+/** Resultado do build que devolve a demanda ao estágio `reproduzir` (transicionar trata `voltar_reproducao`). */
+export function devolverAReproducao(dev, resultadoDoDev, { inicio, run, detalhes }) {
+  const motivo = String(resultadoDoDev.bloqueio || resultadoDoDev.resumo || '').slice(0, 1500);
+  return { resultado: 'fail', voltar_reproducao: true, motivo: `${dev} contestou o teste de reprodução: ${motivo.slice(0, 120)}`, gaps: [{ dono: dev, descricao: `o ${dev} diz que o teste de reprodução está errado: ${motivo}`, origem: dev }], inicio, run, detalhes };
+}

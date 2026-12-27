@@ -197,6 +197,8 @@ export function detectarProjeto(repo) {
     const globs = globsDeTestesJs(repo);
     if (globs.length) { sug.verify = { cmd: `node --test ${globs.map((g) => `"${g}"`).join(' ')}`, timeout_s: 1500 }; evid.push(`verify = ${sug.verify.cmd}: testes node:test sem script de teste no package.json`); }
   }
+  // Projeto sem manifesto nem teste achado (o projeto novo): o verify ficava vazio sem aviso nenhum.
+  if (!sug.verify && !pkg) avisos.push('não achei como verificar o projeto (sem package.json, pyproject.toml, Cargo.toml, go.mod nem teste node:test): verify.cmd fica vazio e o build integra sem rodar teste nem checagem nenhuma. Preencha verify.cmd no team.json assim que o projeto tiver testes, ex.: node --test');
 
   // Run (e2e): pelo framework.
   const temLogin = ['src/app/login', 'app/login', 'src/pages/login.tsx', 'pages/login.tsx', 'src/app/(auth)/login'].some((p) => existsSync(join(repo, p)));

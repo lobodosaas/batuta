@@ -138,8 +138,9 @@ ${fim('dev', resultado)}`;
 }
 
 /** F7: estágio `reproduzir`. O dev escreve só o teste que falha pelo motivo do bug; o hub prova (reproducao.mjs). */
-export function promptReproduzir({ slug, wt, spec, tarefa, resultado, gaps = [], isolado = '' }) {
+export function promptReproduzir({ slug, wt, spec, tarefa, resultado, gaps = [], isolado = '', verify = '', refazer = '' }) {
   const meus = (gaps || []).filter((g) => g && g.descricao);
+  const cmdVerify = String(verify || '').replace(/[`"]/g, '').trim();
   return `# Reprodução do bug — demanda "${slug}"
 
 Pasta de trabalho (seu worktree git): ${wt}
@@ -153,11 +154,15 @@ Esta demanda corrige um bug. Antes de qualquer correção, escreva UM teste auto
 2. Rode o teste e veja ele falhar, pelo motivo do bug (não por erro de sintaxe, import quebrado ou arquivo que não carrega).
 3. Chame a ferramenta reportar_reproducao com "teste" (caminho do arquivo, relativo à sua pasta, sem .. e sem - na frente) e "comando". O comando NÃO é livre: tem que ser exatamente "node --test <arquivo>" (arquivo .mjs, .cjs ou .js)${isolado ? `; para arquivo que não é node, o comando do projeto "${String(isolado).replace(/[`"]/g, '')}" com {arquivos} trocado pelo arquivo` : ''}. O hub monta e roda o comando sozinho, sem shell. Se a ferramenta não existir nesta sessão, chame reportar_bloqueio com tipo "ambiente".
 4. O hub roda o teste 2 vezes no código sem a correção, num worktree limpo, só com o seu arquivo de teste copiado. Ele exige que o teste FALHE nas duas, que a saída cite o arquivo e que o runner relate ao menos 1 caso falhando. Teste que passa lá, que falha só às vezes (Math.random, relógio) ou que nem carrega (import de arquivo que não está na base, erro de sintaxe) não prova o bug e volta para você. O teste só pode depender do que já existe na base.
+5. Depois da prova o teste fica congelado: na correção ninguém pode alterá-lo. Por isso ele tem que passar também nas checagens que não são o executor de testes${cmdVerify ? `, as do verify do projeto (${cmdVerify})` : ''}: tipos, lint e formatação. Rode sobre o arquivo do teste as checagens estáticas que o projeto tem (não a suíte inteira) antes de reportar.
 
 ## Sua parte da tarefa (contexto; a correção vem depois)
 ${String(tarefa || '').trim()}
-${meus.length ? `
-## A tentativa anterior não provou o bug (o hub conferiu)
+${refazer ? `
+## Você está refazendo o teste de reprodução
+O teste anterior (${refazer}) provou o bug, mas foi contestado no build. Reescreva-o: ele tem que continuar falhando pelo motivo do bug e passar nas checagens do item 5. A sua pasta já pode ter a correção do bug; não mexa nela. O hub prova o teste novo contra o código de antes da correção.
+` : ''}${meus.length ? `
+## ${refazer ? 'O que estava errado no teste anterior' : 'A tentativa anterior não provou o bug (o hub conferiu)'}
 ${meus.map((g, i) => `${i + 1}. ${String(g.descricao).replace(/\s+/g, ' ').slice(0, 1500)}`).join('\n')}
 ` : ''}
 ## Regras
@@ -412,12 +417,12 @@ Donos por arquivo (para "dono" dos gaps):
 ${tarefas.map((t) => `- dev-${t.n}: ${t.resumo}`).join('\n')}
 
 ## O que fazer
-1. Rode a suíte de aceite${comandos.aceite ? `: ${comandos.aceite}` : ' (o comando de teste do projeto, no package.json ou no README)'}${comandos.verify ? `. O verify do projeto é: ${comandos.verify}` : ''}.
+1. Rode a suíte de aceite${comandos.aceite ? `: ${comandos.aceite}${String(comandos.aceite).includes('{arquivos}') ? ` (troque {arquivos} pelos testes de ${comandos.pasta || 'a pasta de aceite'})` : ''}` : ' (o comando de teste do projeto, no package.json ou no README)'}${comandos.verify ? `. O verify do projeto é: ${comandos.verify}` : ''}.
 2. Rode o exemplo de uso do README (o trecho de código ou comando que o README mostra) e confira que a saída bate com o que o README promete.
 3. Para cada critério de aceite, diga qual execução o prova (comando e saída). Critério sem execução que o prove é "falha" ou "nao_executado" com o motivo.
 Cada comando que você rodar é a evidência: sem ao menos uma execução real o e2e é recusado. Ler arquivo não conta.
 Não edite arquivos do projeto e não conserte nada: só observe e relate, com passos para reproduzir cada falha.
-- Pasta temporária desta sessão (scripts, logs, saídas): ${tmp}. Não use a pasta temporária do sistema.
+- Pasta temporária desta sessão (scripts, logs, saídas): ${tmp}. Não use a pasta temporária do sistema. Log e saída vão para ela, com o caminho escrito por extenso, nunca na pasta dos testes nem no código.
 - Critério que você não conseguiu executar por ambiente vai com "status": "nao_executado" e "motivo_ambiente"; não é "falha".
 ${secaoRodadaDeCorrecao(delta)}${secaoOrientacao(orientacao)}${secaoLicoes(licoes)}${fim('tester', resultado)}`;
 }

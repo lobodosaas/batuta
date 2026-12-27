@@ -343,8 +343,12 @@ const comandos = {
       ...(emSerie ? [`${textoSerie(seg.serie)} (segue ${seg.de}). Achado que não bloqueia vai para docs/bugs.md ou sugestoes.json; peça o OK do dono antes de rodar esta demanda`] : []),
     ];
     if (sobre.length) evento(repo, { slug, tipo: 'sobreposicao', com: sobre.map((s) => s.slug), arquivos: [...new Set(sobre.flatMap((s) => s.arquivos))].slice(0, 50) });
+    // verify.cmd vazio não barra (o projeto novo ainda não tem o que rodar), mas não passa em silêncio: sem ele o build integra sem prova.
+    const semVerify = !String(team.verify?.cmd ?? '').trim();
+    if (semVerify) evento(repo, { slug, tipo: 'config_faltando', chave: 'verify.cmd', motivo: 'team.json sem verify.cmd: o build integra sem rodar teste nem checagem' });
     saida({
       ok: true, slug, adw, base, branch, integracao: c.integracao, devs: tarefas.map((t) => `dev-${t.n}`), estagio: p.estagio,
+      ...(semVerify ? { aviso_verify: 'team.json sem verify.cmd: o build desta demanda integra sem rodar teste nem checagem nenhuma (só o aceite e o e2e provam). Preencha verify.cmd no team.json, ex.: node --test' } : {}),
       ...(sobre.length ? { sobreposicao: sobre, aviso: `a SPEC lista arquivos de demanda aberta: ${sobre.map((s) => `${s.slug} (${s.arquivos.slice(0, 5).join(', ')})`).join('; ')}. Conflito provável na entrega: considere esperar a outra ou ajustar a divisão` } : {}),
       ...(protSpec.length ? { protegidos: protSpec } : {}),
       ...(seg ? { seguimento_de: seg.de, serie: seg.serie } : {}),

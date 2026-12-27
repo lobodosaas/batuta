@@ -81,6 +81,9 @@ export function saidaDoHook(harness, d, ctx) {
   return JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'allow', permissionDecisionReason: motivo } });
 }
 
+/** Sem a configuração do run toda ferramenta é negada; quem lê (agente e dono) precisa saber a causa e a saída. */
+const SAIDA_SEM_PONTE = 'Esta conversa foi aberta com os hooks do Estúdio (--settings em ~/.agy-sdlc/tui), mas a configuração da sessão (ponte.json) não foi achada. Repetir a ferramenta não adianta. Peça ao dono: reabrir pelo card do Estúdio, ou sair e retomar a conversa sem o --settings do Estúdio (claude --resume <id>)';
+
 /**
  * O hook inteiro, sem E/S de processo: { codigo, saida, erro }. Falha fechada: no PreToolUse, qualquer erro (ponte.json
  * ausente, entrada ilegível) nega com código 2. Os outros eventos nunca travam o harness.
@@ -92,7 +95,7 @@ export function executarPonte(textoEntrada, arqPonte) {
   let ponte = null;
   try { ponte = arqPonte ? lerJson(arqPonte, null) : null; } catch { ponte = null; }
   if (evento === 'PreToolUse' || !entrada) {
-    if (!ponte?.ctx || !entrada) return { codigo: 2, saida: '', erro: 'agy-sdlc: ponte da política indisponível; ferramenta negada' };
+    if (!ponte?.ctx || !entrada) return { codigo: 2, saida: '', erro: `agy-sdlc: ponte da política indisponível; ferramenta negada${entrada ? `. ${SAIDA_SEM_PONTE}` : ''}` };
     try {
       const d = decidirHook(entrada, ponte.ctx);
       anexarJsonl(ponte.eventosRun, { tipo: 'permissao', ferramenta: d.ferramenta, alvo: d.alvo, decisao: d.decisao, regra: d.regra, via: 'hook' });

@@ -30,6 +30,22 @@ test('comandoQueNaoRoda: comando ausente é config; teste que falha, mesmo com "
   assert.equal(comandoQueNaoRoda(0, ''), null);
 });
 
+test('comandoQueNaoRoda: caminho de teste que o node não acha é configuração, não falha do dev', () => {
+  assert.match(comandoQueNaoRoda(1, "Could not find '{arquivos}'\n"), /o comando não rodou: Could not find '\{arquivos\}'/);
+  assert.match(comandoQueNaoRoda(1, "Could not find 'tests/aceite/sumiu.test.mjs'\n"), /Could not find/);
+  // Dentro da saída de um teste (recuado, ou no meio de uma linha) a frase não conta: aí a falha é do código.
+  assert.equal(comandoQueNaoRoda(1, "not ok 1 - carrega\n  ---\n  error: \"Could not find 'config.json'\"\n  ...\n# fail 1\n"), null);
+  assert.equal(comandoQueNaoRoda(1, "# Error: Could not find 'x'\n# fail 1\n"), null);
+});
+
+test('suiteDeAceite: caminho fixo do qualidade.cmd que não existe não gasta tentativa do dev', async () => {
+  const eventos = [];
+  const r = await suiteDeAceite({ wt: tmpdir(), base: 'HEAD', tocados: [], team: { qualidade: { cmd: 'node --test tests/aceite/sumiu.test.mjs' }, verify: {} }, log: join(tmpdir(), 'agy-w4c-aceite3.log'), rodar: async () => ({ status: 'fail', codigo: 1, saida: "Could not find 'tests/aceite/sumiu.test.mjs'\n", log: 'l' }), evento: (e) => eventos.push(e) });
+  assert.equal(r.falha_config, true);
+  assert.equal(r.gaps[0].dono, 'orquestrador');
+  assert.equal(eventos.at(-1).estado, 'config');
+});
+
 test('provarVerde: comando que não existe vira config; teste que falha continua sendo falha de código', () => {
   const wt = mkdtempSync(join(tmpdir(), 'agy-w4c-'));
   const ruim = provarVerde({ wt, arquivos: ['tests/aceite/a.test.mjs'], q: { pasta: 'tests/aceite', cmd: CMD_RUIM, timeout_s: 30 } });

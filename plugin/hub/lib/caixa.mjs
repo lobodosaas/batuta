@@ -174,13 +174,31 @@ function alertasAbertos(repo, agora, ctx) {
 // Troca para o motor reserva, volta ao principal e mudança do team.json fora do painel: aviso do último dia, no idioma
 // de quem lê (o alerta guarda os dados; o texto sai daqui). Sem push: o reserva funciona, o dono só fica sabendo.
 const AVISOS_MOTOR = { reserva: ['troca_motor', 'media'], motor_volta: ['motor_volta', 'baixa'], config_fora: ['config_fora', 'media'] };
+/**
+ * Várias edições do team.json fora do painel viram um item só, com o saldo do dia: o primeiro "antes" e o último "depois" de
+ * cada campo. Campo que voltou ao que era sai; sem saldo, o item some (cada edição continua no eventos.jsonl). A marca é a da
+ * última edição: item já visto volta se o arquivo mudar de novo. Registro do painel estragado (origemInvalida) fica à parte.
+ */
+function juntarMudancasDoTime(avisos) {
+  const doTime = avisos.filter((a) => a.codigo === 'config_fora' && !a.dados.origemInvalida && Array.isArray(a.dados.mudancas)).sort((x, y) => (Date.parse(x.t) || 0) - (Date.parse(y.t) || 0));
+  if (doTime.length < 2) return avisos;
+  const campos = new Map();
+  for (const m of doTime.flatMap((a) => a.dados.mudancas)) {
+    // "Antes" diferente do último "depois": o painel gravou no meio. O saldo recomeça dali, senão a mudança nova poderia sumir na conta.
+    const c = campos.get(m.campo);
+    campos.set(m.campo, { campo: m.campo, antes: c && JSON.stringify(c.depois) === JSON.stringify(m.antes) ? c.antes : m.antes, depois: m.depois });
+  }
+  const mudancas = [...campos.values()].filter((m) => JSON.stringify(m.antes) !== JSON.stringify(m.depois));
+  const outros = avisos.filter((a) => !doTime.includes(a));
+  return mudancas.length ? [...outros, { ...doTime.at(-1), dados: { mudancas, vezes: doTime.length } }] : outros;
+}
 function avisosDeMotor(repo, agora, ctx) {
   const lista = cacheado(join(repo, '.agy-sdlc', 'alertas.jsonl'), (f) => lerJsonl(f).filter((a) => AVISOS_MOTOR[a.codigo] && a.dados && typeof a.dados === 'object'), [], 'motor');
-  return lista.filter((a) => agora - (Date.parse(a.t) || 0) <= 24 * 60 * MIN).map((a) => {
+  return juntarMudancasDoTime(lista.filter((a) => agora - (Date.parse(a.t) || 0) <= 24 * 60 * MIN)).map((a) => {
     const [tipo, gravidade] = AVISOS_MOTOR[a.codigo];
     const d = a.dados;
     const detalhe = a.codigo === 'config_fora' ? textoConfig(d, ctx.idioma) : a.codigo === 'reserva' ? textoTroca(d, ctx.idioma) : textoVolta(d, ctx.idioma);
-    return { tipo, gravidade, slug: a.codigo === 'config_fora' ? null : d.slug, marca: a.t, titulo: a.codigo === 'config_fora' ? 'team.json' : `${d.agente} · ${d.estagio}`, detalhe, desde: a.t, link: a.codigo === 'config_fora' ? '' : undefined };
+    return { tipo, gravidade, slug: a.codigo === 'config_fora' ? null : d.slug, marca: d.origemInvalida ? `${a.t}/registro` : a.t, titulo: a.codigo === 'config_fora' ? 'team.json' : `${d.agente} · ${d.estagio}`, detalhe, desde: a.t, link: a.codigo === 'config_fora' ? '' : undefined };
   });
 }
 

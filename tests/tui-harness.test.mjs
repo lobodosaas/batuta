@@ -153,6 +153,30 @@ test('A4b hook de verdade: decide, grava a permissão no eventos.jsonl e registr
   assert.equal(passos.at(-1).content, 'pronto');
 });
 
+test('conversa reaberta com o mesmo --settings e sem BATUTA_PONTE: a política do hub segue valendo, sem negar tudo', () => {
+  const wt = temp('agy tuih com espaco-'); const run = temp();
+  const opcoes = { ptyId: 'orq', runDir: run, cwd: wt, papel: 'dev', permissoes: { leitura: [wt], escrita: [wt, run], mcp: [] }, mcps: [], nome: 'dev-1' };
+  const h = prepararHarness({ motor: 'claude', ...opcoes });
+  const comando = JSON.parse(readFileSync(join(h.cfg, 'claude-settings.json'), 'utf8')).hooks.PreToolUse[0].hooks[0].command;
+  const env = { ...process.env }; delete env.BATUTA_PONTE;
+  const roda = (tool_name, tool_input) => spawnSync(comando, { shell: true, input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name, tool_input, cwd: wt }), encoding: 'utf8', windowsHide: true, env });
+  const ok = roda('Write', { file_path: join(wt, 'a.txt') });
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.equal(JSON.parse(ok.stdout).hookSpecificOutput.permissionDecision, 'allow');
+  assert.equal(JSON.parse(roda('Bash', { command: 'git push' }).stdout).hookSpecificOutput.permissionDecision, 'deny', 'a política não afrouxa');
+  // O Codex recebe o mesmo caminho nos hooks do -c.
+  const c = prepararHarness({ motor: 'codex', ...opcoes });
+  assert.ok(c.args(false, null).join(' ').includes('ponte.json'));
+});
+
+test('ponte sem configuração: a negação diz a causa e como sair', () => {
+  const r = executarPonte(JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'ls' } }), '');
+  assert.equal(r.codigo, 2);
+  assert.match(r.erro, /ponte da política indisponível/);
+  assert.match(r.erro, /--settings/);
+  assert.match(r.erro, /reabrir pelo card do Estúdio/);
+});
+
 test('A5 ponte falha fechada: sem configuração, PreToolUse nega com código 2', () => {
   const r = executarPonte(JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Write', tool_input: { file_path: 'x' } }), join(temp(), 'nao-existe.json'));
   assert.equal(r.codigo, 2);

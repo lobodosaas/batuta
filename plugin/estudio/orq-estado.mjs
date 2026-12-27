@@ -32,6 +32,17 @@ const PERGUNTA_AGY = /Allow (?:calling this tool|access to this file)\?|Do you w
 // OpenCode: quem responde aos pedidos de permissão é a ponte do hub, e a mensagem automática entra pela API da sessão, não pela tela.
 export const perguntaNaTela = (tela, harness = null) => harness === 'opencode' ? false : harness === 'agy' ? PERGUNTA_AGY.test(String(tela).slice(-1500)) : PERGUNTA_COMPACTA.test(String(tela).slice(-1500).replace(/\s+/g, '')) || /Enter to (?:select|confirm|continue)|Esc to cancel|❯\s*\d+\.\s|›\s*\d+\.\s|Allow command\?|Would you like to (?:run|make)|Hooks need review|Trust this folder\?|enter select · esc back|Couldn't set up your sandbox/i.test(String(tela).slice(-1500));
 
+/**
+ * Sugestão de plugin LSP do Claude Code: ele mesmo a retira em segundos e ela não trava o turno. O Enter automático continua
+ * proibido (escolheria pelo dono), mas o card não fica vermelho por ela. Outra pergunta aberta depois dela vale normalmente.
+ */
+export const PASSAGEIRA_MS = 90000;
+export function perguntaPassageira(tela) {
+  const s = String(tela).slice(-1500).replace(/\s+/g, '').toLowerCase();
+  const i = Math.max(s.lastIndexOf('lsppluginrecommendation'), s.lastIndexOf('installthislspplugin?'));
+  return i >= 0 && !PERGUNTA_COMPACTA.test(s.slice(i)) && !/doyouwantto|yes,itrust|quicksafetycheck|entertoselect/.test(s.slice(i));
+}
+
 // Login do Codex vencido/sem sessão: a tela de login inteira do CLI ou o erro de refresh token com o pedido de logar de
 // novo. Frases soltas não bastam (uma conversa comum pode citá-las). A TUI redesenha com cursor: vale sem espaços. Só no
 // Codex. Login feito na própria TUI redesenha a tela pronta depois: a tela pronta depois da última frase de login vence,
@@ -63,7 +74,7 @@ export function claudeNoTerminal({ cmdline = null, tela = '' }) {
 export function criarOrqEstado({ orq, ocupado, lerReg, gravarReg, relogio = Date.now }) {
   const nasceu = relogio();
   let ultimaTecla = 0; let rascunho = false; let linha = ''; let colando = false; let ctrlC = 0; let saidaEm = 0; // saída pedida pelo dono
-  let ultimaOcupada = 0; let vivoAntes = false; let mudouEm = nasceu;
+  let ultimaOcupada = 0; let vivoAntes = false; let mudouEm = nasceu; let passageiraDesde = 0;
   const cmdline = () => {
     if (process.platform !== 'linux' || !orq.proc?.pid) return null;
     // Processo que já saiu (o kill do parar está pendente) não tem cmdline: não é Claude. Null cairia na tela, que ainda tem texto.
@@ -137,8 +148,13 @@ export function criarOrqEstado({ orq, ocupado, lerReg, gravarReg, relogio = Date
       r.amostrar();
       const v = vivoAntes;
       const desde = Math.max(mudouEm, ultimaOcupada, v ? Date.parse(orq.inicio) || 0 : 0);
+      const tela = v ? telaSessao(3000) : '';
+      const pergunta = v && perguntaNaTela(tela, orq.harness);
+      if (pergunta && perguntaPassageira(tela)) passageiraDesde ||= relogio(); else passageiraDesde = 0;
       return {
-        vivo: v, ocupado: trabalhando(), pergunta: v && perguntaNaTela(telaSessao(3000), orq.harness), digitando: r.digitando(),
+        vivo: v, ocupado: trabalhando(), pergunta, digitando: r.digitando(),
+        // Pergunta que espera o dono: a passageira só conta se não sumir sozinha no prazo.
+        precisaDoDono: pergunta && (!passageiraDesde || relogio() - passageiraDesde > PASSAGEIRA_MS),
         paradoHaMin: Math.max(0, relogio() - desde) / 60000, paradoPeloDono: v ? null : (lerReg().paradoPeloDono || null),
       };
     },

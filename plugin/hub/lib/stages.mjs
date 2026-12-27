@@ -40,8 +40,8 @@ import { gapsDeFaseFutura, inicioDaFase } from './barreira-fase.mjs';
 import { aceitesDaFase, donosDaFase, donosDoArquivo, faseAtual, itensDaFase, planoDaDemanda, tarefaDaFase } from './fases.mjs';
 import { gravarIdsPlano } from './resultado.mjs';
 import { devolverReprovados, marcasDoBuild, marcasDoE2e, marcasDoReview, marcasDoVerify } from './plano.mjs';
-import { comandoValido, marcarProva, provarCorrecao, provarReproducao, soDocs } from './reproducao.mjs';
-import { removerArquivoDeSegredos, varrerSegredos } from './segredos.mjs';
+import { comandoValido, contestaReproducao, devolverAReproducao, DICA_REPRODUCAO, marcarProva, provarCorrecao, provarReproducao, soDocs } from './reproducao.mjs';
+import { objetoSemSegredos, removerArquivoDeSegredos, varrerSegredos } from './segredos.mjs';
 import { comTravaDeVerify, comTravaDeVerifyAsync } from './verify-trava.mjs';
 import { ehPedidoDeLogin, resolverConta } from './e2e-conta.mjs';
 import { execucoesDoTester, MOTIVO_SEM_EXECUCAO } from './evidencia-e2e.mjs';
@@ -411,6 +411,8 @@ const INFRA_REPETIVEL = /terminou sem resultado|caiu|nao retomou|travado|nao abr
 // Agente que terminou o turno sem resultado (fase "sem_resultado", não queda) repete no máximo isto. Recusa explícita de
 // gravar (fase "recusa") não repete: é agente bloqueado, não infra.
 const MAX_SEM_RESULTADO = 1;
+/** Falha de infra que a repetição não conserta: login do motor vencido, persona que o agy não acha. */
+export const naoRepete = (r) => ['auth', 'persona'].includes(r?.fase);
 /** Última permissão negada no run, curta, para o motivo do bloqueio ("" se nenhuma). */
 export function ultimaNegacao(runDir) {
   if (!runDir) return '';
@@ -444,9 +446,9 @@ async function executarComRepeticao(repo, team, p, c, estagio, nome, runInicial,
     const r = await executar(repo, team, o);
     if (o.aoTerminar) o.aoTerminar(o.runDir);
     if (r.pelaResposta) evento(repo, { slug: p.slug, tipo: 'resultado_pela_resposta', estagio, agente: nome, tentativa: p.tentativa_build, run });
-    // Falha de autenticação: repetir não resolve (token vencido); para na hora como infra, com o login a refazer na mensagem.
-    if (r.fase === 'auth') {
-      evento(repo, { slug: p.slug, tipo: 'infra', estagio, agente: nome, tentativa: p.tentativa_build, repeticao: k + 1, run, motivo: r.erro, fase: 'auth' });
+    // Falha de autenticação ou persona que o motor não acha: repetir não resolve; para na hora como infra, com o conserto na mensagem.
+    if (naoRepete(r)) {
+      evento(repo, { slug: p.slug, tipo: 'infra', estagio, agente: nome, tentativa: p.tentativa_build, repeticao: k + 1, run, motivo: r.erro, fase: r.fase });
       return { ...r, ok: false, erro: `infra: ${r.erro}`, run, runDir: o.runDir };
     }
     if (r.ok || r.fase === 'recusa' || !INFRA_REPETIVEL.test(r.erro || '')) return { ...r, run, runDir: o.runDir };
@@ -596,6 +598,7 @@ async function construir(repo, p, team, estadoTarefas) {
     if (r.resultado.status === 'bloqueado') {
       const motivo = comNegacao(`dev-${r.n} bloqueado: ${r.resultado.bloqueio || r.resultado.resumo}`, r);
       if (contestaAceite(p, r.resultado)) return devolverAoAceite(`dev-${r.n}`, r.resultado, { inicio, run }); // E5/T7: teste de aceite errado volta ao papel qualidade
+      if (contestaReproducao(p, r.resultado)) return devolverAReproducao(`dev-${r.n}`, r.resultado, { inicio, run }); // teste de reprodução com erro que só o verify pega: volta ao reproduzir
       if (p.adw !== 'fase') return { resultado: 'erro', motivo, inicio, run };
       bloqueados.push({ dono: `dev-${r.n}`, descricao: motivo, bloqueio: true });
     }
@@ -735,7 +738,11 @@ async function construir(repo, p, team, estadoTarefas) {
     const donos = suspeitos.length ? suspeitos : ['*'];
     const gap = descricaoGapVerify(falhas, optsVerify?.cmd || team.verify.cmd, vf.saida, { log: vf.log, completa: vf.completa });
     const ev = gap.evidencia ? { evidencia: gap.evidencia, arquivo: gap.arquivo } : {};
-    return comDonos({ resultado: 'fail', motivo: gap.motivo, gaps: donos.map((dono) => ({ dono, descricao: gap.descricao, ...ev, ...(falhas.length ? { falhas: gap.falhas } : {}) })), inicio, run, detalhes });
+    // Bug: o teste de reprodução está congelado e já passou sozinho (barraDoTipo). Verify que o cita pode estar reprovando o
+    // próprio teste (tipos, lint): o dev não pode corrigi-lo aqui, então o gap diz a saída (vai na frente: o prompt corta o texto).
+    const citaReproducao = ehBug(p) && p.reproducao?.teste && String(vf.completa || vf.saida || '').replace(/\\/g, '/').includes(p.reproducao.teste);
+    const descricao = citaReproducao ? `O verify cita o teste de reprodução (${p.reproducao.teste}), que está congelado. ${DICA_REPRODUCAO}\n${gap.descricao}` : gap.descricao;
+    return comDonos({ resultado: 'fail', motivo: gap.motivo, gaps: donos.map((dono) => ({ dono, descricao, ...ev, ...(falhas.length ? { falhas: gap.falhas } : {}) })), inicio, run, detalhes });
   }
   // E5/T8: suíte de aceite inteira na integração (team.qualidade), além do verify; regressão aponta a story dona do teste.
   const ace = await aceiteDaIntegracao();
@@ -1015,7 +1022,8 @@ export async function urlDoEstudio(dir, porta, desdeMs) {
 /** Troca o token por *** no que o tester devolveu (resultado, motivo), para ele não ir a gap, log nem resultado.json. */
 export function ocultarToken(a, token, arquivo = null) {
   if (!token || !a) return a;
-  const limpo = JSON.parse(JSON.stringify(a).split(token).join('***'));
+  // run e inicio são do hub, não do agente: o caminho do run depende deles.
+  const limpo = { ...objetoSemSegredos(a, [token]), ...(a.run !== undefined ? { run: a.run } : {}), ...(a.inicio !== undefined ? { inicio: a.inicio } : {}) };
   if (arquivo && a.r && existsSync(arquivo)) { try { writeFileSync(arquivo, JSON.stringify(limpo.r, null, 2) + '\n'); } catch { /* sem reescrever */ } }
   return limpo;
 }
@@ -1054,6 +1062,12 @@ export async function e2e(repo, p, team) {
   let app = subirApp();
   let sentinela;
   let estudio = null; // D-10
+  /** O que o tester precisa ver e não pode ficar nos arquivos do run: uma lista só para os dois lançamentos e para a varredura. */
+  const segredosDoE2e = () => [estudio?.token, conta.ok ? conta.senha : null].filter(Boolean);
+  // Valor curto casaria com texto comum e estragaria o JSON do run.
+  const segredosVarridos = () => segredosDoE2e().filter((s) => s.length >= 6);
+  /** O resultado do tester (e o resultado.json) sem os segredos: ele vira motivo, gap e registro fora da pasta do run. */
+  const ocultarSegredos = (a) => segredosVarridos().reduce((x, s) => ocultarToken(x, s, join(runDirDe(c, x.run, 'tester'), 'resultado.json')), a);
   const arquivoSegredos = join(repo, '.agy-sdlc', 'segredos', `${p.slug}-${run}-tester.txt`);
   try {
     if (!(await esperarHealth(url, team.run.timeout_s || 60))) return { resultado: 'erro', motivo: `app não respondeu em ${url} (cmd: ${cmd})`, inicio };
@@ -1069,8 +1083,8 @@ export async function e2e(repo, p, team) {
     const delta = deltaDoE2e(p, team, plano, fase);
     const montarPrompt = ({ c: cc, runDir, resultado }, notaQueda = '') => promptTester({ slug: p.slug, wt: cc.integracao, spec: cc.spec, url: estudio?.url || url, criterios: criteriosDoPrompt, tarefas, licoes: licoesDaDemanda(repo, p.slug, team), resultado, orientacao, tmp: join(runDir, 'tmp'), notaQueda, delta, conta: conta.ok ? conta : null });
     let a = await agenteUnico(repo, p, team, 'tester', (o) => montarPrompt(o),
-      { run, escrita: [tmp], origens: origensPermitidas([url]), segredos: [...(estudio ? [estudio.token] : []), ...(conta.ok ? [conta.senha] : [])], arquivoSegredos, aoTerminar: (runDir) => guardarPlaywright(c.integracao, runDir, estudio?.token) });
-    a = ocultarToken(a, estudio?.token, join(runDirDe(c, a.run, 'tester'), 'resultado.json'));
+      { run, escrita: [tmp], origens: origensPermitidas([url]), segredos: segredosDoE2e(), arquivoSegredos, aoTerminar: (runDir) => guardarPlaywright(c.integracao, runDir, segredosVarridos()) });
+    a = ocultarSegredos(a);
     if (!a.r && a.resultado === 'erro' && a.resultado_agente?.status === 'bloqueado' && ehPedidoDeLogin(`${a.resultado_agente.bloqueio || ''} ${a.resultado_agente.resumo || ''} ${a.motivo || ''}`)) return { ...a, pedido_conta: true };
     if (!a.r) return a;
     let voltou = sentinela.quedas() > 0 && await esperarHealth(url, 1);
@@ -1082,8 +1096,8 @@ export async function e2e(repo, p, team) {
     if (voltou) {
       const hora = new Date(sentinela.primeiraQueda() || Date.now()).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
       a = await agenteUnico(repo, p, team, 'tester', (o) => montarPrompt(o, `O app caiu às ${hora} e voltou; refaça os critérios depois desse horário.`),
-        { run, escrita: [tmp], origens: origensPermitidas([url]), segredos: estudio ? [estudio.token] : [], arquivoSegredos, aoTerminar: (runDir) => guardarPlaywright(c.integracao, runDir, estudio?.token) });
-      a = ocultarToken(a, estudio?.token, join(runDirDe(c, a.run, 'tester'), 'resultado.json'));
+        { run, escrita: [tmp], origens: origensPermitidas([url]), segredos: segredosDoE2e(), arquivoSegredos, aoTerminar: (runDir) => guardarPlaywright(c.integracao, runDir, segredosVarridos()) });
+      a = ocultarSegredos(a);
       if (!a.r) return a;
     }
     // F5: sem nenhuma chamada de ferramenta de teste no run, o e2e não exercitou o app: erro (relança), não falha de código.
@@ -1113,7 +1127,7 @@ export async function e2e(repo, p, team) {
     // Sobra (agente que nem rodou até o fim): vai para o último run do e2e.
     if (existsSync(join(c.integracao, '.playwright-mcp'))) {
       const ultimo = readdirSync(c.runs).filter((d) => d.startsWith(`e2e-${p.tentativa_build}`)).sort().pop();
-      guardarPlaywright(c.integracao, join(c.runs, ultimo || `e2e-${p.tentativa_build}`, 'tester'), estudio?.token);
+      guardarPlaywright(c.integracao, join(c.runs, ultimo || `e2e-${p.tentativa_build}`, 'tester'), segredosVarridos());
     }
     // F19: vídeo, trace e screenshot que o Playwright (ou o comando do tester) largou na raiz da integração vão para o run do e2e.
     try {
@@ -1131,8 +1145,9 @@ export async function e2e(repo, p, team) {
       if (mv.movidos.length) evento(repo, { slug: p.slug, tipo: 'sobra_guardada', estagio: 'e2e', origem: 'criado_no_e2e', arquivos: mv.movidos.slice(0, 50), em: mv.destino });
     } catch { /* guardar é conforto */ }
     // G6/G7: o token não fica em nada do run (traces, snapshots, console, logs do app) nem no arquivo da sessão TUI.
-    if (estudio) {
-      for (const d of readdirSync(c.runs).filter((x) => x.startsWith(`e2e-${p.tentativa_build}`))) varrerSegredos(join(c.runs, d), [estudio.token]);
+    // A senha da conta de teste também: antes só o token era varrido, e sem Estúdio como app nem o arquivo de segredos saía.
+    if (segredosDoE2e().length) {
+      for (const d of readdirSync(c.runs).filter((x) => x.startsWith(`e2e-${p.tentativa_build}`))) varrerSegredos(join(c.runs, d), segredosVarridos());
       removerArquivoDeSegredos(arquivoSegredos);
     }
   }
@@ -1155,9 +1170,10 @@ async function e2eSemApp(repo, p, team, inicio) {
   const criterios = aceites.length ? `critérios do plano${fase !== null ? ` (fase ${fase}; confira só estes)` : ''}: ${aceites.map((x) => `${x.id} — ${x.texto}`).join('; ')}` : 'seção "Critérios de aceite"';
   const orientacao = existsSync(c.orientacao) ? readFileSync(c.orientacao, 'utf8') : '';
   const delta = deltaDoE2e(p, team, plano, fase);
-  const comandos = { aceite: qualidadeDoTeam(team)?.cmd || null, verify: team.verify?.cmd || null };
+  const comandos = { aceite: qualidadeDoTeam(team)?.cmd || null, pasta: qualidadeDoTeam(team)?.pasta || null, verify: team.verify?.cmd || null };
   try {
-    const a = await agenteUnico(repo, p, team, 'tester', ({ c: cc, resultado, runDir }) => promptTester({ slug: p.slug, wt: cc.integracao, spec: cc.spec, url: '', semApp: true, comandos, criterios, tarefas: lerTarefas(repo, p.slug), licoes: licoesDaDemanda(repo, p.slug, team), resultado, orientacao, tmp: join(runDir, 'tmp'), delta, conta: null }), { run, escrita: [tmp], origens: [] });
+    // Sem app o tester não usa navegador: sem o MCP playwright nas permissões, a política e o aviso de negação não o mandam para lá.
+    const a = await agenteUnico(repo, p, team, 'tester', ({ c: cc, resultado, runDir }) => promptTester({ slug: p.slug, wt: cc.integracao, spec: cc.spec, url: '', semApp: true, comandos, criterios, tarefas: lerTarefas(repo, p.slug), licoes: licoesDaDemanda(repo, p.slug, team), resultado, orientacao, tmp: join(runDir, 'tmp'), delta, conta: null }), { run, escrita: [tmp], origens: [], permissoes: { mcp: [], semApp: true } });
     if (!a.r) return a;
     if (!execucoesDoTester(runDirDe(c, a.run, 'tester'), { semApp: true })) {
       evento(repo, { slug: p.slug, tipo: 'e2e_sem_execucao', run: a.run, sem_app: true });
@@ -1187,7 +1203,7 @@ async function e2eSemApp(repo, p, team, inicio) {
  * O Playwright MCP grava snapshots, vídeo (.webm) e trace em <cwd>/.playwright-mcp mesmo com --output-dir:
  * move para o run do tester (evidência), empacota o trace em trace.zip e deixa a integração limpa.
  */
-function guardarPlaywright(cwd, runDir, token = null) {
+function guardarPlaywright(cwd, runDir, segredos = []) {
   const pw = join(cwd, '.playwright-mcp');
   if (!existsSync(pw)) return;
   const destino = join(runDir, 'playwright-mcp');
@@ -1195,7 +1211,7 @@ function guardarPlaywright(cwd, runDir, token = null) {
     mkdirSync(runDir, { recursive: true });
     if (existsSync(destino)) rmSync(destino, { recursive: true, force: true });
     renameSync(pw, destino);
-    if (token) varrerSegredos(destino, [token]); // antes de empacotar: dentro do trace.zip o token não se acha mais
+    varrerSegredos(destino, segredos); // antes de empacotar: dentro do trace.zip o segredo não se acha mais
     empacotarEvidencias(destino);
   } catch { rmSync(pw, { recursive: true, force: true }); }
 }
@@ -1286,12 +1302,15 @@ export async function reproduzir(repo, p, team) {
   encerrarProcessosEm(wt); // sobra de tentativa anterior segurando arquivos
   const anteriores = reproducoesSemProva(p);
   const gaps = p.gaps_reproducao || [];
+  // Volta do build (o dev contestou o teste congelado): a prova nova roda contra a base da primeira, de antes da correção.
+  // Na integração de agora, já corrigida, o teste novo passaria e não provaria nada.
+  const antiga = p.reproducao?.teste ? p.reproducao : null;
   const run = novoRun(c, 'reproduzir', p.tentativa_build);
   const r = await executarComRepeticao(repo, team, p, c, 'reproduzir', agente, run, (rr) => {
     const runDir = runDirDe(c, rr, agente);
     return {
       papel: 'dev', nome: agente, cwd: wt, runDir, ptyId: `${p.slug}.${rr}.${agente}`,
-      prompt: promptReproduzir({ slug: p.slug, wt, spec: c.spec, tarefa: tar.texto, resultado: join(runDir, 'resultado.json'), gaps, isolado: team.verify?.isolado || '' }),
+      prompt: promptReproduzir({ slug: p.slug, wt, spec: c.spec, tarefa: tar.texto, resultado: join(runDir, 'resultado.json'), gaps, isolado: team.verify?.isolado || '', verify: team.verify?.cmd || '', refazer: antiga?.teste || '' }),
       permissoes: { ...permBase(repo, team), escrita: [wt, runDir], mcp: team.mcp.dev || [] },
       watchdog: team.watchdog, ...modeloDe(team, 'dev'),
     };
@@ -1316,7 +1335,8 @@ export async function reproduzir(repo, p, team) {
   const isolado = team.verify?.isolado || '';
   const valido = comandoValido(rep.comando, rep.teste, isolado);
   if (!valido.ok) return semProva(valido.motivo, `O hub não roda comando livre: ${valido.motivo}. Reporte de novo com reportar_reproducao.`);
-  const base = head(c.integracao);
+  if (antiga?.sha && git(wt, ['hash-object', rep.teste], { permitirFalha: true }) === antiga.sha) return semProva('o teste de reprodução voltou igual ao que foi contestado', `O arquivo ${rep.teste} tem o mesmo conteúdo do teste de reprodução contestado. Reescreva o teste para ele continuar provando o bug e passar também nas checagens do verify do projeto.`);
+  const base = antiga ? (antiga.base || git(c.integracao, ['rev-parse', '--verify', '-q', `${antiga.commit}^`], { permitirFalha: true }) || head(c.integracao)) : head(c.integracao);
   const prova = provarReproducao({ repo, base, wt, teste: rep.teste, comando: rep.comando, isolado, preparar: (dir) => prepararWorktreeSync(repo, dir, team) });
   try { const dir = join(r.runDir, 'prova'); mkdirSync(dir, { recursive: true }); writeFileSync(join(dir, 'reproducao-base.log'), `$ ${rep.comando}\n# base ${base}\n# ok: ${prova.ok}${prova.motivo ? ` (${prova.motivo})` : ''}\n${prova.saida}\n`); } catch { /* sem evidência em arquivo: a saída segue no gap */ }
   evento(repo, { slug: p.slug, tipo: 'reproducao', ok: prova.ok, teste: rep.teste, base, ...(prova.motivo ? { motivo: prova.motivo } : {}) });
@@ -1329,8 +1349,10 @@ export async function reproduzir(repo, p, team) {
   const m = integrar(c.integracao, c.branchDev(tar.n), `merge ${agente} (${p.slug}, reprodução)`);
   if (!m.ok) return { resultado: 'erro', motivo: `conflito ao integrar a reprodução: ${m.conflitos.join(', ')}`, inicio, run: r.run };
   if (!existsSync(join(c.integracao, rep.teste))) return semProva('o teste de reprodução não entrou no commit', `O arquivo ${rep.teste} não foi para a branch (ignorado pelo git ou fora do projeto). Use um arquivo versionável.`);
-  p.commit_inicial = head(c.integracao); // o "jogar fora" volta a este commit, já com o teste
-  p.reproducao = { teste: prova.arquivo, comando: prova.comando, sha: git(c.integracao, ['hash-object', prova.arquivo]), commit: cm.hash || p.commit_inicial, run: r.run };
+  // O "jogar fora" volta a este commit, já com o teste. Na reprodução refeita ele leva junto o que o build já integrou: o piso
+  // antigo guarda o teste contestado, e voltar a ele deixaria a demanda de novo sem saída.
+  p.commit_inicial = head(c.integracao);
+  p.reproducao = { teste: prova.arquivo, comando: prova.comando, sha: git(c.integracao, ['hash-object', prova.arquivo]), commit: cm.hash || p.commit_inicial, base, run: r.run };
   delete p.gaps_reproducao; delete p.bloqueio_tipo;
   // Grava já (o transicionar só salva no fim do estágio) e só então marca o V do plano: a marca nunca vai na frente do registro.
   try { const disco = lerJson(arqPipeline(repo, p.slug), null); if (disco) gravarJson(arqPipeline(repo, p.slug), { ...disco, reproducao: p.reproducao, commit_inicial: p.commit_inicial }); } catch { /* o transicionar grava no fim */ }
@@ -1354,7 +1376,7 @@ function barraDoTipo(repo, p, team, c, run, inicio, detalhes) {
   const gap = (descricao) => ({ resultado: 'fail', motivo: `teste de reprodução: ${descricao.slice(0, 120)}`, gaps: [{ dono: '*', descricao }], inicio, run, detalhes });
   const arq = join(c.integracao, rep.teste);
   if (!existsSync(arq)) return gap(`o teste de reprodução ${rep.teste} foi removido da branch: ele fica como regressão e tem que passar. Restaure-o.`);
-  if (rep.sha && git(c.integracao, ['hash-object', rep.teste], { permitirFalha: true }) !== rep.sha) return gap(`o teste de reprodução ${rep.teste} foi alterado depois da prova do hub (o hub provou que a versão original falhava na base). Restaure-o e corrija o código, não o teste.`);
+  if (rep.sha && git(c.integracao, ['hash-object', rep.teste], { permitirFalha: true }) !== rep.sha) return gap(`o teste de reprodução ${rep.teste} foi alterado depois da prova do hub (o hub provou que a versão original falhava na base). Restaure-o e corrija o código, não o teste. ${DICA_REPRODUCAO}`);
   const res = provarCorrecao({ wt: c.integracao, teste: rep.teste, comando: rep.comando, isolado: team.verify?.isolado || '', marca: { repo, slug: p.slug, run } });
   try { const dir = runDirDe(c, run, 'integracao'); mkdirSync(dir, { recursive: true }); writeFileSync(join(dir, 'reproducao-corrigido.log'), `$ ${rep.comando}\n# ok: ${res.ok}\n${res.saida}\n`); } catch { /* sem evidência em arquivo */ }
   evento(repo, { slug: p.slug, tipo: 'correcao', ok: res.ok, teste: rep.teste });

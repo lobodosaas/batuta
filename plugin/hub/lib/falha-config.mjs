@@ -20,6 +20,9 @@ const NAO_RODA = [
   /(^|\n)\s*error: unknown command\b/i,
   /could not determine executable to run/i,
   /(^|\n)\s*(no test files found|no tests found, exiting|no test files were found)/i,
+  // `node --test <caminho>` com caminho que não existe (ou a palavra {arquivos} que ninguém trocou): a linha inteira, na
+  // coluna zero, é do node e não de um teste (a saída de teste vem recuada ou com prefixo).
+  /(^|\n)Could not find '[^'\n]+'[ \t]*(\r?\n|$)/,
 ];
 
 /**

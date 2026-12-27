@@ -108,6 +108,20 @@ test('worker TUI envia env aprovado e Estúdio filtra para as duas chaves', asyn
   assert.equal(ptyEnv.AGY_SDLC_ENV_TESTE, undefined);
 });
 
+test('git log --format não é o comando format do Windows; formatar disco continua negado', () => {
+  for (const c of ["git log --format='%h %s' --name-status dev..HEAD", 'node --test; git log --stat --format="== %h" dev..HEAD', 'npx prettier --format json src', 'echo date format ok']) assert.equal(cmd(c).decisao, 'permitir', `${c} → ${cmd(c).regra}`);
+  for (const c of ['format c:', 'format /q /fs:ntfs D:', 'cmd /c format C:', 'C:/Windows/System32/format.com E:', 'FORMAT "c:"', 'format /q', 'cd x && format %D%', 'cmd /c "format $U"', 'format \\\\?\\Volume{1}', 'Format-Volume -DriveLetter D', 'Clear-Disk -Number 1']) assert.equal(cmd(c).decisao, 'negar', c);
+});
+
+test('gravar no worktree por heredoc com ../ no conteúdo: a negação diz para usar a ferramenta de arquivo', () => {
+  const d = cmd("cd C:/proj/.agy-sdlc/wt/x/dev-1; cat > a.test.mjs <<'EOF'\nimport { x } from '../../src/x.mjs';\nEOF");
+  assert.equal(d.decisao, 'negar');
+  assert.match(d.motivo, /ferramenta de escrita de arquivo/);
+  const plano = cmd('cd C:/proj/.agy-sdlc/wt/x/dev-1; cat > ../../../../docs/planos/x/plano.html');
+  assert.equal(plano.decisao, 'negar');
+  assert.equal(plano.motivo, undefined, 'mexer no plano continua com o texto da regra');
+});
+
 test('promptDev instrui ferramenta de remoção e comandos em primeiro plano', () => {
   const texto = promptDev({ slug: 'x', n: 1, tentativa: 1, wt: '/wt', spec: '/spec', tarefa: 'implemente', gaps: [] });
   assert.match(texto, /remover_arquivos/);

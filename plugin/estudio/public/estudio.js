@@ -620,7 +620,7 @@
       el('div', 'papel-id', window.InicioOrq.rotuloPapel(n.motor, n.modelo, n.esforco)),
       el('div', 'papel-lim', `${t('time.escreve')}: ${id.escreve.join(', ') || '—'}`),
       el('div', 'papel-lim', `${t('time.nunca')}: ${id.nunca.join(', ') || '—'}`),
-      el('div', 'papel-entrega', n.ultimaEntrega ? `${t('time.entrega')}: ${n.ultimaEntrega.demanda} · ${quandoDe(n.ultimaEntrega.quando)} · ${n.ultimaEntrega.resultado || '—'}` : t('time.semEntrega')),
+      el('div', 'papel-entrega', n.ultimaEntrega ? `${t('time.entrega')}: ${n.ultimaEntrega.demanda} · ${quandoDe(n.ultimaEntrega.quando)} · ${n.ultimaEntrega.resultado || '—'}${n.ultimaEntrega.motor ? ` · ${n.ultimaEntrega.motor}` : ''}` : t('time.semEntrega')),
     ];
     for (const l of linhas) l.title = l.textContent;
     if (n.conversa) {

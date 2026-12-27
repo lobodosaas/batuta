@@ -63,12 +63,14 @@ const INVALIDA = {
   en: 'team-origem.json (the panel record) was erased or corrupted outside the hub; current settings: {lista}',
   es: 'team-origem.json (el registro del panel) fue borrado o dañado fuera del hub; configuración actual: {lista}',
 };
+const VEZES = { pt: ' ({n} edições nas últimas 24 h; aqui está o saldo)', en: ' ({n} edits in the last 24 h; this is the net change)', es: ' ({n} ediciones en las últimas 24 h; aquí está el saldo)' };
 const valor = (v) => (v === null || v === undefined ? '—' : typeof v === 'string' ? v : JSON.stringify(v));
 /** Texto do alerta no idioma (pt, en, es; outro cai no pt). */
 export function textoConfig(d, idioma = 'pt') {
   const lista = (d?.mudancas || []).map((m) => `${m.campo}: ${valor(m.antes)} → ${valor(m.depois)}`).join('; ');
   const t = d?.origemInvalida ? INVALIDA : TEXTOS;
-  return (t[idioma] || t.pt).replace('{lista}', lista);
+  const vezes = d?.vezes > 1 ? (VEZES[idioma] || VEZES.pt).replace('{n}', d.vezes) : '';
+  return (t[idioma] || t.pt).replace('{lista}', () => lista) + vezes;
 }
 
 /**
@@ -120,6 +122,7 @@ function conferirSemTrava(repo, agora_) {
   if (!mudancas.length) return null;
   const dados = invalida ? { mudancas, origemInvalida: true } : { mudancas };
   evento(repo, { tipo: 'config_fora', ...dados });
-  alertarRepo(repo, 'config_fora', textoConfig(dados, 'pt'), '-', { dados });
+  // `em`: cada mudança é um aviso. Sem isso, trocar, voltar e trocar de novo em 10 min parecia repetição e o último não entrava.
+  alertarRepo(repo, 'config_fora', textoConfig(dados, 'pt'), '-', { dados: { ...dados, em: `${agora()}#${Math.random().toString(36).slice(2, 8)}` } });
   return mudancas;
 }

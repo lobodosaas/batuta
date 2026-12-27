@@ -21,6 +21,8 @@ import { registrarSessaoCanal, removerSessaoCanal, garantirCanalAgy } from './ca
 import { cobrancaEntrega, LEMBRETE_ENTREGA } from './canal.mjs';
 import { entregaDoRun } from './resultado.mjs';
 import { PERSONA } from './papeis.mjs';
+import { decidir } from './policy.mjs';
+import { explicarNegacao } from './aviso-negacao.mjs';
 
 /** Ids de modelo do `agy models` (o esforço vem no fim do id). Vazio se não deu para listar. */
 export function idsModelosAgy() {
@@ -55,13 +57,80 @@ const PRONTO = /for shortcuts|Auto mode: edits/i;
 const PERGUNTA = /Allow (calling this tool|access to this file)\?|Do you want to (proceed|allow)/i;
 const NEGAR_CMD = ['git push', 'git pull', 'git fetch', 'git commit', 'git merge', 'git rebase', 'git reset', 'git checkout', 'git switch', 'git stash', 'git clean', 'git tag', 'git remote', 'git worktree', 'gh', 'rm', 'rmdir', 'del', 'Remove-Item', 'curl', 'wget', 'Invoke-WebRequest', 'Invoke-RestMethod', 'ssh', 'scp', 'npm publish', 'format', 'shutdown'];
 /** Passo do transcript do agy → evento do run, com o texto mascarado antes de cortar (null = não vira evento). */
-export function eventoDoTranscript(s) {
+export function eventoDoTranscript(s, segredos = []) {
   if (s.type === 'USER_INPUT') return null;
-  if (s.type === 'PLANNER_RESPONSE' && s.content) return { tipo: 'texto', mascarado: true, trecho: mascarar(s.content).slice(-1500) };
-  return { tipo: 'passo', ferramenta: s.type, titulo: mascarar(String(s.content || s.error || s.type).slice(0, 20000)).split('\n').find((l) => l.trim() && !/^(Created|Completed) At/.test(l))?.slice(0, 140) || s.type, status: s.status === 'ERROR' ? 'failed' : 'completed' };
+  // Segredo conhecido da sessão (senha da conta de teste, token do app) sai pelo valor exato, antes de cortar.
+  const limpar = (t) => mascarar(segredos?.length ? semSegredos(t, segredos) : t);
+  if (s.type === 'PLANNER_RESPONSE' && s.content) return { tipo: 'texto', mascarado: true, trecho: limpar(s.content).slice(-1500) };
+  return { tipo: 'passo', ferramenta: s.type, titulo: limpar(String(s.content || s.error || s.type).slice(0, 20000)).split('\n').find((l) => l.trim() && !/^(Created|Completed) At/.test(l))?.slice(0, 140) || s.type, status: s.status === 'ERROR' ? 'failed' : 'completed' };
+}
+/**
+ * O agy não achou a persona e abriu no agente padrão: não cria a conversa, e a TUI nunca fica "pronta" para o hub. Esperar os
+ * 90 s e repetir não resolve; é o plugin do agy ausente ou desligado.
+ */
+export const semPersona = (log, persona) => String(log || '').includes(`Agent "${persona}" not found`);
+export const avisoSemPersona = (persona) => `o agy não achou a persona ${persona}: o plugin agy-sdlc está ausente ou desligado no agy. Confira com "agy agents"; ligue com "agy plugin enable agy-sdlc" ou rode o doctor --fix do hub`;
+/**
+ * Pedido de permissão aberto na TUI do agy, lido do log dela ("Surfacing tool confirmation ... at step 8" sem o "Responding ...
+ * stepIdx=8" depois). → número do passo, ou null. Só o trecho da última abertura conta: o pedido de uma TUI que caiu não vale.
+ */
+export function permissaoAberta(log) {
+  const t = String(log || '');
+  const abertos = new Set();
+  for (const m of t.slice(Math.max(0, t.lastIndexOf('Launching CLI mode'))).matchAll(/Surfacing tool confirmation: .*? at step (\d+)|Responding to tool confirmation: .*?stepIdx=(\d+)/g)) { if (m[1]) abertos.add(Number(m[1])); else abertos.delete(Number(m[2])); }
+  return abertos.size ? [...abertos].at(-1) : null;
+}
+/**
+ * Chamadas da última resposta que ainda não têm resultado: [{ passo, cmd }] (cmd null: não é comando de shell). As chamadas de uma resposta ocupam os passos
+ * seguintes a ela, na ordem. O pedido na tela é de um destes. Sai da transcrição, que fica fora da área do agente: o log da TUI
+ * fica na pasta do run, onde o agente grava, e sozinho não basta para dizer qual comando se aprova.
+ */
+export function comandosPendentes(passos) {
+  const r = passos.filter((s) => s.type === 'PLANNER_RESPONSE' && Array.isArray(s.tool_calls) && s.tool_calls.length && Number.isInteger(s.step_index)).at(-1);
+  if (!r) return [];
+  const feitos = new Set(passos.filter((s) => s !== r).map((s) => s.step_index));
+  return r.tool_calls.map((c, i) => ({ passo: r.step_index + 1 + i, cmd: c?.name === 'run_command' ? String(valorDoArg(c.args?.CommandLine)) : null })).filter((c) => !feitos.has(c.passo));
+}
+const MENU_DE_COMANDO = /1\.\s*Yes, run command/i;
+/** Argumento da chamada no transcript: o agy grava cada valor como JSON (`"\"node --test\""`). */
+const valorDoArg = (v) => { if (typeof v !== 'string') return v ?? ''; try { const x = JSON.parse(v); return typeof x === 'string' ? x : v; } catch { return v; } };
+/** Nome e título de uma chamada de ferramenta do agy, no formato que o modo ACP já grava. */
+function chamadaDoAgy(c) {
+  const a = c?.args || {};
+  if (c?.name === 'call_mcp_tool') {
+    const servidor = String(valorDoArg(a.ServerName)).replace(/_[0-9a-f]{8}$/, ''); // o agy põe um hash no nome do servidor
+    return { ferramenta: c.name, titulo: `MCP Tool ${servidor ? `${servidor}__` : ''}${valorDoArg(a.ToolName)}` };
+  }
+  return { ferramenta: String(c?.name || ''), titulo: String(valorDoArg(a.CommandLine ?? a.Path ?? a.AbsolutePath ?? a.TargetFile ?? '')) };
+}
+/**
+ * Passos do transcript a partir de `desde` → eventos. O agy grava todo resultado de ferramenta como GENERIC ("Command exited
+ * with code 0."), sem dizer qual foi; o nome e o comando estão nas `tool_calls` da resposta anterior, na mesma ordem. Sem
+ * casar os dois, o e2e que rodou a suíte parecia "sem execução". Recebe a lista inteira: a chamada pode ter vindo no lote anterior.
+ */
+export function eventosDoTranscript(passos, desde = 0, segredos = []) {
+  const eventos = [];
+  let fila = [];
+  passos.forEach((s, i) => {
+    let ev = eventoDoTranscript(s, segredos);
+    if (s.type === 'PLANNER_RESPONSE') fila = Array.isArray(s.tool_calls) ? [...s.tool_calls] : [];
+    else if (s.type === 'GENERIC' && fila.length) {
+      // Só comando terminado tem código de saída, e só ele vale como comando rodado: um resultado fora de ordem, ou o comando que
+      // ficou em segundo plano, não vira evidência da chamada errada. Falha casa com a primeira da fila (não conta como evidência).
+      const ehComando = Number.isInteger(s.exit_code) || /(^|\n)Command exited with code/.test(String(s.content || ''));
+      const k = s.status === 'ERROR' ? 0 : fila.findIndex((c) => (c?.name === 'run_command') === ehComando);
+      if (k >= 0) {
+        const { ferramenta, titulo } = chamadaDoAgy(fila.splice(k, 1)[0]);
+        // Na falha o título fica com o erro, que é o que explica o passo.
+        if (ferramenta) ev = { ...ev, ferramenta, ...(titulo && ev.status !== 'failed' ? { titulo: mascarar(segredos?.length ? semSegredos(titulo, segredos) : titulo).replace(/\s+/g, ' ').slice(0, 300) } : {}) };
+      }
+    }
+    if (ev && i >= desde) eventos.push(ev);
+  });
+  return eventos;
 }
 const dormir = (ms) => new Promise((r) => setTimeout(r, ms));
-const BRAIN = () => join(homedir(), '.gemini', 'antigravity-cli', 'brain');
+const BRAIN =() => join(homedir(), '.gemini', 'antigravity-cli', 'brain');
 
 /** Estúdio no ar para o projeto? Devolve { base, token } ou null. */
 export async function estudioDoProjeto(repo) {
@@ -216,7 +285,9 @@ async function rodarSessaoTui(o, estudio, info) {
   const colar = async (texto) => {
     await api('/api/pty/escrever', { id: ptyId, dados: `\x1b[200~${texto}\x1b[201~` });
     await dormir(700);
+    if (await pedidoAberto()) return false;
     await api('/api/pty/escrever', { id: ptyId, dados: '\r' });
+    return true;
   };
 
   // Permissões da sessão: o que o papel precisa, e o resto negado (o agy aplica).
@@ -298,6 +369,7 @@ async function rodarSessaoTui(o, estudio, info) {
         if (m && esperado && m[1] !== esperado) throw new Error(`o agy abriu outra conversa (${m[1]}) em vez de ${esperado}`);
         if (m && !sessao.sessionId) { sessao.sessionId = m[1]; salvarSessao(); }
       }
+      if (existsSync(logArq) && semPersona(readFileSync(logArq, 'utf8'), persona)) throw Object.assign(new Error(avisoSemPersona(persona)), { fase: 'persona' });
       const t = await tela();
       if (!t.vivo && t.fim) throw new Error(`a TUI do agy saiu ao abrir (código ${t.codigo})`);
       if (sessao.sessionId && (PRONTO.test(t.tela || '') || /Context: \d+% \| Model:/.test(t.tela || ''))) return;
@@ -337,19 +409,66 @@ async function rodarSessaoTui(o, estudio, info) {
     anexarJsonl(eventos, { tipo: 'erro', fase: 'abrir', erro: e.message });
     await alertar(runDir, 'nao_abriu', e.message);
     await fechar({ erro: e.message });
-    return { ok: false, erro: `nao abriu sessao: ${e.message}` };
+    return { ok: false, erro: `nao abriu sessao: ${e.message}`, ...(e.fase ? { fase: e.fase } : {}) };
   }
 
   const enviar = async (texto, rotulo) => {
     const antes = transcript().filter((s) => s.type === 'USER_INPUT').length;
     // O terminal pode cair no meio do colar (409): o laço vê o pty morto e relança.
-    try { await colar(texto); } catch (e) { if ((await tela()).vivo) throw e; return false; }
+    // Pedido de permissão aberto: nenhum texto entra, de nenhum caminho, porque o Enter dele aprovaria o comando.
+    if (await pedidoAberto()) return false;
+    try { if (!(await colar(texto))) return false; } catch (e) { if ((await tela()).vivo) throw e; return false; }
     for (let i = 0; i < 20; i++) {
       await dormir(1000);
       if (transcript().filter((s) => s.type === 'USER_INPUT').length > antes) { anexarJsonl(eventos, { tipo: 'passo', ferramenta: 'prompt', titulo: rotulo, status: 'completed' }); return true; }
     }
-    await api('/api/pty/escrever', { id: ptyId, dados: '\r' }).catch(() => {}); // Enter de novo, caso o colar tenha ficado na caixa
+    if (!(await pedidoAberto())) await api('/api/pty/escrever', { id: ptyId, dados: '\r' }).catch(() => {}); // Enter de novo, caso o colar tenha ficado na caixa; com pedido de permissão aberto ele aprovaria o comando
     return false;
+  };
+
+  const passoPedido = () => (harness || !existsSync(logArq) ? null : permissaoAberta(readFileSync(logArq, 'utf8')));
+  const tecla = (dados) => api('/api/pty/escrever', { id: ptyId, dados }).catch(() => {});
+  const resolvidos = new Set(); // passos que o hub já respondeu: o texto do menu ainda pode estar na cauda da tela
+  /**
+   * Há pedido aberto? Pelo log, ou pela tela com uma chamada ainda sem resultado na transcrição (comando, MCP ou arquivo): o log
+   * fica onde o agente grava, então "sem pedido" no log não basta para dar Enter. Tela que não deu para ler conta como aberto.
+   */
+  const pedidoAberto = async () => {
+    if (harness) return false;
+    if (passoPedido() !== null) return true;
+    if (!comandosPendentes(transcript()).some((c) => !resolvidos.has(c.passo))) return false;
+    const t = await tela();
+    const cauda = (t.tela || '').slice(-3000);
+    return t.vivo === null || MENU_DE_COMANDO.test(cauda) || PERGUNTA.test(cauda);
+  };
+  const pedidosVistos = new Map(); // passo → { voltas, registrado }: a transcrição e a tela podem chegar depois do log
+  const VOLTAS_DO_PEDIDO = 4;
+  /**
+   * Permitido: confirma a opção 1 ("Yes, run command", já marcada). Negado: Esc cancela, e o agente recebe a regra e o que pode
+   * fazer. Comando que não dá para ler, menu diferente ou pedido que não fecha: fica para o dono, com um alerta só.
+   */
+  const decidirPermissao = async (passo, passos, tela_) => {
+    const v = pedidosVistos.get(passo) || { voltas: 0, registrado: false };
+    pedidosVistos.set(passo, v);
+    v.voltas++;
+    const ctx = { papel, cwd, ...(o.permissoes || {}), runDir };
+    // Com mais de um comando pendente não dá para ter certeza de qual está na tela: só aprova se todos passarem na política.
+    const pendentes = comandosPendentes(passos);
+    const decisoes = pendentes.some((c) => c.passo === passo) && pendentes.every((c) => c.cmd?.trim()) // outra ferramenta pendente: espera ela acabar, ou fica para o dono
+      ? pendentes.map(({ cmd }) => ({ cmd, ...decidir({ toolCall: { name: 'run_command', kind: 'execute', title: cmd, rawInput: { CommandLine: cmd } }, options: [] }, ctx) })) : [];
+    const d = decisoes.find((x) => x.decisao !== 'permitir') || decisoes[pendentes.findIndex((c) => c.passo === passo)] || null;
+    const curto = d ? mascarar(semSegredos(d.cmd, o.segredos)).replace(/\s+/g, ' ').slice(0, 300) : '';
+    if (d && !v.registrado) { v.registrado = true; anexarJsonl(eventos, { tipo: 'permissao', ferramenta: 'run_command', alvo: curto, decisao: d.decisao, regra: d.regra, via: 'tui' }); }
+    if (d && v.voltas < VOLTAS_DO_PEDIDO && (d.decisao !== 'permitir' || MENU_DE_COMANDO.test(tela_.slice(-3000)))) {
+      if (passoPedido() !== passo) return; // respondido enquanto o hub decidia (o dono, pelo card)
+      await tecla(d.decisao === 'permitir' ? '\r' : '\x1b');
+      for (let i = 0; i < 6 && passoPedido() === passo; i++) await dormir(500);
+      if (passoPedido() === passo) return;
+      if (d.decisao === 'permitir') resolvidos.add(passo); else pendentes.forEach((c) => resolvidos.add(c.passo)); // Esc cancela a resposta inteira
+      if (d.decisao !== 'permitir') await enviar(`${explicarNegacao(d, ctx, { resultado: resultadoArq })} Continue a MESMA tarefa. ${LEMBRETE_ENTREGA}`, 'comando negado pela política');
+      return;
+    }
+    if (v.voltas === VOLTAS_DO_PEDIDO) await alertar(runDir, 'pergunta', `o agy pede permissão no terminal e o hub não conseguiu responder${curto ? `: ${curto} (${d.decisao}: ${d.regra})` : ''}`);
   };
 
   // A tarefa vai por arquivo (prompt.md): colar texto longo no terminal perde caracteres (ex.: "©") e polui a tela.
@@ -377,13 +496,12 @@ async function rodarSessaoTui(o, estudio, info) {
     // Passos novos do transcript viram eventos (painel, cronograma e inspetor).
     const passos = transcript();
     if (passos.length > passosVistos) {
+      for (const ev of eventosDoTranscript(passos, passosVistos, o.segredos)) anexarJsonl(eventos, ev);
       for (const s of passos.slice(passosVistos)) {
-        const ev = eventoDoTranscript(s);
-        if (ev) anexarJsonl(eventos, ev);
         // Só comando que falhou (não texto do agente que cita "sandbox"/"EPERM", nem leitura de arquivo que contém a palavra).
         const conteudo = String(s.content || s.error || '');
         const comandoFalhou = s.status === 'ERROR' || /exited with code [1-9]|saiu com (?:o )?c[oó]digo [1-9]/i.test(conteudo);
-        if (s.type !== 'USER_INPUT' && s.type !== 'PLANNER_RESPONSE' && s.type !== 'SYSTEM_MESSAGE' && comandoFalhou && NEGADO_SISTEMA.test(conteudo)) await alertar(runDir, 'sandbox', mascarar(String(s.content || s.error)).split('\n').filter((l) => NEGADO_SISTEMA.test(l)).slice(0, 3).join(' | ').slice(0, 600));
+        if (s.type !== 'USER_INPUT' && s.type !== 'PLANNER_RESPONSE' && s.type !== 'SYSTEM_MESSAGE' && comandoFalhou && NEGADO_SISTEMA.test(conteudo)) await alertar(runDir, 'sandbox', mascarar(semSegredos(String(s.content || s.error), o.segredos)).split('\n').filter((l) => NEGADO_SISTEMA.test(l)).slice(0, 3).join(' | ').slice(0, 600));
       }
       passosVistos = passos.length;
       ultimaMudanca = Date.now();
@@ -394,6 +512,8 @@ async function rodarSessaoTui(o, estudio, info) {
     // Conta cada pedido como lido antes de atender: o "trocar" sai daqui com return, e a sessão seguinte do mesmo
     // run começa depois dele (salvo no sessao.json pelo fechar), sem trocar de novo nem repetir o resto do lote.
     for (const c of ctl.slice(sessao.controleLidos)) {
+      // Mensagem e cutucada esperam a decisão do pedido de permissão aberto (enviar() não cola nada com ele na tela).
+      if (['mensagem', 'cutucar'].includes(c.acao) && await pedidoAberto()) break;
       sessao.controleLidos++;
       anexarJsonl(eventos, { tipo: 'controle', acao: c.acao, texto: c.texto || '' });
       if (c.acao === 'mensagem' && c.texto) await enviar(`Orientação do orquestrador: ${String(c.texto).slice(0, 4000)}\nContinue a MESMA tarefa considerando isso. ${LEMBRETE_ENTREGA}`, 'orientação do orquestrador');
@@ -446,6 +566,15 @@ async function rodarSessaoTui(o, estudio, info) {
         return { ok: true, resultado: r, sessionId: sessao.sessionId, via };
       }
       ultimaMudanca = Date.now(); ociosoDesde = null; cotaDesde = null;
+      continue;
+    }
+
+    // O agy pediu permissão para um comando: quem decide é a política do hub, a mesma do modo ACP. Antes o pedido não era
+    // reconhecido: o agente ficava parado até a cutucada, e o Enter dela aprovava o comando sem ninguém conferir.
+    const pedido = passoPedido();
+    if (pedido !== null) {
+      await decidirPermissao(pedido, passos, texto);
+      ultimaMudanca = Date.now(); ociosoDesde = null;
       continue;
     }
 

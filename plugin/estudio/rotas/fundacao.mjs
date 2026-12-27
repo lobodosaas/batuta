@@ -4,7 +4,7 @@
 import { execFile } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { aprovarFundacao, iniciarFundacao, lerFundacao, lerProposta, responderPerguntas, statusFundacao } from '../../hub/lib/fundacao.mjs';
+import { aprovarFundacao, deixarOTimeDecidir, iniciarFundacao, lerFundacao, lerProposta, responderPerguntas, statusFundacao } from '../../hub/lib/fundacao.mjs';
 import { daPagina } from './freios.mjs';
 
 const HUB = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'hub', 'agy-hub.mjs');
@@ -26,7 +26,7 @@ export function rotas({ repo, json, lerCorpo, lerTeam }) {
     const b = await lerCorpo(req);
     try {
       if (url.pathname === '/api/fundacao/iniciar') {
-        iniciarFundacao(repo, { descricao: b?.descricao, reiniciar: b?.reiniciar === true });
+        iniciarFundacao(repo, { descricao: b?.descricao, reiniciar: b?.reiniciar === true, timeDecide: b?.time_decide === true });
         rodar();
         json(res, 202, { ok: true, ...estado() });
         return true;
@@ -41,6 +41,12 @@ export function rotas({ repo, json, lerCorpo, lerTeam }) {
         const r = responderPerguntas(repo, b?.respostas);
         if (r.abertas === 0) rodar(); // sem pergunta aberta o debate acabou: o hub segue para a visão
         json(res, 200, { ...r, ...estado() });
+        return true;
+      }
+      if (url.pathname === '/api/fundacao/time-decide') {
+        deixarOTimeDecidir(repo);
+        rodar();
+        json(res, 202, { ok: true, ...estado() });
         return true;
       }
       if (url.pathname === '/api/fundacao/aprovar') {

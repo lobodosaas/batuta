@@ -1342,8 +1342,13 @@ const comandos = {
     const repo = repoAdotado();
     const f = await import('./lib/fundacao.mjs');
     const team = lerTeam(repo);
+    if (flags['time-decide']) exigirDono('`fundacao --time-decide` (quem passa as decisões da fundação ao time é o dono)');
+    if (flags['time-decide'] && !flags.iniciar) {
+      f.deixarOTimeDecidir(repo);
+      return saida({ ok: true, status: f.statusFundacao(repo, team), proximo: 'fundacao --rodar' });
+    }
     if (flags.iniciar) {
-      const estado = f.iniciarFundacao(repo, { descricao: typeof flags.iniciar === 'string' ? flags.iniciar : '', reiniciar: !!flags.reiniciar });
+      const estado = f.iniciarFundacao(repo, { descricao: typeof flags.iniciar === 'string' ? flags.iniciar : '', reiniciar: !!flags.reiniciar, timeDecide: !!flags['time-decide'] });
       return saida({ ok: true, estagio: estado.estagio, existente: estado.existente, proximo: 'fundacao --rodar' });
     }
     if (flags.rodar) {

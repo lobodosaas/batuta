@@ -60,8 +60,44 @@ export function eventoDoTranscript(s) {
   if (s.type === 'PLANNER_RESPONSE' && s.content) return { tipo: 'texto', mascarado: true, trecho: mascarar(s.content).slice(-1500) };
   return { tipo: 'passo', ferramenta: s.type, titulo: mascarar(String(s.content || s.error || s.type).slice(0, 20000)).split('\n').find((l) => l.trim() && !/^(Created|Completed) At/.test(l))?.slice(0, 140) || s.type, status: s.status === 'ERROR' ? 'failed' : 'completed' };
 }
+/** Argumento da chamada no transcript: o agy grava cada valor como JSON (`"\"node --test\""`). */
+const valorDoArg = (v) => { if (typeof v !== 'string') return v ?? ''; try { const x = JSON.parse(v); return typeof x === 'string' ? x : v; } catch { return v; } };
+/** Nome e título de uma chamada de ferramenta do agy, no formato que o modo ACP já grava. */
+function chamadaDoAgy(c) {
+  const a = c?.args || {};
+  if (c?.name === 'call_mcp_tool') {
+    const servidor = String(valorDoArg(a.ServerName)).replace(/_[0-9a-f]{8}$/, ''); // o agy põe um hash no nome do servidor
+    return { ferramenta: c.name, titulo: `MCP Tool ${servidor ? `${servidor}__` : ''}${valorDoArg(a.ToolName)}` };
+  }
+  return { ferramenta: String(c?.name || ''), titulo: String(valorDoArg(a.CommandLine ?? a.Path ?? a.AbsolutePath ?? a.TargetFile ?? '')) };
+}
+/**
+ * Passos do transcript a partir de `desde` → eventos. O agy grava todo resultado de ferramenta como GENERIC ("Command exited
+ * with code 0."), sem dizer qual foi; o nome e o comando estão nas `tool_calls` da resposta anterior, na mesma ordem. Sem
+ * casar os dois, o e2e que rodou a suíte parecia "sem execução". Recebe a lista inteira: a chamada pode ter vindo no lote anterior.
+ */
+export function eventosDoTranscript(passos, desde = 0) {
+  const eventos = [];
+  let fila = [];
+  passos.forEach((s, i) => {
+    let ev = eventoDoTranscript(s);
+    if (s.type === 'PLANNER_RESPONSE') fila = Array.isArray(s.tool_calls) ? [...s.tool_calls] : [];
+    else if (s.type === 'GENERIC' && fila.length) {
+      // Só comando tem código de saída: um resultado fora de ordem não vira a chamada errada.
+      const ehComando = Number.isInteger(s.exit_code) || /(^|\n)Command exited with code/.test(String(s.content || ''));
+      const k = fila.findIndex((c) => !ehComando || c?.name === 'run_command');
+      if (k >= 0) {
+        const { ferramenta, titulo } = chamadaDoAgy(fila.splice(k, 1)[0]);
+        // Na falha o título fica com o erro, que é o que explica o passo.
+        if (ferramenta) ev = { ...ev, ferramenta, ...(titulo && ev.status !== 'failed' ? { titulo: mascarar(titulo).replace(/\s+/g, ' ').slice(0, 300) } : {}) };
+      }
+    }
+    if (ev && i >= desde) eventos.push(ev);
+  });
+  return eventos;
+}
 const dormir = (ms) => new Promise((r) => setTimeout(r, ms));
-const BRAIN = () => join(homedir(), '.gemini', 'antigravity-cli', 'brain');
+const BRAIN =() => join(homedir(), '.gemini', 'antigravity-cli', 'brain');
 
 /** Estúdio no ar para o projeto? Devolve { base, token } ou null. */
 export async function estudioDoProjeto(repo) {
@@ -377,9 +413,8 @@ async function rodarSessaoTui(o, estudio, info) {
     // Passos novos do transcript viram eventos (painel, cronograma e inspetor).
     const passos = transcript();
     if (passos.length > passosVistos) {
+      for (const ev of eventosDoTranscript(passos, passosVistos)) anexarJsonl(eventos, ev);
       for (const s of passos.slice(passosVistos)) {
-        const ev = eventoDoTranscript(s);
-        if (ev) anexarJsonl(eventos, ev);
         // Só comando que falhou (não texto do agente que cita "sandbox"/"EPERM", nem leitura de arquivo que contém a palavra).
         const conteudo = String(s.content || s.error || '');
         const comandoFalhou = s.status === 'ERROR' || /exited with code [1-9]|saiu com (?:o )?c[oó]digo [1-9]/i.test(conteudo);

@@ -105,17 +105,19 @@ function ehSegredo(p, cwd) {
 // O reviewer só lê: não escreve por shell (2>&1, >/dev/null e > NUL continuam livres).
 const COMANDO_QUE_GRAVA = /\b(Set-Content|Add-Content|Out-File|New-Item|Copy-Item|Move-Item|tee|mv|cp|touch|mkdir)\b|\bsed\s+-i/i;
 // Isenção só com a palavra inteira: `>&1x` e `> nul.txt` gravam arquivo.
-const FIM_DA_PALAVRA = String.raw`["'\`)}]*(?=[\s;|&]|$)`;
+// Separador é só o do shell: \r, \f e espaço Unicode fazem parte do nome do arquivo, embora o \s do JavaScript os aceite.
+const FIM_DA_PALAVRA = String.raw`["'\`)}]*(?=[ \t\n;|&]|$)`;
 const SO_DESCRITOR = new RegExp(String.raw`^(?:\d+|-)${FIM_DA_PALAVRA}`);
 const DESTINO_DESCARTADO = new RegExp(String.raw`^["']?(?:\/dev\/null|nul|\$null)${FIM_DA_PALAVRA}`, 'i');
 /** Algum redirecionamento de saída vai para arquivo? Vê todas as formas: >, >>, N>, &>, >&, >| e as do zsh (>!, >&|, >>&!). */
 function redirecionaParaArquivo(cmd) {
-  const trocaNull = /\bnull\+?=/i.test(cmd); // com null=/x, $null vira um caminho
-  for (const m of cmd.matchAll(/&?>+&?[|!]?[ \t]*/g)) {
+  // $null só é destino nulo no PowerShell; em bash e zsh é uma variável, que o comando pode definir (null=, read, for, printf -v).
+  const citaNull = /null/i.test(cmd.replace(/\/dev\/null/gi, '').replace(/>[ \t]*["']?\$null/gi, ''));
+  for (const m of cmd.matchAll(/&?>+&?[|!]?[ \t\n]*/g)) {
     const resto = cmd.slice(m.index + m[0].length);
-    if (!resto || /^[\s|&;]/.test(resto)) continue;
+    if (!resto || /^[|&;]/.test(resto)) continue;
     if (m[0].trim() === '>&' && SO_DESCRITOR.test(resto)) continue;
-    if (DESTINO_DESCARTADO.test(resto) && !trocaNull) continue;
+    if (DESTINO_DESCARTADO.test(resto) && !(citaNull && /^["']?\$/.test(resto))) continue;
     return true;
   }
   return false;

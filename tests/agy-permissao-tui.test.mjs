@@ -29,11 +29,11 @@ test('comandosPendentes: os da última resposta que ainda não têm resultado, c
   assert.deepEqual(comandosPendentes(passos), [{ passo: 13, cmd: 'node --test b' }, { passo: 14, cmd: 'node --test' }]);
   assert.deepEqual(comandosPendentes([...passos, { step_index: 14, type: 'GENERIC' }]), [{ passo: 13, cmd: 'node --test b' }]);
   assert.deepEqual(comandosPendentes(passos.slice(0, 3)), []);
-  assert.deepEqual(comandosPendentes([{ step_index: 1, type: 'PLANNER_RESPONSE', tool_calls: [{ name: 'read_file', args: {} }] }]), []);
+  assert.deepEqual(comandosPendentes([{ step_index: 1, type: 'PLANNER_RESPONSE', tool_calls: [{ name: 'read_file', args: {} }] }]), [{ passo: 2, cmd: null }]);
 });
 
 /** TUI falsa do agy que pede permissão para `cmd` no passo 2 e entrega o resultado depois da resposta. */
-async function comPedido(cmd, { menu = '> 1. Yes, run command\n  4. No, cancel', outros = [], controle = null } = {}) {
+async function comPedido(cmd, { menu = '> 1. Yes, run command\n  4. No, cancel', outros = [], controle = null, semLog = false, semEvento = 5 } = {}) {
   const casa = pasta(), cwd = pasta(), runDir = join(pasta(), 'specs', 'x', 'runs', 'build-1', 'dev-1');
   mkdirSync(runDir, { recursive: true });
   const sid = '11111111-2222-3333-4444-555555555555';
@@ -57,7 +57,7 @@ async function comPedido(cmd, { menu = '> 1. Yes, run command\n  4. No, cancel',
           st.textos.push({ dados: b.dados, comPedidoAberto: st.aberto }); st.naCaixa = b.dados;
         } else if (st.naCaixa) { // o Enter envia o que foi colado
           b.dados = st.naCaixa; st.naCaixa = null;
-          if (st.textos.length === 1) { escrever({ step_index: 0, type: 'USER_INPUT', content: b.dados }, chama(1, cmd, ...outros)); appendFileSync(st.log, pede(2)); st.aberto = true; if (controle) appendFileSync(join(runDir, 'controle.jsonl'), `${JSON.stringify(controle)}\n`); } else { escrever({ step_index: 4, type: 'USER_INPUT', content: b.dados }); fim(5); }
+          if (st.textos.length === 1) { escrever({ step_index: 0, type: 'USER_INPUT', content: b.dados }, chama(1, cmd, ...outros)); if (!semLog) appendFileSync(st.log, pede(2)); st.aberto = true; if (controle) appendFileSync(join(runDir, 'controle.jsonl'), `${JSON.stringify(controle)}\n`); } else { escrever({ step_index: 4, type: 'USER_INPUT', content: b.dados }); fim(5); }
         }
       }
       res.setHeader('content-type', 'application/json');
@@ -68,7 +68,7 @@ async function comPedido(cmd, { menu = '> 1. Yes, run command\n  4. No, cancel',
   const antes = { USERPROFILE: process.env.USERPROFILE, HOME: process.env.HOME };
   process.env.USERPROFILE = casa; process.env.HOME = casa;
   try {
-    const r = await rodarAgenteTui({ papel: 'dev', nome: 'dev-1', cwd, runDir, prompt: 'P', canal: false, ptyId: 'x.build-1.dev-1', permissoes: { leitura: [cwd], escrita: [cwd, runDir], mcp: [], rede: [] }, watchdog: { sem_evento_min: 5, max_min: menu.includes('Yes') ? 5 : 0.6 } }, { base: `http://127.0.0.1:${srv.address().port}`, token: 't' });
+    const r = await rodarAgenteTui({ papel: 'dev', nome: 'dev-1', cwd, runDir, prompt: 'P', canal: false, ptyId: 'x.build-1.dev-1', permissoes: { leitura: [cwd], escrita: [cwd, runDir], mcp: [], rede: [] }, watchdog: { sem_evento_min: semEvento, max_min: menu.includes('Yes') && !semLog ? 5 : 0.6 } }, { base: `http://127.0.0.1:${srv.address().port}`, token: 't' });
     return { r, st, eventos: lerJsonl(join(runDir, 'eventos.jsonl')) };
   } finally { process.env.USERPROFILE = antes.USERPROFILE; process.env.HOME = antes.HOME; srv.close(); }
 }
@@ -104,6 +104,14 @@ test('cutucada do dono com o pedido aberto: espera a decisão, sem colar por cim
   const { st } = await comPedido('git push origin main', { controle: { acao: 'cutucar' } });
   assert.deepEqual(st.teclas, ['\x1b'], 'o Enter da cutucada não aprova o comando');
   assert.ok(st.textos.every((t) => !t.comPedidoAberto));
+});
+
+test('log sem o pedido (o agente grava na pasta dele): a tela mostra o menu, e a cutucada do watchdog não dá Enter', { timeout: 120000 }, async () => {
+  const { r, st, eventos } = await comPedido('git push origin main', { semLog: true, semEvento: 0.1 });
+  assert.ok(eventos.some((e) => e.tipo === 'cutucada'), 'o watchdog tentou');
+  assert.deepEqual(st.teclas, [], 'nada foi aprovado');
+  assert.equal(st.textos.length, 1);
+  assert.equal(r.ok, false);
 });
 
 test('menu que o hub não reconhece: não aperta nada e avisa o dono', { timeout: 120000 }, async () => {

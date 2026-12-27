@@ -12,6 +12,7 @@ import { gravaNaPastaPorShell } from './shell-destinos.mjs';
 import { violaLimite, ehNomeDoResultadoDoRun, ehResultadoDoProprioRun, temTravessia } from './limite-papel.mjs';
 import { analisarNomeDiretoAgy, nomeDiretoDoPedido, ehCanalBatutaDireto } from './nome-mcp.mjs';
 import { escritaDoOrquestrador, shellDoOrquestrador } from './politica-orq.mjs';
+import { leituraAmplaDoHub } from './pasta-do-hub.mjs';
 import { raizAdotada } from '../../hooks/comum.mjs';
 
 // Comandos que nenhum agy roda (git que muda história/remoto, apagar, rede, sistema).
@@ -318,7 +319,7 @@ function decidirOrquestrador(req, ctx, { tc, nome, titulo, kind, ps, crus = ps }
   if (kind === 'execute' || /run_command|execute|shell/i.test(nome)) {
     const cmd = comando(tc);
     // O segredo vale também fora de projeto adotado e antes das regras do dono: é o mesmo que a leitura de arquivo já nega.
-    const segredo = casaLiteral(SEGREDO_NO_COMANDO, cmd) ? 'o comando alcança um segredo que nenhum papel lê (token do Estúdio ou do portal, chave dos avisos, senha do servidor do OpenCode no ambiente dos processos).' : null;
+    const segredo = casaLiteral(SEGREDO_NO_COMANDO, cmd) ? 'o comando alcança um segredo que nenhum papel lê (token do Estúdio ou do portal, chave dos avisos, senha do servidor do OpenCode no ambiente dos processos).' : leituraAmplaDoHub(cmd);
     const motivo = !cmd.trim() ? 'comando ilegível' : segredo || (!raiz ? null : shellDoOrquestrador({ cmd, raiz, cwd: cwd || raiz, sempre: true }));
     return saida(motivo ? 'negar' : 'permitir', motivo ? 'orquestrador-shell' : 'orquestrador-liberado', cmd.slice(0, 300), motivo);
   }
@@ -412,6 +413,7 @@ export function decidir(req, ctx) {
     const dockerCompose = casaLiteral(/(?:^|[;&|()]\s*)(?:docker\s+compose|docker-compose)\b/i, cmd);
     if (!cmd.trim()) regra = 'comando-ilegivel';
     else if (indireto) regra = `comando-indireto:${indireto}`;
+    else if (leituraAmplaDoHub(cmd)) regra = 'pasta-do-hub-protegida';
     else if (casaLiteral(CRIAR_LINK, cmd)) regra = 'criar-link-proibido';
     else if (dockerCompose && ctx.docker !== true) regra = 'docker-desligado';
     else if (SO_LEITURA.has(ctx.papel) && casaLiteral(/\b(npm|pnpm|yarn)\s+(i|install|add)\b/i, cmd)) regra = 'reviewer-nao-instala';

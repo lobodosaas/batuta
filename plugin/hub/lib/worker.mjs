@@ -8,7 +8,7 @@ import { agora, anexarJsonl, gravarJson, gravarTexto, lerJson, lerJsonl } from '
 import { alertar } from './alertas.mjs';
 import { registrarNegacao } from './negacoes.mjs';
 import { ARQ_SERVIDOR_OC, COTA, MOTORES_ADAPTADOR, ehErroAuth, mensagemQueda, acpDe, avisoDeCota, limiteDoUpdate, resetDaCota, chamadasDoCodigo, ajustarEsforco, niveisAgy, separarSufixoAgy, textoPersona } from './motores.mjs';
-import { NOTA_SANDBOX_CODEX, SESSAO_ACP } from './adaptadores.mjs';
+import { NOTA_CANAL_CODEX, NOTA_SANDBOX_CODEX, SESSAO_ACP } from './adaptadores.mjs';
 import { completarPedido } from './nome-mcp.mjs';
 import { randomBytes } from 'node:crypto';
 import { mascarar } from './mascarar.mjs';
@@ -63,7 +63,7 @@ async function rodarSessao(o, abertos, info) {
   // OpenCode, Claude Code e Codex não carregam personas por nome no ACP: a persona do time vai no começo da tarefa. A
   // conversa reaberta já a tem no histórico: só o prompt de sessão nova leva a persona.
   const ehAdaptador = MOTORES_ADAPTADOR.includes(motor);
-  const comPersona = (t) => (motor !== 'agy' ? `${textoPersona(persona)}\n\n---\n\n${motor === 'codex' ? `${NOTA_SANDBOX_CODEX}\n\n---\n\n` : ''}${t}` : t);
+  const comPersona = (t) => (motor !== 'agy' ? `${textoPersona(persona)}\n\n---\n\n${motor === 'codex' ? `${NOTA_SANDBOX_CODEX}\n\n---\n\n` : ''}${t}${motor === 'codex' && o.canal !== false ? `\n\n${NOTA_CANAL_CODEX}` : ''}` : t);
   // D-10: segredos que o agente precisa ver (token do Estúdio na URL do tester) não ficam no prompt.md gravado.
   const semSegredos = (t) => ocultar(t, o.segredos);
   const retomar = o.retomar?.sessionId ? o.retomar : null;

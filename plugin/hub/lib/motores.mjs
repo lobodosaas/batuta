@@ -356,5 +356,9 @@ export function chamadasDoCodigo(codigo) {
 /** Texto da persona (sem o cabeçalho YAML), para o motor que não carrega personas por nome. */
 export function textoPersona(persona) {
   const arq = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'agy-plugin', 'agents', `${persona}.md`);
-  try { return readFileSync(arq, 'utf8').replace(/^---[\s\S]*?---\s*/, '').trim(); } catch { return ''; }
+  try {
+    const texto = readFileSync(arq, 'utf8').replace(/^---[\s\S]*?---\s*/, '').trim();
+    // As skills são do plugin do agy. O Codex saía procurando o arquivo pelo disco e batia na política.
+    return /\bskill\b/i.test(texto) ? `${texto}\n\nAs skills citadas acima só existem no agy. Nesta sessão vale o que está escrito aqui: não procure os arquivos delas.` : texto;
+  } catch { return ''; }
 }

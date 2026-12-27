@@ -95,6 +95,14 @@ export function argsChrome({ perfil, cdp, sandbox = true, idioma = 'pt-BR' }) {
     `--lang=${idioma}`, `--accept-lang=${linguas}`,
     `--window-size=${w},${h}`, '--window-position=0,0', '--start-maximized', ...(sandbox ? [] : ['--no-sandbox']), 'about:blank'];
 }
+/**
+ * Ambiente dos processos da tela virtual. Num desktop com Wayland o hub herda WAYLAND_DISPLAY: com ela o x11vnc 0.9.17
+ * sai na hora ("Wayland sessions are as of now only supported via -rawfb") e o navegador nunca sobe. A tela é o Xvfb.
+ */
+export function envDaTela(base, display, auth) {
+  const { WAYLAND_DISPLAY: _fora, ...resto } = base;
+  return { ...resto, DISPLAY: `:${display}`, XAUTHORITY: auth };
+}
 export function argsVnc(display, sock) { return ['-display', `:${display}`, '-rfbport', '0', '-unixsock', sock, '-forever', '-shared', '-nopw', '-quiet', '-noxdamage']; }
 
 const vivo = (pid) => { if (!pid) return false; try { process.kill(pid, 0); return true; } catch { return false; } };
@@ -132,7 +140,7 @@ export async function subir(repo, nome, { sandbox = true, bins = {}, esperarMs =
   spawnSync(bins.xauth || 'xauth', ['-f', auth, 'add', `:${display}`, '.', randomBytes(16).toString('hex')], { windowsHide: true });
   const sock = sockVnc(nome);
   rmSync(sock, { force: true });
-  const env = { ...process.env, DISPLAY: `:${display}`, XAUTHORITY: auth };
+  const env = envDaTela(process.env, display, auth);
   const sub = (cmd, args) => { const p = spawn(cmd, args, { env, detached: true, stdio: 'ignore', windowsHide: true }); p.unref(); return p.pid; };
   const pids = {};
   pids.xvfb = sub(bins.xvfb || 'Xvfb', argsXvfb(display, auth));

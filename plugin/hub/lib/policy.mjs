@@ -51,8 +51,10 @@ const NEGAR_COMANDO = [
   /(estudio-servidor|opencode-servidor)\.json|\.agy-sdlc[\\/](portal|avisos)\.json|x-(estudio|portal)-token|\/api\/(orq|pty|vigia|token[\\/]trocar)\b/i,
   SEGREDO_NO_COMANDO,
   /\b(diskpart|Format-Volume|Clear-Disk|shutdown|reg\s+(add|delete)|bcdedit|takeown|icacls|setx)\b/i,
-  // `format` só como comando (`format c:`): a opção `git log --format=...` e a palavra num argumento não formatam disco.
-  /(^|[\s;&|(`'"\\/])format(\.com|\.exe)?["']?\s+(\/\S+\s+)*["']?[a-z]:/i,
+  // `format` na posição de comando, com qualquer argumento, ou seguido de unidade em qualquer lugar: a opção `git log --format=...`
+  // e a palavra num argumento de outro comando não formatam disco.
+  /(?:^|[;&|(\n`{]|\bcmd(?:\.exe)?\s+\/[ck])\s*["']?(?:[^\s"';&|]*[\\/])?format(?:\.com|\.exe)?["']?(?=\s|$)/i,
+  /(^|[\s;&|(`'"\\/])format(\.com|\.exe)?["']?\s+(\/\S+\s+)*["']?([a-z]:|\\\\)/i,
   BLOQUEAR_REDE,
   /\bnpm\s+(publish|login|adduser|token)\b/i,
   /\b(ssh|scp|sftp)\s/i,

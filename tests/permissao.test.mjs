@@ -110,7 +110,7 @@ test('worker TUI envia env aprovado e Estúdio filtra para as duas chaves', asyn
 
 test('git log --format não é o comando format do Windows; formatar disco continua negado', () => {
   for (const c of ["git log --format='%h %s' --name-status dev..HEAD", 'node --test; git log --stat --format="== %h" dev..HEAD', 'npx prettier --format json src', 'echo date format ok']) assert.equal(cmd(c).decisao, 'permitir', `${c} → ${cmd(c).regra}`);
-  for (const c of ['format c:', 'format /q /fs:ntfs D:', 'cmd /c format C:', 'C:/Windows/System32/format.com E:', 'FORMAT "c:"', 'Format-Volume -DriveLetter D', 'Clear-Disk -Number 1']) assert.equal(cmd(c).decisao, 'negar', c);
+  for (const c of ['format c:', 'format /q /fs:ntfs D:', 'cmd /c format C:', 'C:/Windows/System32/format.com E:', 'FORMAT "c:"', 'format /q', 'cd x && format %D%', 'cmd /c "format $U"', 'format \\\\?\\Volume{1}', 'Format-Volume -DriveLetter D', 'Clear-Disk -Number 1']) assert.equal(cmd(c).decisao, 'negar', c);
 });
 
 test('gravar no worktree por heredoc com ../ no conteúdo: a negação diz para usar a ferramenta de arquivo', () => {

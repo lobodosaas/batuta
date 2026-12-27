@@ -30,7 +30,7 @@ const hub = (dir, ...a) => {
   try { s = execFileSync(process.execPath, [HUB, ...a, '--repo', dir], { windowsHide: true, cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, AGY_SDLC_ESTUDIO_AUTO: '0' } }); } catch (e) { s = String(e.stdout); }
   return JSON.parse(s.trim().split('\n').pop());
 };
-const hook = (dir, tool_name, tool_input) => /"permissionDecision":"deny"/.test(execFileSync(process.execPath, [join(AQUI, '..', 'plugin', 'hooks', 'guard-orquestrador.mjs')], { windowsHide: true, input: JSON.stringify({ cwd: dir, tool_name, tool_input }), encoding: 'utf8', env: { ...process.env, AGY_SDLC_ESTUDIO_AUTO: '0' } }));
+const hook = (dir, tool_name, tool_input) => /"permissionDecision":"deny"/.test(execFileSync(process.execPath, [join(AQUI, '..', 'plugin', 'hooks', 'guard-orquestrador.mjs')], { windowsHide: true, input: JSON.stringify({ cwd: dir, tool_name, tool_input }), encoding: 'utf8', env: { ...process.env, AGY_SDLC_DENTRO_ESTUDIO: '1' } }));
 
 // ---------------------------------------------------------------- Q1
 test('Q1: intent de fora aprovado fora do Estúdio não entra nas pendências do ausente; vai para o Aprovar do dono', () => {

@@ -82,6 +82,6 @@ test('projeto em andamento: caminho com espaço, worktrees fora do repo e prepar
   mkdirSync(join(wtRaiz, 'dev-1'), { recursive: true });
 
   // O guard barra edição à mão nos worktrees, mesmo fora do repo.
-  const saida = execFileSync(process.execPath, [join(HOOKS, 'guard-orquestrador.mjs')], { windowsHide: true, input: JSON.stringify({ cwd: repo, tool_input: { file_path: join(wtRaiz, 'dev-1', 'arquivo-dev-1.txt') } }), encoding: 'utf8' });
+  const saida = execFileSync(process.execPath, [join(HOOKS, 'guard-orquestrador.mjs')], { windowsHide: true, input: JSON.stringify({ cwd: repo, tool_input: { file_path: join(wtRaiz, 'dev-1', 'arquivo-dev-1.txt') } }), encoding: 'utf8', env: { ...process.env, AGY_SDLC_DENTRO_ESTUDIO: '1' } });
   assert.match(saida, /"permissionDecision":"deny"/);
 });

@@ -1,5 +1,5 @@
 ---
-description: Abre o Estúdio do time (localhost) — a porta de entrada do agy-sdlc. O card Orquestrador roda o orquestrador e os agentes agy aparecem como cards arrastáveis com fios ao vivo. Sobe sozinho no início de cada sessão num projeto adotado; este comando reabre, para ou cria um atalho na Área de Trabalho.
+description: Abre o Estúdio do time (localhost) — a porta de entrada do agy-sdlc. O card Orquestrador roda o orquestrador e os agentes agy aparecem como cards arrastáveis com fios ao vivo. Não abre sozinho; este comando abre, reabre, para ou cria um atalho na Área de Trabalho.
 argument-hint: "[--abrir] [--parar] [--atalho] [--port N]"
 allowed-tools: Bash(node *agy-hub.mjs estudio*), Bash(node *agy-hub.mjs doctor*)
 ---

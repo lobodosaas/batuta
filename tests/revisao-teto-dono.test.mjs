@@ -61,7 +61,7 @@ test('A2: a lista de escala do modo ausente inclui teto de rodadas e rodadas em 
 // ---------------------------------------------------------------- R1 e B8: arquivos do hub e libs do hub
 import { execFileSync } from 'node:child_process';
 const HOOKS = join(AQUI, '..', 'plugin', 'hooks');
-const guard = (cwd, tool_name, file_path) => /"permissionDecision":"deny"/.test(execFileSync(process.execPath, [join(HOOKS, 'guard-orquestrador.mjs')], { windowsHide: true, input: JSON.stringify({ cwd, tool_name, tool_input: { file_path, content: '{}', old_string: 'a', new_string: 'b' } }), encoding: 'utf8', env: { ...process.env, AGY_SDLC_ESTUDIO_AUTO: '0' } }));
+const guard = (cwd, tool_name, file_path) => /"permissionDecision":"deny"/.test(execFileSync(process.execPath, [join(HOOKS, 'guard-orquestrador.mjs')], { windowsHide: true, input: JSON.stringify({ cwd, tool_name, tool_input: { file_path, content: '{}', old_string: 'a', new_string: 'b' } }), encoding: 'utf8', env: { ...process.env, AGY_SDLC_DENTRO_ESTUDIO: '1' } }));
 
 test('R1: Edit/Write em revisao.json, rubrica-revisao.md e pipeline.json são negados ao orquestrador', () => {
   const repo = repoTeto();

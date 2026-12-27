@@ -8,7 +8,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const HOOKS = join(dirname(fileURLToPath(import.meta.url)), '..', 'plugin', 'hooks');
-const rodar = (hook, entrada, env = {}) => execFileSync(process.execPath, [join(HOOKS, hook)], { windowsHide: true, input: JSON.stringify(entrada), encoding: 'utf8', env: { ...process.env, AGY_SDLC_ESTUDIO_AUTO: '0', ...env } });
+const rodar = (hook, entrada, env = {}) => execFileSync(process.execPath, [join(HOOKS, hook)], { windowsHide: true, input: JSON.stringify(entrada), encoding: 'utf8', env: { ...process.env, AGY_SDLC_DENTRO_ESTUDIO: '1', ...env } });
 const negou = (saida) => /"permissionDecision":"deny"/.test(saida);
 
 function projeto(estado) {
@@ -44,24 +44,27 @@ test('guard: fora de projeto adotado não interfere', () => {
   assert.equal(negou(rodar('guard-orquestrador.mjs', { cwd: dir, tool_input: { file_path: 'src/a.js' } })), false);
 });
 
-test('regras: sobe o Estúdio do projeto, entrega o link e reaproveita na sessão seguinte [estúdio real]', { timeout: 60000 }, () => {
-  const dir = mkdtempSync(join(tmpdir(), 'agy-hook-estudio-'));
-  execFileSync('git', ['init', '-q', '-b', 'main'], { windowsHide: true, cwd: dir });
-  mkdirSync(join(dir, '.agy-sdlc'), { recursive: true });
-  writeFileSync(join(dir, '.agy-sdlc', 'team.json'), '{}');
-  const hub = join(HOOKS, '..', 'hub', 'agy-hub.mjs');
-  // Só projeto confirmado nesta máquina sobe sozinho (ver o teste de projeto clonado abaixo).
-  execFileSync(process.execPath, [hub, 'confiar'], { windowsHide: true, cwd: dir });
-  try {
-    const c1 = JSON.parse(rodar('regras.mjs', { cwd: dir }, { AGY_SDLC_ESTUDIO_AUTO: '1' })).hookSpecificOutput.additionalContext;
-    const url = (c1.match(/Estúdio do time no ar: (\S+)/) || [])[1];
-    assert.ok(url && /^http:\/\/127\.0\.0\.1:\d+\/\?t=[0-9a-f]{48}$/.test(url), c1.slice(-400));
-    const c2 = JSON.parse(rodar('regras.mjs', { cwd: dir }, { AGY_SDLC_ESTUDIO_AUTO: '1' })).hookSpecificOutput.additionalContext;
-    assert.ok(c2.includes(url), 'segunda sessão reaproveita o mesmo Estúdio');
-    const dentro = JSON.parse(rodar('regras.mjs', { cwd: dir }, { AGY_SDLC_ESTUDIO_AUTO: '1', AGY_SDLC_DENTRO_ESTUDIO: '1' })).hookSpecificOutput.additionalContext;
-    assert.ok(!dentro.includes(url) && /já está rodando dentro do Estúdio/.test(dentro));
-  } finally {
-    execFileSync(process.execPath, [hub, 'estudio', '--parar'], { windowsHide: true, cwd: dir });
+// O plugin é instalado para o usuário inteiro: numa conversa dele fora do Estúdio, no mesmo projeto, nada muda.
+test('fora do Estúdio nenhum hook interfere; dentro, qualquer das duas marcas liga a trava', () => {
+  const dir = projeto('rodando');
+  const push = { cwd: dir, tool_name: 'Bash', tool_input: { command: 'git push -u origin feat/x' } };
+  const codigo = { cwd: dir, tool_name: 'Edit', tool_input: { file_path: 'src/app.js', old_string: 'a', new_string: 'b' } };
+  const fora = { AGY_SDLC_DENTRO_ESTUDIO: '', AGY_SDLC_ORQ: '' };
+  for (const [hook, ent] of [['guard-bash.mjs', push], ['guard-orquestrador.mjs', codigo]]) {
+    assert.equal(rodar(hook, ent, fora), '', `${hook} fora do Estúdio`);
+    assert.equal(negou(rodar(hook, ent, { ...fora, AGY_SDLC_DENTRO_ESTUDIO: '1' })), true, `${hook} no Estúdio`);
+    assert.equal(negou(rodar(hook, ent, { ...fora, AGY_SDLC_ORQ: '1' })), true, `${hook} só com a marca do orquestrador`);
+  }
+  for (const hook of ['regras.mjs', 'pergunta-ausente.mjs', 'continuar-ausente.mjs']) assert.equal(rodar(hook, { cwd: dir }, fora), '', hook);
+});
+
+test('o orquestrador não abre outra sessão do Claude sem as marcas', () => {
+  const dir = projeto(null);
+  for (const command of ['env NODE_ENV=test npm test', 'echo env -i claude', 'grep -i env src/a.js', 'git commit -m "env -i"', 'env', 'exec node a.js']) {
+    assert.equal(negou(rodar('guard-bash.mjs', { cwd: dir, tool_name: 'Bash', tool_input: { command } })), false, command);
+  }
+  for (const command of ['env -u AGY_SDLC_DENTRO_ESTUDIO -u AGY_SDLC_ORQ claude -p x', 'unset AGY_SDLC_ORQ; claude -p x', 'AGY_SDLC_DENTRO_ESTUDIO= AGY_SDLC_ORQ= claude -p x', 'env -i claude -p x', 'env -i PATH=$PATH HOME=$HOME claude -p x', '/usr/bin/env - claude -p x', 'env --ignore-environment claude', 'env -vi claude', 'env -C /tmp -i claude', 'env -S "-i claude"', 'env -u X -i claude', 'exec -c claude', 'cd /tmp && env -i claude']) {
+    assert.equal(negou(rodar('guard-bash.mjs', { cwd: dir, tool_name: 'Bash', tool_input: { command } })), true, command);
   }
 });
 

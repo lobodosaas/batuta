@@ -12,7 +12,7 @@ const RAIZ = join(dirname(fileURLToPath(import.meta.url)), '..');
 const GUARD = join(RAIZ, 'plugin', 'hooks', 'guard-bash.mjs');
 const HUB = join(RAIZ, 'plugin', 'hub', 'agy-hub.mjs').replace(/\\/g, '/');
 const negou = (cmd, dir, env) => {
-  const e = { ...process.env, AGY_SDLC_ESTUDIO_AUTO: '0', ...env };
+  const e = { ...process.env, AGY_SDLC_DENTRO_ESTUDIO: '1', ...env };
   if (!env.AGY_SDLC_ORQ) delete e.AGY_SDLC_ORQ;
   return /"permissionDecision":"deny"/.test(execFileSync(process.execPath, [GUARD], { input: JSON.stringify({ cwd: dir, tool_name: 'Bash', tool_input: { command: cmd } }), env: e, encoding: 'utf8', windowsHide: true, timeout: 15000 }));
 };

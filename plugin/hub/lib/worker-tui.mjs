@@ -21,6 +21,8 @@ import { registrarSessaoCanal, removerSessaoCanal, garantirCanalAgy } from './ca
 import { cobrancaEntrega, LEMBRETE_ENTREGA } from './canal.mjs';
 import { entregaDoRun } from './resultado.mjs';
 import { PERSONA } from './papeis.mjs';
+import { decidir } from './policy.mjs';
+import { explicarNegacao } from './aviso-negacao.mjs';
 
 /** Ids de modelo do `agy models` (o esforço vem no fim do id). Vazio se não deu para listar. */
 export function idsModelosAgy() {
@@ -68,6 +70,22 @@ export function eventoDoTranscript(s, segredos = []) {
  */
 export const semPersona = (log, persona) => String(log || '').includes(`Agent "${persona}" not found`);
 export const avisoSemPersona = (persona) => `o agy não achou a persona ${persona}: o plugin agy-sdlc está ausente ou desligado no agy. Confira com "agy agents"; ligue com "agy plugin enable agy-sdlc" ou rode o doctor --fix do hub`;
+/**
+ * Pedido de permissão aberto na TUI do agy, lido do log dela ("Surfacing tool confirmation ... at step 8" sem o "Responding ...
+ * stepIdx=8" depois). → número do passo, ou null. Só o trecho da última abertura conta: o pedido de uma TUI que caiu não vale.
+ */
+export function permissaoAberta(log) {
+  const t = String(log || '');
+  const abertos = new Set();
+  for (const m of t.slice(Math.max(0, t.lastIndexOf('Launching CLI mode'))).matchAll(/Surfacing tool confirmation: .*? at step (\d+)|Responding to tool confirmation: .*?stepIdx=(\d+)/g)) { if (m[1]) abertos.add(Number(m[1])); else abertos.delete(Number(m[2])); }
+  return abertos.size ? [...abertos].at(-1) : null;
+}
+/** Comando do passo `n`: as chamadas de uma resposta ocupam os passos seguintes a ela, na ordem. null se não for run_command. */
+export function comandoDoPasso(passos, n) {
+  const r = passos.filter((s) => s.type === 'PLANNER_RESPONSE' && Array.isArray(s.tool_calls) && Number.isInteger(s.step_index) && s.step_index < n).at(-1);
+  const c = r?.tool_calls[n - r.step_index - 1];
+  return c?.name === 'run_command' ? String(valorDoArg(c.args?.CommandLine)) || null : null;
+}
 /** Argumento da chamada no transcript: o agy grava cada valor como JSON (`"\"node --test\""`). */
 const valorDoArg = (v) => { if (typeof v !== 'string') return v ?? ''; try { const x = JSON.parse(v); return typeof x === 'string' ? x : v; } catch { return v; } };
 /** Nome e título de uma chamada de ferramenta do agy, no formato que o modo ACP já grava. */
@@ -394,8 +412,35 @@ async function rodarSessaoTui(o, estudio, info) {
       await dormir(1000);
       if (transcript().filter((s) => s.type === 'USER_INPUT').length > antes) { anexarJsonl(eventos, { tipo: 'passo', ferramenta: 'prompt', titulo: rotulo, status: 'completed' }); return true; }
     }
-    await api('/api/pty/escrever', { id: ptyId, dados: '\r' }).catch(() => {}); // Enter de novo, caso o colar tenha ficado na caixa
+    if (passoPedido() === null) await api('/api/pty/escrever', { id: ptyId, dados: '\r' }).catch(() => {}); // Enter de novo, caso o colar tenha ficado na caixa; com pedido de permissão aberto ele aprovaria o comando
     return false;
+  };
+
+  const passoPedido = () => (harness || !existsSync(logArq) ? null : permissaoAberta(readFileSync(logArq, 'utf8')));
+  const tecla = (dados) => api('/api/pty/escrever', { id: ptyId, dados }).catch(() => {});
+  const pedidosVistos = new Map(); // passo → { voltas, registrado }: a transcrição e a tela podem chegar depois do log
+  const VOLTAS_DO_PEDIDO = 4;
+  /**
+   * Permitido: confirma a opção 1 ("Yes, run command", já marcada). Negado: Esc cancela, e o agente recebe a regra e o que pode
+   * fazer. Comando que não dá para ler, menu diferente ou pedido que não fecha: fica para o dono, com um alerta só.
+   */
+  const decidirPermissao = async (passo, passos, tela_) => {
+    const v = pedidosVistos.get(passo) || { voltas: 0, registrado: false };
+    pedidosVistos.set(passo, v);
+    v.voltas++;
+    const cmd = comandoDoPasso(passos, passo);
+    const ctx = { papel, cwd, ...(o.permissoes || {}), runDir };
+    const d = cmd ? decidir({ toolCall: { name: 'run_command', kind: 'execute', title: cmd, rawInput: { CommandLine: cmd } }, options: [] }, ctx) : null;
+    const curto = cmd ? mascarar(semSegredos(cmd, o.segredos)).replace(/\s+/g, ' ').slice(0, 300) : '';
+    if (d && !v.registrado) { v.registrado = true; anexarJsonl(eventos, { tipo: 'permissao', ferramenta: 'run_command', alvo: curto, decisao: d.decisao, regra: d.regra, via: 'tui' }); }
+    if (d && v.voltas < VOLTAS_DO_PEDIDO && (d.decisao !== 'permitir' || /1\.\s*Yes, run command/i.test(tela_.slice(-3000)))) {
+      await tecla(d.decisao === 'permitir' ? '\r' : '\x1b');
+      for (let i = 0; i < 6 && passoPedido() === passo; i++) await dormir(500);
+      if (passoPedido() === passo) return;
+      if (d.decisao !== 'permitir') await enviar(`${explicarNegacao(d, ctx, { resultado: resultadoArq })} Continue a MESMA tarefa. ${LEMBRETE_ENTREGA}`, 'comando negado pela política');
+      return;
+    }
+    if (v.voltas === VOLTAS_DO_PEDIDO) await alertar(runDir, 'pergunta', `o agy pede permissão no terminal e o hub não conseguiu responder${curto ? `: ${curto} (${d.decisao}: ${d.regra})` : ''}`);
   };
 
   // A tarefa vai por arquivo (prompt.md): colar texto longo no terminal perde caracteres (ex.: "©") e polui a tela.
@@ -439,6 +484,8 @@ async function rodarSessaoTui(o, estudio, info) {
     // Conta cada pedido como lido antes de atender: o "trocar" sai daqui com return, e a sessão seguinte do mesmo
     // run começa depois dele (salvo no sessao.json pelo fechar), sem trocar de novo nem repetir o resto do lote.
     for (const c of ctl.slice(sessao.controleLidos)) {
+      // Com pedido de permissão aberto, colar a mensagem e dar Enter aprovaria o comando: ela espera a decisão.
+      if (c.acao === 'mensagem' && !assumido && passoPedido() !== null) break;
       sessao.controleLidos++;
       anexarJsonl(eventos, { tipo: 'controle', acao: c.acao, texto: c.texto || '' });
       if (c.acao === 'mensagem' && c.texto) await enviar(`Orientação do orquestrador: ${String(c.texto).slice(0, 4000)}\nContinue a MESMA tarefa considerando isso. ${LEMBRETE_ENTREGA}`, 'orientação do orquestrador');
@@ -491,6 +538,15 @@ async function rodarSessaoTui(o, estudio, info) {
         return { ok: true, resultado: r, sessionId: sessao.sessionId, via };
       }
       ultimaMudanca = Date.now(); ociosoDesde = null; cotaDesde = null;
+      continue;
+    }
+
+    // O agy pediu permissão para um comando: quem decide é a política do hub, a mesma do modo ACP. Antes o pedido não era
+    // reconhecido: o agente ficava parado até a cutucada, e o Enter dela aprovava o comando sem ninguém conferir.
+    const pedido = passoPedido();
+    if (pedido !== null) {
+      await decidirPermissao(pedido, passos, texto);
+      ultimaMudanca = Date.now(); ociosoDesde = null;
       continue;
     }
 

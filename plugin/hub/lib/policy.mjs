@@ -106,13 +106,13 @@ function ehSegredo(p, cwd) {
 const COMANDO_QUE_GRAVA = /\b(Set-Content|Add-Content|Out-File|New-Item|Copy-Item|Move-Item|tee|mv|cp|touch|mkdir)\b|\bsed\s+-i/i;
 // Isenção só com a palavra inteira: `>&1x` e `> nul.txt` gravam arquivo.
 // Separador é só o do shell: \r, \f e espaço Unicode fazem parte do nome do arquivo, embora o \s do JavaScript os aceite.
-const FIM_DA_PALAVRA = String.raw`[)}\`]*(?=[ \t\n;|&]|$)`;
-// $null só é destino nulo no PowerShell; em bash e zsh é uma variável, que o comando pode definir de muitos jeitos.
-const NULOS = process.platform === 'win32' ? String.raw`\/dev\/null|nul|\$null` : String.raw`\/dev\/null|nul`;
+const FIM_DA_PALAVRA = String.raw`(?=[ \t\n;|&)]|$)`;
+const NULOS = String.raw`\/dev\/null|nul`;
 /** A palavra inteira é `alvo`? `aberta`: aspa já aberta antes do operador (`bash -c "x 2>&1"`), a única que pode fechar no fim. */
-const soIsto = (alvo, aberta) => new RegExp(String.raw`^(["']?)(?:${alvo})\1[)}\`]*${aberta ? `${aberta}?` : ''}${FIM_DA_PALAVRA}`, 'i');
-/** Aspa aberta no fim do texto ('' se nenhuma). */
+const soIsto = (alvo, aberta) => new RegExp(String.raw`^(["']?)(?:${alvo})\1${aberta ? `${aberta}?` : ''}${FIM_DA_PALAVRA}`, 'i');
+/** Aspa aberta no fim do texto; '' se nenhuma, ou se há construção em que contar aspas não basta (substituição, comentário, heredoc). */
 function aspaAberta(texto) {
+  if (/\$[('"]|`|#|<</.test(texto)) return '';
   let a = '';
   for (let i = 0; i < texto.length; i++) {
     const c = texto[i];
@@ -122,19 +122,27 @@ function aspaAberta(texto) {
   return a;
 }
 /** Algum redirecionamento de saída vai para arquivo? Vê todas as formas: >, >>, N>, &>, >&, >| e as do zsh (>!, >&|, >>&!). */
-function redirecionaParaArquivo(cmd) {
+function redirecionaParaArquivo(cmd, powershell) {
+  // $null só é destino nulo no PowerShell, e se o comando não fala dele em outro lugar; em bash e zsh é uma variável qualquer.
+  const nulos = powershell && !/null/i.test(cmd.replace(/\/dev\/null/gi, '').replace(/>[ \t]*\$null/gi, '')) ? String.raw`${NULOS}|\$null` : NULOS;
   for (const m of cmd.matchAll(/&?>+&?[|!]?[ \t\n]*/g)) {
     const resto = cmd.slice(m.index + m[0].length);
     if (!resto || /^[|&;]/.test(resto)) continue;
     const aberta = aspaAberta(cmd.slice(0, m.index));
     if (m[0].trim() === '>&' && soIsto(String.raw`\d+|-`, aberta).test(resto)) continue;
-    if (soIsto(NULOS, aberta).test(resto)) continue;
+    if (soIsto(nulos, aberta).test(resto)) continue;
     return true;
   }
   return false;
 }
-/** O comando grava em arquivo por shell? Um detector só para todas as regras que barram a gravação. */
-const escrevePorShell = (cmd) => casaLiteral(COMANDO_QUE_GRAVA, cmd) || redirecionaParaArquivo(cmd) || redirecionaParaArquivo(normalizarShell(cmd));
+/**
+ * O comando grava em arquivo por shell? Um detector só para todas as regras que barram a gravação. `ferramenta`: a do pedido;
+ * no Windows o Bash do Claude Code é o Git Bash, e as outras ferramentas de shell são PowerShell.
+ */
+function escrevePorShell(cmd, ferramenta = '') {
+  const powershell = process.platform === 'win32' && !/bash/i.test(ferramenta);
+  return casaLiteral(COMANDO_QUE_GRAVA, cmd) || redirecionaParaArquivo(cmd, powershell) || redirecionaParaArquivo(normalizarShell(cmd), powershell);
+}
 
 // O plano.html só muda pelo hub (`marcar`): nenhum agente escreve nele, por ferramenta de arquivo ou pelo shell. O caminho é
 // normalizado antes de comparar (`..`, contrabarra, espaço ou ponto no fim, fluxo ::$DATA, nome curto PLANO~1.HTM, caixa).
@@ -403,7 +411,7 @@ export function decidir(req, ctx) {
     else if (casaLiteral(CRIAR_LINK, cmd)) regra = 'criar-link-proibido';
     else if (dockerCompose && ctx.docker !== true) regra = 'docker-desligado';
     else if (SO_LEITURA.has(ctx.papel) && casaLiteral(/\b(npm|pnpm|yarn)\s+(i|install|add)\b/i, cmd)) regra = 'reviewer-nao-instala';
-    else if (SO_LEITURA.has(ctx.papel) && escrevePorShell(cmd)) regra = 'reviewer-nao-escreve-por-shell';
+    else if (SO_LEITURA.has(ctx.papel) && escrevePorShell(cmd, nome)) regra = 'reviewer-nao-escreve-por-shell';
     else if (ctx.papel === 'gerente' && casaLiteral(/\bgit(?:\.exe)?\b/i, cmd) && !GIT_LEITURA_GERENTE.test(cmd)) regra = 'gerente-git-so-leitura';
     else if (ctx.papel === 'gerente' && casaLiteral(/\bagy-hub\b/i, cmd) && !hubDoGerente(cmd, ctx)) regra = 'gerente-hub-fora-da-lista';
     else if (unicaNegacaoRede && comandoDeRedeLocal(cmd, { rede: ctx.rede, cwd: ctx.cwd }).ok) { decisao = 'permitir'; regra = 'rede-local'; }
@@ -489,7 +497,7 @@ export function decidir(req, ctx) {
     const textoAceite = comando(tc);
     // Por shell conta o destino da gravação: rodar a suíte da pasta e guardar o log fora dela passa (o tester do e2e sem app faz
     // isso). Destino que não dá para ler por inteiro nega, como antes (shell-destinos.mjs).
-    const shellAceite = !!textoAceite && reShell.test(textoAceite.split('\\').join('/').toLowerCase()) && escrevePorShell(textoAceite) && gravaNaPastaPorShell(textoAceite, naPasta);
+    const shellAceite = !!textoAceite && reShell.test(textoAceite.split('\\').join('/').toLowerCase()) && escrevePorShell(textoAceite, nome) && gravaNaPastaPorShell(textoAceite, naPasta);
     if (escreveAceite || shellAceite) {
       decisao = 'negar'; regra = 'aceite-protegido';
       if (shellAceite && !escreveAceite) motivoDaRegra = `o comando cita a pasta da suíte de aceite (${ctx.qualidadePasta}) e grava algo, e o hub não conseguiu confirmar que o destino da gravação fica fora dela. Rodar e ler os testes da pasta pode; gravar nela não. Use só o comando de teste e o log, com o destino por extenso em caminho absoluto fora da pasta (sem curinga, comentário, bloco nem substituição de comando), ou faça a gravação em comando separado, sem citar a pasta.`;
@@ -510,7 +518,7 @@ export function decidir(req, ctx) {
     const noArq = (x) => /(^|\/)docs\/arquitetura(\/|$)/.test(String(x).split('\\').join('/').replace(/::\$data.*$/i, '').replace(/[ .]+$/, '').toLowerCase());
     const escreveArq = (kind === 'edit' || kind === 'move' || kind === 'delete' || FERRAMENTA_QUE_ESCREVE.test(nome)) && ps.some((p) => noArq(posix.normalize(String(p).split('\\').join('/'))));
     const textoArq = comando(tc);
-    const shellArq = !!textoArq && /docs[\\/]+arquitetura/i.test(textoArq) && escrevePorShell(textoArq);
+    const shellArq = !!textoArq && /docs[\\/]+arquitetura/i.test(textoArq) && escrevePorShell(textoArq, nome);
     if (escreveArq || shellArq) { decisao = 'negar'; regra = 'arquitetura-protegida'; }
   }
 

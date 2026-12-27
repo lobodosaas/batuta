@@ -80,11 +80,17 @@ export function permissaoAberta(log) {
   for (const m of t.slice(Math.max(0, t.lastIndexOf('Launching CLI mode'))).matchAll(/Surfacing tool confirmation: .*? at step (\d+)|Responding to tool confirmation: .*?stepIdx=(\d+)/g)) { if (m[1]) abertos.add(Number(m[1])); else abertos.delete(Number(m[2])); }
   return abertos.size ? [...abertos].at(-1) : null;
 }
-/** Comando do passo `n`: as chamadas de uma resposta ocupam os passos seguintes a ela, na ordem. null se não for run_command. */
-export function comandoDoPasso(passos, n) {
-  const r = passos.filter((s) => s.type === 'PLANNER_RESPONSE' && Array.isArray(s.tool_calls) && Number.isInteger(s.step_index) && s.step_index < n).at(-1);
-  const c = r?.tool_calls[n - r.step_index - 1];
-  return c?.name === 'run_command' ? String(valorDoArg(c.args?.CommandLine)) || null : null;
+/**
+ * Comandos da última resposta que ainda não têm resultado: [{ passo, cmd }]. As chamadas de uma resposta ocupam os passos
+ * seguintes a ela, na ordem. O pedido na tela é de um destes. Sai da transcrição, que fica fora da área do agente: o log da TUI
+ * fica na pasta do run, onde o agente grava, e sozinho não basta para dizer qual comando se aprova.
+ */
+export function comandosPendentes(passos) {
+  const r = passos.filter((s) => s.type === 'PLANNER_RESPONSE' && Array.isArray(s.tool_calls) && s.tool_calls.length && Number.isInteger(s.step_index)).at(-1);
+  if (!r) return [];
+  const feitos = new Set(passos.filter((s) => s !== r).map((s) => s.step_index));
+  return r.tool_calls.map((c, i) => ({ passo: r.step_index + 1 + i, nome: c?.name, cmd: c?.name === 'run_command' ? String(valorDoArg(c.args?.CommandLine)) : '' }))
+    .filter((c) => c.nome === 'run_command' && !feitos.has(c.passo)).map(({ passo, cmd }) => ({ passo, cmd }));
 }
 /** Argumento da chamada no transcript: o agy grava cada valor como JSON (`"\"node --test\""`). */
 const valorDoArg = (v) => { if (typeof v !== 'string') return v ?? ''; try { const x = JSON.parse(v); return typeof x === 'string' ? x : v; } catch { return v; } };
@@ -279,7 +285,9 @@ async function rodarSessaoTui(o, estudio, info) {
   const colar = async (texto) => {
     await api('/api/pty/escrever', { id: ptyId, dados: `\x1b[200~${texto}\x1b[201~` });
     await dormir(700);
+    if (passoPedido() !== null) return false;
     await api('/api/pty/escrever', { id: ptyId, dados: '\r' });
+    return true;
   };
 
   // Permissões da sessão: o que o papel precisa, e o resto negado (o agy aplica).
@@ -407,7 +415,9 @@ async function rodarSessaoTui(o, estudio, info) {
   const enviar = async (texto, rotulo) => {
     const antes = transcript().filter((s) => s.type === 'USER_INPUT').length;
     // O terminal pode cair no meio do colar (409): o laço vê o pty morto e relança.
-    try { await colar(texto); } catch (e) { if ((await tela()).vivo) throw e; return false; }
+    // Pedido de permissão aberto: nenhum texto entra, de nenhum caminho, porque o Enter dele aprovaria o comando.
+    if (passoPedido() !== null) return false;
+    try { if (!(await colar(texto))) return false; } catch (e) { if ((await tela()).vivo) throw e; return false; }
     for (let i = 0; i < 20; i++) {
       await dormir(1000);
       if (transcript().filter((s) => s.type === 'USER_INPUT').length > antes) { anexarJsonl(eventos, { tipo: 'passo', ferramenta: 'prompt', titulo: rotulo, status: 'completed' }); return true; }
@@ -428,12 +438,16 @@ async function rodarSessaoTui(o, estudio, info) {
     const v = pedidosVistos.get(passo) || { voltas: 0, registrado: false };
     pedidosVistos.set(passo, v);
     v.voltas++;
-    const cmd = comandoDoPasso(passos, passo);
     const ctx = { papel, cwd, ...(o.permissoes || {}), runDir };
-    const d = cmd ? decidir({ toolCall: { name: 'run_command', kind: 'execute', title: cmd, rawInput: { CommandLine: cmd } }, options: [] }, ctx) : null;
-    const curto = cmd ? mascarar(semSegredos(cmd, o.segredos)).replace(/\s+/g, ' ').slice(0, 300) : '';
+    // Com mais de um comando pendente não dá para ter certeza de qual está na tela: só aprova se todos passarem na política.
+    const pendentes = comandosPendentes(passos);
+    const decisoes = pendentes.some((c) => c.passo === passo && c.cmd.trim())
+      ? pendentes.map(({ cmd }) => ({ cmd, ...decidir({ toolCall: { name: 'run_command', kind: 'execute', title: cmd, rawInput: { CommandLine: cmd } }, options: [] }, ctx) })) : [];
+    const d = decisoes.find((x) => x.decisao !== 'permitir') || decisoes[pendentes.findIndex((c) => c.passo === passo)] || null;
+    const curto = d ? mascarar(semSegredos(d.cmd, o.segredos)).replace(/\s+/g, ' ').slice(0, 300) : '';
     if (d && !v.registrado) { v.registrado = true; anexarJsonl(eventos, { tipo: 'permissao', ferramenta: 'run_command', alvo: curto, decisao: d.decisao, regra: d.regra, via: 'tui' }); }
     if (d && v.voltas < VOLTAS_DO_PEDIDO && (d.decisao !== 'permitir' || /1\.\s*Yes, run command/i.test(tela_.slice(-3000)))) {
+      if (passoPedido() !== passo) return; // respondido enquanto o hub decidia (o dono, pelo card)
       await tecla(d.decisao === 'permitir' ? '\r' : '\x1b');
       for (let i = 0; i < 6 && passoPedido() === passo; i++) await dormir(500);
       if (passoPedido() === passo) return;
@@ -484,8 +498,8 @@ async function rodarSessaoTui(o, estudio, info) {
     // Conta cada pedido como lido antes de atender: o "trocar" sai daqui com return, e a sessão seguinte do mesmo
     // run começa depois dele (salvo no sessao.json pelo fechar), sem trocar de novo nem repetir o resto do lote.
     for (const c of ctl.slice(sessao.controleLidos)) {
-      // Com pedido de permissão aberto, colar a mensagem e dar Enter aprovaria o comando: ela espera a decisão.
-      if (c.acao === 'mensagem' && !assumido && passoPedido() !== null) break;
+      // Mensagem e cutucada esperam a decisão do pedido de permissão aberto (enviar() não cola nada com ele na tela).
+      if (['mensagem', 'cutucar'].includes(c.acao) && passoPedido() !== null) break;
       sessao.controleLidos++;
       anexarJsonl(eventos, { tipo: 'controle', acao: c.acao, texto: c.texto || '' });
       if (c.acao === 'mensagem' && c.texto) await enviar(`Orientação do orquestrador: ${String(c.texto).slice(0, 4000)}\nContinue a MESMA tarefa considerando isso. ${LEMBRETE_ENTREGA}`, 'orientação do orquestrador');

@@ -7,7 +7,7 @@ import { createServer } from 'node:http';
 import { appendFileSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { comandoDoPasso, permissaoAberta, rodarAgenteTui } from '../plugin/hub/lib/worker-tui.mjs';
+import { comandosPendentes, permissaoAberta, rodarAgenteTui } from '../plugin/hub/lib/worker-tui.mjs';
 import { lerJsonl } from '../plugin/hub/lib/util.mjs';
 
 const pasta = () => mkdtempSync(join(tmpdir(), 'agy-perm-'));
@@ -24,17 +24,16 @@ test('permissaoAberta: só o pedido sem resposta, e só da última abertura da T
   assert.equal(permissaoAberta(ABRIU + pede(8) + ABRIU), null, 'a TUI que caiu com o pedido aberto não vale');
 });
 
-test('comandoDoPasso: o passo aponta a chamada certa mesmo com duas na mesma resposta', () => {
+test('comandosPendentes: os da última resposta que ainda não têm resultado, com o passo de cada um', () => {
   const passos = [{ step_index: 0, type: 'USER_INPUT' }, chama(7, 'node --test a'), { step_index: 8, type: 'GENERIC' }, chama(12, 'node --test b', 'node --test')];
-  assert.equal(comandoDoPasso(passos, 8), 'node --test a');
-  assert.equal(comandoDoPasso(passos, 13), 'node --test b');
-  assert.equal(comandoDoPasso(passos, 14), 'node --test');
-  assert.equal(comandoDoPasso(passos, 20), null);
-  assert.equal(comandoDoPasso([{ step_index: 1, type: 'PLANNER_RESPONSE', tool_calls: [{ name: 'read_file', args: {} }] }], 2), null);
+  assert.deepEqual(comandosPendentes(passos), [{ passo: 13, cmd: 'node --test b' }, { passo: 14, cmd: 'node --test' }]);
+  assert.deepEqual(comandosPendentes([...passos, { step_index: 14, type: 'GENERIC' }]), [{ passo: 13, cmd: 'node --test b' }]);
+  assert.deepEqual(comandosPendentes(passos.slice(0, 3)), []);
+  assert.deepEqual(comandosPendentes([{ step_index: 1, type: 'PLANNER_RESPONSE', tool_calls: [{ name: 'read_file', args: {} }] }]), []);
 });
 
 /** TUI falsa do agy que pede permissão para `cmd` no passo 2 e entrega o resultado depois da resposta. */
-async function comPedido(cmd, { menu = '> 1. Yes, run command\n  4. No, cancel' } = {}) {
+async function comPedido(cmd, { menu = '> 1. Yes, run command\n  4. No, cancel', outros = [], controle = null } = {}) {
   const casa = pasta(), cwd = pasta(), runDir = join(pasta(), 'specs', 'x', 'runs', 'build-1', 'dev-1');
   mkdirSync(runDir, { recursive: true });
   const sid = '11111111-2222-3333-4444-555555555555';
@@ -58,7 +57,7 @@ async function comPedido(cmd, { menu = '> 1. Yes, run command\n  4. No, cancel' 
           st.textos.push({ dados: b.dados, comPedidoAberto: st.aberto }); st.naCaixa = b.dados;
         } else if (st.naCaixa) { // o Enter envia o que foi colado
           b.dados = st.naCaixa; st.naCaixa = null;
-          if (st.textos.length === 1) { escrever({ step_index: 0, type: 'USER_INPUT', content: b.dados }, chama(1, cmd)); appendFileSync(st.log, pede(2)); st.aberto = true; } else { escrever({ step_index: 4, type: 'USER_INPUT', content: b.dados }); fim(5); }
+          if (st.textos.length === 1) { escrever({ step_index: 0, type: 'USER_INPUT', content: b.dados }, chama(1, cmd, ...outros)); appendFileSync(st.log, pede(2)); st.aberto = true; if (controle) appendFileSync(join(runDir, 'controle.jsonl'), `${JSON.stringify(controle)}\n`); } else { escrever({ step_index: 4, type: 'USER_INPUT', content: b.dados }); fim(5); }
         }
       }
       res.setHeader('content-type', 'application/json');
@@ -93,6 +92,18 @@ test('comando que a política nega: Esc, nunca Enter, e o agente recebe a regra'
   assert.match(st.textos[1].dados, /Negado pela política do hub/);
   assert.ok(st.textos.every((t) => !t.comPedidoAberto), 'nenhum texto colado com o pedido aberto');
   assert.equal(r.ok, true, JSON.stringify(r));
+});
+
+test('dois comandos pendentes e um proibido: o log não diz com certeza qual está na tela, então nada é aprovado', { timeout: 120000 }, async () => {
+  const { st, eventos } = await comPedido('node --test', { outros: ['git push origin main'] });
+  assert.deepEqual(st.teclas, ['\x1b']);
+  assert.equal(eventos.find((e) => e.tipo === 'permissao').alvo, 'git push origin main');
+});
+
+test('cutucada do dono com o pedido aberto: espera a decisão, sem colar por cima', { timeout: 120000 }, async () => {
+  const { st } = await comPedido('git push origin main', { controle: { acao: 'cutucar' } });
+  assert.deepEqual(st.teclas, ['\x1b'], 'o Enter da cutucada não aprova o comando');
+  assert.ok(st.textos.every((t) => !t.comPedidoAberto));
 });
 
 test('menu que o hub não reconhece: não aperta nada e avisa o dono', { timeout: 120000 }, async () => {

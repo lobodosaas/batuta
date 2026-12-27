@@ -597,7 +597,7 @@ test('estadoFreios: protegidos, limites, uso, pausa e parada para o painel', () 
 
 // ---------------------------------------------------------------- só o dono (hooks)
 const HOOKS = join(AQUI, '..', 'plugin', 'hooks');
-const hook = (nome, entrada) => execFileSync(process.execPath, [join(HOOKS, nome)], { windowsHide: true, input: JSON.stringify(entrada), encoding: 'utf8', env: { ...process.env, AGY_SDLC_ESTUDIO_AUTO: '0' } });
+const hook = (nome, entrada) => execFileSync(process.execPath, [join(HOOKS, nome)], { windowsHide: true, input: JSON.stringify(entrada), encoding: 'utf8', env: { ...process.env, AGY_SDLC_DENTRO_ESTUDIO: '1' } });
 const negou = (s) => /"permissionDecision":"deny"/.test(s);
 
 test('guard: o orquestrador não edita pausa.json, parada.json nem as chaves do dono no team.json', () => {

@@ -1,6 +1,6 @@
 # Procedimento: estudio
 
-Abre o Estúdio do time (localhost), a porta de entrada do agy-sdlc. O card Orquestrador roda o orquestrador no harness escolhido e os agentes aparecem como cards arrastáveis com fios ao vivo. Sobe sozinho no início de cada sessão num projeto adotado; este procedimento reabre, para ou cria um atalho na Área de Trabalho. Convenções em `README.md` desta pasta.
+Abre o Estúdio do time (localhost), a porta de entrada do agy-sdlc. O card Orquestrador roda o orquestrador no harness escolhido e os agentes aparecem como cards arrastáveis com fios ao vivo. Não abre sozinho: este procedimento abre, reabre, para ou cria um atalho na Área de Trabalho. Convenções em `README.md` desta pasta.
 
 O hook de início de sessão garante um Estúdio por projeto, reaproveitando o que já está no ar, e passa o link a você. A regra é entregar esse link ao dono na primeira resposta.
 

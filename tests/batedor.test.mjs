@@ -586,7 +586,7 @@ test('telas Visão e Batedor: textos nos três idiomas, aplicados só nos própr
 
 test('guard: o orquestrador não liga o batedor, não mexe na visão nem nos arquivos do batedor', () => {
   const dir = pasta({ verify: { cmd: 'npm test' }, batedor: { ativo: false } });
-  const hook = (entrada) => execFileSync(process.execPath, [join(AQUI, '..', 'plugin', 'hooks', 'guard-orquestrador.mjs')], { windowsHide: true, input: JSON.stringify({ cwd: dir, ...entrada }), encoding: 'utf8', env: { ...process.env, AGY_SDLC_ESTUDIO_AUTO: '0' } });
+  const hook = (entrada) => execFileSync(process.execPath, [join(AQUI, '..', 'plugin', 'hooks', 'guard-orquestrador.mjs')], { windowsHide: true, input: JSON.stringify({ cwd: dir, ...entrada }), encoding: 'utf8', env: { ...process.env, AGY_SDLC_DENTRO_ESTUDIO: '1' } });
   const negou = (tool_name, tool_input) => /"permissionDecision":"deny"/.test(hook({ tool_name, tool_input }));
   assert.equal(negou('Edit', { file_path: '.agy-sdlc/team.json', old_string: '"ativo":false', new_string: '"ativo":true' }), true, 'batedor é do dono');
   const atual = readFileSync(join(dir, '.agy-sdlc', 'team.json'), 'utf8');
@@ -694,7 +694,7 @@ test('K4: intent com Origem/Sugestão só o dono aprova (hook nega o Status; ini
   const arq = join(repo, 'intent', 'vindo-de-fora.md');
   const antes = readFileSync(arq, 'utf8');
   // Hook do Edit/Write: Status e origem desses intents não mudam pela mão do orquestrador; o resto sim.
-  const hook = (tool_name, tool_input) => /"permissionDecision":"deny"/.test(execFileSync(process.execPath, [join(AQUI, '..', 'plugin', 'hooks', 'guard-orquestrador.mjs')], { windowsHide: true, input: JSON.stringify({ cwd: repo, tool_name, tool_input }), encoding: 'utf8', env: { ...process.env, AGY_SDLC_ESTUDIO_AUTO: '0' } }));
+  const hook = (tool_name, tool_input) => /"permissionDecision":"deny"/.test(execFileSync(process.execPath, [join(AQUI, '..', 'plugin', 'hooks', 'guard-orquestrador.mjs')], { windowsHide: true, input: JSON.stringify({ cwd: repo, tool_name, tool_input }), encoding: 'utf8', env: { ...process.env, AGY_SDLC_DENTRO_ESTUDIO: '1' } }));
   assert.equal(hook('Edit', { file_path: 'intent/vindo-de-fora.md', old_string: 'Status: draft', new_string: 'Status: approved' }), true);
   assert.equal(hook('Write', { file_path: 'intent/vindo-de-fora.md', content: antes.replace('Status: draft', 'Status: approved') }), true);
   assert.equal(hook('Write', { file_path: 'intent/vindo-de-fora.md', content: antes.replace(/^Origem:.*$/m, '') }), true, 'tirar a origem também não');

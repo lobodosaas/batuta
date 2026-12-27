@@ -232,6 +232,25 @@ function posicionais(tokens) {
 
 const msg = (c) => `comando do hub com ${c} não passa: o hook não sabe o que ele vira. Escreva o comando do hub na forma simples (node …/agy-hub.mjs <comando> <flags>), sem variável no subcomando, eval nem envelope.`;
 
+/** `env -i cmd`, `env - cmd`, `env --ignore-environment cmd` e `exec -c cmd`: o filho nasce sem as marcas do Estúdio, e fora dele os hooks não agem. */
+function zeraAmbiente(palavras) {
+  const nomes = palavras.map((w) => nomeDe(w));
+  const env = nomes.indexOf('env'), exec = nomes.indexOf('exec');
+  const flags = (de) => {
+    const r = [];
+    for (let i = de + 1; i < palavras.length; i++) {
+      const w = palavras[i].litN;
+      if (!w.startsWith('-') && !/^\w+=/.test(w)) break;
+      r.push(w);
+      if (/^-S/.test(w) || /^--split-string/.test(w)) r.push(...`${w.replace(/^-S|^--split-string=?/, '')} ${palavras[i + 1]?.litN ?? ''}`.trim().split(/\s+/));
+      if (/^-[uCSa]$/.test(w) || /^--(unset|chdir|split-string|argv0)$/.test(w)) i++; // o valor vem na palavra seguinte
+    }
+    return r;
+  };
+  if (env >= 0 && flags(env).some((f) => f === '-' || /^-[a-zA-Z]*i/.test(f) || '--ignore-environment'.startsWith(f) && f.length > 3)) return true;
+  return exec === 0 && flags(exec).some((f) => /^-[a-z]*c/.test(f));
+}
+
 /** Primeiro problema de indireção (texto) ou de operação do dono (campo `dono`). */
 function analisar(comando) {
   const cru = String(comando || '').replace(/\$\{?CLAUDE_PLUGIN_ROOT\}?/g, 'RAIZ');
@@ -251,6 +270,8 @@ function analisar(comando) {
     }
     // A marca: citar em texto (commit, echo) é livre; mexer nela por unset, export, env, $env:, Remove-Item, node -e não.
     if (/AGY_SDLC_ORQ/i.test(textoDe(seg)) && !LE_MARCA.has(nome)) return { indirecao: 'mexe na marca AGY_SDLC_ORQ (variável de ambiente da sessão do orquestrador)' };
+
+    if (!LE_MARCA.has(nome) && zeraAmbiente(todos)) return { indirecao: 'zera o ambiente do comando (env -i, exec -c), e a marca do orquestrador vai junto' };
 
     // Nome do comando montado por variável, substituição ou curinga, junto do hub ou de palavra do dono.
     if (head && (head.din || head.qdin || head.glob) && (grupoCita || OWNER.test(todos.map((w) => w.litN).join(' ')))) return { indirecao: msg('variável ou substituição no nome do comando') };

@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 
 const HOOKS = join(dirname(fileURLToPath(import.meta.url)), '..', 'plugin', 'hooks');
 const rodar = (hook, entrada, env = {}) => {
-  const e = { ...process.env, AGY_SDLC_ESTUDIO_AUTO: '0', ...env };
+  const e = { ...process.env, AGY_SDLC_DENTRO_ESTUDIO: '1', ...env };
   if (env.AGY_SDLC_ORQ === undefined) delete e.AGY_SDLC_ORQ;
   return execFileSync(process.execPath, [join(HOOKS, hook)], { windowsHide: true, input: JSON.stringify(entrada), encoding: 'utf8', env: e, timeout: 15000 });
 };

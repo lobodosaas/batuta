@@ -38,7 +38,7 @@ test('REQ-7: hook nega escrita com >| em arquivo do dono como a de >', () => {
   writeFileSync(join(repo, '.agy-sdlc', 'team.json'), '{}');
   writeFileSync(join(repo, 'VISION.md'), '# visão\n');
   const nega = (command) => /"permissionDecision":"deny"/.test(execFileSync(process.execPath, [join(HOOKS, 'guard-bash.mjs')], {
-    windowsHide: true, input: JSON.stringify({ cwd: repo, tool_name: 'Bash', tool_input: { command } }), encoding: 'utf8', env: { ...process.env, AGY_SDLC_ESTUDIO_AUTO: '0' },
+    windowsHide: true, input: JSON.stringify({ cwd: repo, tool_name: 'Bash', tool_input: { command } }), encoding: 'utf8', env: { ...process.env, AGY_SDLC_DENTRO_ESTUDIO: '1' },
   }));
   assert.equal(nega('echo x > VISION.md'), true);
   assert.equal(nega('echo x >| VISION.md'), true);

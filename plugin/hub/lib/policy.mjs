@@ -29,7 +29,7 @@ const CRIAR_LINK = /\bmklink\b|\bln\s+(?:-[\w]*s[\w]*|--symbolic)(?:\s|$)|\bNew-
 // Quem lê a senha fala com o orquestrador por fora e roda comando sem a política. É filtro de texto: não cobre script
 // gravado em arquivo nem caminho montado em pedaços.
 const SEGREDO_NO_COMANDO = new RegExp([
-  String.raw`(estudio-servidor|opencode-servidor)\.json|\.agy-sdlc[\\/](portal|avisos)\.json`,
+  String.raw`(estudio-servidor|opencode-servidor)\.json|\.agy-sdlc[\\/](portal|avisos|mcps)\.json`,
   String.raw`\bOPENCODE_(SERVER_)?PASSWORD\b`,
   // /proc no começo do caminho: `src/proc/1.txt`, de um projeto com pasta `proc`, não é a pasta de um processo.
   String.raw`(?<![\w.~-])[\\/]+proc[\\/]+(?:\d|self\b|thread-self\b|[$*?\[{])`,
@@ -48,7 +48,7 @@ const NEGAR_COMANDO = [
   // Código embutido em interpretador que abre rede, roda processo ou apaga arquivo.
   /\b(node|nodejs|deno|bun|python3?|py|perl|ruby|php)(\.exe)?\s+(?:-\S+\s+)*-(e|p|c|-eval|-print)\b[\s\S]*\b(fetch|https?|net|tls|dgram|WebSocket|XMLHttpRequest|socket|urllib|requests|child_process|exec(Sync|File)?|spawn(Sync)?|fork|subprocess|system|popen|rmSync|rmdirSync|unlink(Sync)?|rimraf|shutil|remove)\b/i,
   // Segredos e rotas de controle do Estúdio: nenhum agente lê o token nem fala com o orquestrador por fora.
-  /(estudio-servidor|opencode-servidor)\.json|\.agy-sdlc[\\/](portal|avisos)\.json|x-(estudio|portal)-token|\/api\/(orq|pty|vigia|token[\\/]trocar)\b/i,
+  /(estudio-servidor|opencode-servidor)\.json|\.agy-sdlc[\\/](portal|avisos|mcps)\.json|x-(estudio|portal)-token|\/api\/(orq|pty|vigia|token[\\/]trocar)\b/i,
   SEGREDO_NO_COMANDO,
   /\b(diskpart|Format-Volume|Clear-Disk|shutdown|reg\s+(add|delete)|bcdedit|takeown|icacls|setx)\b/i,
   // `format` na posição de comando, com qualquer argumento, ou seguido de unidade em qualquer lugar: a opção `git log --format=...`
@@ -92,7 +92,7 @@ function ehResultadoProprio(ctx, ps, crus) {
 
 // Arquivos com segredo que nenhum papel lê: token do Estúdio e do portal, chave dos avisos, senha do servidor do OpenCode
 // (no registro do servidor e no ambiente inicial dos processos, /proc/<pid>/environ).
-const SEGREDO = /([\\/](estudio-servidor|opencode-servidor)\.json|[\\/]\.agy-sdlc[\\/](portal|avisos)\.json|^[\\/]proc[\\/](.*[\\/])?environ)$/i;
+const SEGREDO = /([\\/](estudio-servidor|opencode-servidor)\.json|[\\/]\.agy-sdlc[\\/](portal|avisos|mcps)\.json|^[\\/]proc[\\/](.*[\\/])?environ)$/i;
 /**
  * O caminho é de segredo? Vale como veio, normalizado (`//`, `.` e `..` resolvidos; relativo, a partir do cwd) e pelo caminho
  * real, com o link seguido, quando existe: `/proc/1/../1/environ` e um link do projeto para lá não passam.

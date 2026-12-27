@@ -236,7 +236,7 @@ export const SEGREDO = [
   /(^|\/)\.agy-sdlc\/(segredos|tokens?|canal|conta-e2e|orquestrador-tokens)/i, /(^|\/)\.agy-sdlc\/[^/]*(token|segred|senha|secret|credential)/i,
   // Registros de servidor do hub (Estúdio, OpenCode do time), em qualquer pasta (o do OpenCode fica na pasta do run), e os
   // arquivos do portal e dos avisos: guardam endereço com token de acesso ou senha. Os mesmos nomes de policy.mjs.
-  /(^|\/)(estudio-servidor|opencode-servidor)\.json$/i, /(^|\/)\.agy-sdlc\/(portal|avisos)\.json$/i,
+  /(^|\/)(estudio-servidor|opencode-servidor)\.json$/i, /(^|\/)\.agy-sdlc\/(portal|avisos|mcps)\.json$/i,
 ];
 function lerArquivo(repo, args) {
   const bruto = String(args.caminho || '').replace(/\\/g, '/');

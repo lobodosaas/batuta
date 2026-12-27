@@ -5,6 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { adicionar, arqMcpsBatuta, definicaoAcp, foraDoAlcanceDoAgy, lerListaAgy, listar, remover, validar } from '../plugin/hub/lib/mcps.mjs';
 import { escritaDoOrquestrador } from '../plugin/hub/lib/politica-orq.mjs';
+import { decidir } from '../plugin/hub/lib/policy.mjs';
+import { comandoDoDono } from '../plugin/hooks/dono.mjs';
 
 function ambiente({ agyLista = 'NAME TYPE STATUS COMMAND/URL\n', agyOk = true } = {}) {
   const home = mkdtempSync(join(tmpdir(), 'agy-mcp-'));
@@ -129,4 +131,16 @@ test('mcps: a lista do Batuta vence a do motor; o agy no terminal não enxerga o
   mkdirSync(join(home, '.gemini', 'config'), { recursive: true });
   writeFileSync(join(home, '.gemini', 'config', 'mcp_config.json'), JSON.stringify({ mcpServers: { kaneo: { command: 'npx' } } }));
   assert.equal(foraDoAlcanceDoAgy(['kaneo'], { home }), false);
+});
+
+test('mcps: a lista do Batuta guarda chaves: nenhum papel lê, por ferramenta ou pelo shell', () => {
+  const casa = tmpdir(); const arq = join(casa, '.agy-sdlc', 'mcps.json');
+  const opts = [{ optionId: 'a', kind: 'allow_once' }, { optionId: 'r', kind: 'reject_once' }];
+  for (const papel of ['dev', 'reviewer', 'tester', 'orquestrador']) {
+    const ctx = { papel, cwd: casa, raiz: casa, leitura: [casa], escrita: [casa], mcp: [], rede: [] };
+    assert.equal(decidir({ toolCall: { kind: 'read', title: 'Read', rawInput: { path: arq } }, options: opts }, ctx).decisao, 'negar', `${papel} lendo`);
+    assert.equal(decidir({ toolCall: { kind: 'execute', title: `cat ${arq}`, rawInput: { command: `cat ${arq}` } }, options: opts }, ctx).decisao, 'negar', `${papel} com cat`);
+  }
+  for (const cmd of ['cat ~/.agy-sdlc/mcps.json', 'cd ~/.agy-sdlc && cat mcps.json', 'jq . ~/.agy-sdlc/mcps*', 'cp ~/.agy-sdlc/mcps.json /tmp/x']) assert.ok(comandoDoDono(cmd), cmd);
+  assert.equal(comandoDoDono('cat docs/mcps.json'), null, 'arquivo do projeto com o mesmo nome segue livre');
 });

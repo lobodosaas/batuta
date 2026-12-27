@@ -23,7 +23,7 @@ import { conferirReason } from './reason-network.mjs';
 import { NOME_HARNESS, avaliarOrquestrador, orquestradorDoTeam } from './capacidades.mjs';
 import { caminhoNativoCodex, instrucaoAppArmorCodex, sondarSandboxCodex } from './sandbox-codex.mjs';
 import { lerSmoke, versaoDoHarness } from './smoke-registro.mjs';
-import { conferirPersonasInstaladas } from './persona-yaml.mjs';
+import { conferirPersonasInstaladas, personasQueFaltam } from './persona-yaml.mjs';
 
 const raizOuPasta = (p) => { try { return raizRepo(p); } catch { return p; } };
 
@@ -201,6 +201,15 @@ export function doctor({ fix = false } = {}) {
   add('plugin agy-sdlc no agy (personas)', vDestino === vOrigem, `instalado: ${vDestino || 'nenhum'} · esperado: ${vOrigem}`, true, vDestino === vOrigem ? null : 'doctor --fix');
   const pAgy = personasAgy();
   add('personas do agy: YAML válido e igual ao plugin', pAgy.ok, pAgy.ok ? 'ok' : pAgy.problemas.join(' · '), true, pAgy.ok ? null : 're-sincronize a cópia: doctor --fix (o agy descarta persona com YAML inválido: "unknown agent")');
+
+  // Arquivo certo no disco não basta: com o plugin desligado o agy não vê as personas e nenhum agente abre. Pergunta ao próprio agy.
+  if (temAgy && !process.env.AGY_SDLC_AGY_BIN) {
+    const veAgy = () => { const r = spawnSync(agy, ['agents'], { encoding: 'utf8', timeout: 30000, windowsHide: true }); return r.status === 0 ? personasQueFaltam(r.stdout) : null; };
+    let faltam = veAgy();
+    if (faltam?.length && fix) { spawnSync(agy, ['plugin', 'enable', 'agy-sdlc'], { encoding: 'utf8', timeout: 30000, windowsHide: true }); faltam = veAgy(); }
+    // Versão do agy sem o comando "agents": não dá para conferir, e isso não reprova.
+    if (faltam) add('personas visíveis no agy', !faltam.length, faltam.length ? `o agy não enxerga: ${faltam.join(', ')}` : 'todas', true, faltam.length ? 'agy plugin enable agy-sdlc (ou doctor --fix)' : null);
+  }
 
   // Status line das sessões do agy (contexto, modelo · esforço, cota, modo). O agy roda o comando sem shell,
   // então o caminho vai sem aspas e não pode ter espaço. Nunca troca uma status line que o usuário já tenha.

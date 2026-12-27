@@ -50,6 +50,19 @@ test('chamada lida num lote e resultado no seguinte: o casamento não se perde n
   assert.deepEqual([ev[0].ferramenta, ev[0].titulo], ['run_command', 'node --test']);
 });
 
+test('comando sem código de saída não vira evidência pelo resultado de outra ferramenta', () => {
+  const passos = [chama(cmd('node --test'), ler('/p/a')), leu];
+  assert.equal(execucoes(passos, { semApp: true }), 0);
+  assert.equal(eventosDoTranscript(passos).at(-1).ferramenta, 'read_file');
+});
+
+test('senha da conta de teste (segredo conhecido da sessão) não fica no evento', () => {
+  const senha = 'flor-de-maio-9';
+  const [, e] = eventosDoTranscript([chama(cmd(`node login.mjs --senha ${senha}`)), saiu()], 0, [senha]);
+  assert.ok(e.titulo.startsWith('node login.mjs'));
+  assert.ok(!e.titulo.includes(senha));
+});
+
 test('segredo no comando sai mascarado; sem tool_calls o evento fica como antes', () => {
   const segredo = `ghp_${'a1B2'.repeat(9)}`;
   const [, e] = eventosDoTranscript([chama(cmd(`curl -H "Authorization: Bearer ${segredo}" x`)), saiu()]);

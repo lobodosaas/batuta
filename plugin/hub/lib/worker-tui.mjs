@@ -60,6 +60,12 @@ export function eventoDoTranscript(s) {
   if (s.type === 'PLANNER_RESPONSE' && s.content) return { tipo: 'texto', mascarado: true, trecho: mascarar(s.content).slice(-1500) };
   return { tipo: 'passo', ferramenta: s.type, titulo: mascarar(String(s.content || s.error || s.type).slice(0, 20000)).split('\n').find((l) => l.trim() && !/^(Created|Completed) At/.test(l))?.slice(0, 140) || s.type, status: s.status === 'ERROR' ? 'failed' : 'completed' };
 }
+/**
+ * O agy não achou a persona e abriu no agente padrão: não cria a conversa, e a TUI nunca fica "pronta" para o hub. Esperar os
+ * 90 s e repetir não resolve; é o plugin do agy ausente ou desligado.
+ */
+export const semPersona = (log, persona) => String(log || '').includes(`Agent "${persona}" not found`);
+export const avisoSemPersona = (persona) => `o agy não achou a persona ${persona}: o plugin agy-sdlc está ausente ou desligado no agy. Confira com "agy agents"; ligue com "agy plugin enable agy-sdlc" ou rode o doctor --fix do hub`;
 /** Argumento da chamada no transcript: o agy grava cada valor como JSON (`"\"node --test\""`). */
 const valorDoArg = (v) => { if (typeof v !== 'string') return v ?? ''; try { const x = JSON.parse(v); return typeof x === 'string' ? x : v; } catch { return v; } };
 /** Nome e título de uma chamada de ferramenta do agy, no formato que o modo ACP já grava. */
@@ -76,20 +82,21 @@ function chamadaDoAgy(c) {
  * with code 0."), sem dizer qual foi; o nome e o comando estão nas `tool_calls` da resposta anterior, na mesma ordem. Sem
  * casar os dois, o e2e que rodou a suíte parecia "sem execução". Recebe a lista inteira: a chamada pode ter vindo no lote anterior.
  */
-export function eventosDoTranscript(passos, desde = 0) {
+export function eventosDoTranscript(passos, desde = 0, segredos = []) {
   const eventos = [];
   let fila = [];
   passos.forEach((s, i) => {
     let ev = eventoDoTranscript(s);
     if (s.type === 'PLANNER_RESPONSE') fila = Array.isArray(s.tool_calls) ? [...s.tool_calls] : [];
     else if (s.type === 'GENERIC' && fila.length) {
-      // Só comando tem código de saída: um resultado fora de ordem não vira a chamada errada.
+      // Só comando terminado tem código de saída, e só ele vale como comando rodado: um resultado fora de ordem, ou o comando que
+      // ficou em segundo plano, não vira evidência da chamada errada. Falha casa com a primeira da fila (não conta como evidência).
       const ehComando = Number.isInteger(s.exit_code) || /(^|\n)Command exited with code/.test(String(s.content || ''));
-      const k = fila.findIndex((c) => !ehComando || c?.name === 'run_command');
+      const k = s.status === 'ERROR' ? 0 : fila.findIndex((c) => (c?.name === 'run_command') === ehComando);
       if (k >= 0) {
         const { ferramenta, titulo } = chamadaDoAgy(fila.splice(k, 1)[0]);
         // Na falha o título fica com o erro, que é o que explica o passo.
-        if (ferramenta) ev = { ...ev, ferramenta, ...(titulo && ev.status !== 'failed' ? { titulo: mascarar(titulo).replace(/\s+/g, ' ').slice(0, 300) } : {}) };
+        if (ferramenta) ev = { ...ev, ferramenta, ...(titulo && ev.status !== 'failed' ? { titulo: mascarar(segredos?.length ? semSegredos(titulo, segredos) : titulo).replace(/\s+/g, ' ').slice(0, 300) } : {}) };
       }
     }
     if (ev && i >= desde) eventos.push(ev);
@@ -334,6 +341,7 @@ async function rodarSessaoTui(o, estudio, info) {
         if (m && esperado && m[1] !== esperado) throw new Error(`o agy abriu outra conversa (${m[1]}) em vez de ${esperado}`);
         if (m && !sessao.sessionId) { sessao.sessionId = m[1]; salvarSessao(); }
       }
+      if (existsSync(logArq) && semPersona(readFileSync(logArq, 'utf8'), persona)) throw Object.assign(new Error(avisoSemPersona(persona)), { fase: 'persona' });
       const t = await tela();
       if (!t.vivo && t.fim) throw new Error(`a TUI do agy saiu ao abrir (código ${t.codigo})`);
       if (sessao.sessionId && (PRONTO.test(t.tela || '') || /Context: \d+% \| Model:/.test(t.tela || ''))) return;
@@ -373,7 +381,7 @@ async function rodarSessaoTui(o, estudio, info) {
     anexarJsonl(eventos, { tipo: 'erro', fase: 'abrir', erro: e.message });
     await alertar(runDir, 'nao_abriu', e.message);
     await fechar({ erro: e.message });
-    return { ok: false, erro: `nao abriu sessao: ${e.message}` };
+    return { ok: false, erro: `nao abriu sessao: ${e.message}`, ...(e.fase ? { fase: e.fase } : {}) };
   }
 
   const enviar = async (texto, rotulo) => {
@@ -413,7 +421,7 @@ async function rodarSessaoTui(o, estudio, info) {
     // Passos novos do transcript viram eventos (painel, cronograma e inspetor).
     const passos = transcript();
     if (passos.length > passosVistos) {
-      for (const ev of eventosDoTranscript(passos, passosVistos)) anexarJsonl(eventos, ev);
+      for (const ev of eventosDoTranscript(passos, passosVistos, o.segredos)) anexarJsonl(eventos, ev);
       for (const s of passos.slice(passosVistos)) {
         // Só comando que falhou (não texto do agente que cita "sandbox"/"EPERM", nem leitura de arquivo que contém a palavra).
         const conteudo = String(s.content || s.error || '');

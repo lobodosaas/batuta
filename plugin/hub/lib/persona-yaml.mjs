@@ -3,6 +3,7 @@
 // Só as regras que importam; sem dependência.
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { PERSONA } from './papeis.mjs';
 
 const INICIO_RESERVADO = /^[*&!|>@`%]/;
 
@@ -45,6 +46,12 @@ const personasDe = (raiz) => {
   const pasta = join(raiz, 'agents');
   return existsSync(pasta) ? readdirSync(pasta).filter((f) => f.endsWith('.md')).sort() : [];
 };
+
+/** Personas do time que a saída de `agy agents` (um nome por linha) não lista. */
+export function personasQueFaltam(saida, esperadas = Object.values(PERSONA)) {
+  const vistas = new Set(String(saida || '').split(/\r?\n/).map((l) => l.trim().split(/\s+/)[0]));
+  return esperadas.filter((p) => !vistas.has(p));
+}
 
 /**
  * Confere as personas instaladas no agy contra as do plugin: cada uma precisa existir, ter YAML válido e ser igual à do plugin.

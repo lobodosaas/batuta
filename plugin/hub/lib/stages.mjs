@@ -411,6 +411,8 @@ const INFRA_REPETIVEL = /terminou sem resultado|caiu|nao retomou|travado|nao abr
 // Agente que terminou o turno sem resultado (fase "sem_resultado", não queda) repete no máximo isto. Recusa explícita de
 // gravar (fase "recusa") não repete: é agente bloqueado, não infra.
 const MAX_SEM_RESULTADO = 1;
+/** Falha de infra que a repetição não conserta: login do motor vencido, persona que o agy não acha. */
+export const naoRepete = (r) => ['auth', 'persona'].includes(r?.fase);
 /** Última permissão negada no run, curta, para o motivo do bloqueio ("" se nenhuma). */
 export function ultimaNegacao(runDir) {
   if (!runDir) return '';
@@ -444,9 +446,9 @@ async function executarComRepeticao(repo, team, p, c, estagio, nome, runInicial,
     const r = await executar(repo, team, o);
     if (o.aoTerminar) o.aoTerminar(o.runDir);
     if (r.pelaResposta) evento(repo, { slug: p.slug, tipo: 'resultado_pela_resposta', estagio, agente: nome, tentativa: p.tentativa_build, run });
-    // Falha de autenticação: repetir não resolve (token vencido); para na hora como infra, com o login a refazer na mensagem.
-    if (r.fase === 'auth') {
-      evento(repo, { slug: p.slug, tipo: 'infra', estagio, agente: nome, tentativa: p.tentativa_build, repeticao: k + 1, run, motivo: r.erro, fase: 'auth' });
+    // Falha de autenticação ou persona que o motor não acha: repetir não resolve; para na hora como infra, com o conserto na mensagem.
+    if (naoRepete(r)) {
+      evento(repo, { slug: p.slug, tipo: 'infra', estagio, agente: nome, tentativa: p.tentativa_build, repeticao: k + 1, run, motivo: r.erro, fase: r.fase });
       return { ...r, ok: false, erro: `infra: ${r.erro}`, run, runDir: o.runDir };
     }
     if (r.ok || r.fase === 'recusa' || !INFRA_REPETIVEL.test(r.erro || '')) return { ...r, run, runDir: o.runDir };

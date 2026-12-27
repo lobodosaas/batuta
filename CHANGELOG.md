@@ -9,6 +9,19 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões: 
 - **O orquestrador pode usar os MCPs que o dono liberar.** Em `team.json`, `mcp.orquestrador` lista os servidores remotos (por URL) que o orquestrador recebe além do canal do hub, como a memória do projeto e o gerenciador de issues. Vale para Claude Code, Codex e OpenCode. Servidor local, endereço desta máquina e os nomes `batuta` e `navegador` não entram por essa lista. O dono confere o endereço de cada servidor com `mcp --aprovar-orquestrador` e aprova um por um (`mcp --aprovar-orquestrador <nome> --marca <marca>`); se o endereço mudar depois, o servidor sai até nova aprovação.
 
 ### Corrigido
+- **O agy no terminal não fica mais parado pedindo permissão.** O hub não percebia o pedido: o agente esperava 8 minutos e o Enter da cutucada aprovava o comando sem ninguém conferir. Agora a política do hub decide na hora, a mesma do modo ACP. Com pedido aberto, nenhum texto automático entra no terminal.
+- **O e2e reconhece os comandos que o tester rodou no terminal do agy.** Ele rodava a suíte e o estágio voltava com "e2e sem execução".
+- **O tester pode rodar a suíte de aceite e guardar o log.** Um comando que citava a pasta de aceite e gravava em outro lugar era negado, com um texto que mandava usar o navegador. Agora vale o destino da gravação.
+- **O dev pode devolver o teste de reprodução errado.** O teste ficava congelado mesmo quando o próprio verify o reprovava, e a demanda travava no build. Agora volta à reprodução, no máximo duas vezes, sem gastar tentativa.
+- **A suíte de aceite roda com `{arquivos}` no comando.** O texto ia ao pé da letra para o shell. Caminho de teste que não existe virou erro de configuração, não falha do dev.
+- **Um teste de aceite certo não é mais recusado por citar um erro de import na mensagem.**
+- **O agente não perde mais as ferramentas do hub** quando o hub de uma tentativa anterior morreu no meio. E, quando a lista vem vazia, o servidor diz por quê.
+- **Persona que o agy não acha para na hora, com o conserto.** O hub esperava 90 segundos por tentativa e repetia. O `doctor` pergunta ao próprio agy quais personas ele vê.
+- **Conversa do orquestrador reaberta à mão continua sob a política do hub**, em vez de ter todas as ferramentas negadas.
+- **O hub avisa quando o projeto fica sem `verify.cmd`**: sem ele, o build integra sem rodar teste nenhum.
+- **A política lê todas as formas de gravar pelo shell** (`1>`, `&>`, `>|` e as do zsh) para o reviewer, a arquitetura e o aceite. `git log --format` deixou de ser confundido com o comando que formata disco.
+- **A senha da conta de teste não fica nos arquivos do e2e**, nem dentro do trace.
+- **Tela:** a sugestão de plugin do Claude Code não deixa mais o card vermelho, a última entrega mostra o motor que a fez e as edições do `team.json` fora do painel viram um item só na caixa.
 - **O orquestrador podia escrever na pasta do hub na casa do usuário** (`~/.agy-sdlc`), onde ficam os tokens, as aprovações do dono e o registro de projetos. A escrita ali agora é negada, também por atalho ou com `wt_dir` apontado para lá.
 - **Cadastrar ou tirar servidor MCP (`mcp --adicionar`, `mcp --remover`) passou a ser só do dono.** O orquestrador segue listando e liberando servidor para os papéis.
 - **O cadastro de servidores MCP ficou fechado ao orquestrador por todos os caminhos.** Além do hub: o CLI de cada motor (`claude|agy|opencode|codex mcp add/remove`), a rota `/api/mcps` do Estúdio e os arquivos de configuração dos motores, com as pastas que os guardam. O shell lê `~`, `$HOME` e `cd` sem destino como a casa do usuário.

@@ -66,12 +66,20 @@ export function ehCanalBatuta(texto) {
  * Pedido de permissão sem nome nem comando (adaptador do Codex 2.13): a ferramenta MCP só aparece no passo já aberto, com o mesmo
  * toolCallId e o título `servidor: ferramenta`. Sem juntar os dois, a política via um comando vazio e negava até o canal do hub.
  * Só vale para o pedido que o adaptador marca como de ferramenta MCP; qualquer outro segue como veio.
+ * Os argumentos (`{ server, tool, arguments }` do passo) vão juntos, porque a política confere o endereço por eles. Servidor que não é
+ * o canal do hub, sem argumentos legíveis, fica como veio e é negado.
  */
 export function completarPedido(req, passo) {
   const tc = req?.toolCall || {};
   if (req?._meta?.is_mcp_tool_approval !== true || tc.name || tc.title || tc.rawInput?.command) return req;
   const m = /^([\w.-]+): ([\w.-]+)$/.exec(String(passo?.base || ''));
-  return m ? { ...req, toolCall: { ...tc, kind: 'other', title: `mcp__${m[1]}__${m[2]}` } } : req;
+  const entrada = passo?.entrada;
+  if (!m || (entrada?.server && entrada.server !== m[1])) return req;
+  let args = entrada?.arguments;
+  if (typeof args === 'string') { try { args = JSON.parse(args); } catch { args = null; } }
+  const legivel = !!args && typeof args === 'object' && !Array.isArray(args);
+  if (!legivel && m[1] !== 'batuta') return req;
+  return { ...req, toolCall: { ...tc, kind: 'other', title: `mcp__${m[1]}__${m[2]}`, rawInput: legivel ? args : {} } };
 }
 
 /**

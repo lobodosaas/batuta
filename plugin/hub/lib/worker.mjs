@@ -149,7 +149,7 @@ async function rodarSessao(o, abertos, info) {
         flushTexto();
         // OpenCode 2.x: o update final não repete nome nem título, e o `execute` (code mode) leva o código só no rawInput do update em andamento.
         const ant = passosAbertos.get(u.toolCallId) || {};
-        const reg = { ferramenta: u.name || ant.ferramenta || u.kind || '', base: u.title || ant.base || '', chamadas: (typeof u.rawInput?.code === 'string' && chamadasDoCodigo(u.rawInput.code)) || ant.chamadas || '' };
+        const reg = { ferramenta: u.name || ant.ferramenta || u.kind || '', base: u.title || ant.base || '', chamadas: (typeof u.rawInput?.code === 'string' && chamadasDoCodigo(u.rawInput.code)) || ant.chamadas || '', entrada: u.rawInput ?? ant.entrada ?? null };
         if (u.toolCallId) passosAbertos.set(u.toolCallId, reg);
         if (tipo === 'tool_call' || u.status === 'completed' || u.status === 'failed') {
           anexarJsonl(eventos, { tipo: 'passo', ferramenta: reg.ferramenta, titulo: mascarar(reg.chamadas ? `${reg.base || 'execute'}: ${reg.chamadas}` : reg.base), status: u.status || 'pending', toolCallId: u.toolCallId });

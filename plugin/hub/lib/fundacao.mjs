@@ -324,15 +324,18 @@ const gravarDebate = (repo, f) => gravarTexto(join(repo, 'docs', 'fundacao', 'de
 const gravarProposta = (repo, f) => gravarTexto(arqProposta(repo), montarProposta(f));
 
 // ---------------------------------------------------------------- execução
-async function executarPadrao(o) {
-  const { rodarAgente } = await import('./worker.mjs');
-  return rodarAgente(o);
+// Mesma escolha das demandas: com o Estúdio no ar, Claude Code e Codex abrem no terminal do card do papel. O agy fica no ACP
+// (exigePolitica): aqui o papel trabalha na raiz do projeto, e na TUI dele a política do hub não decide cada escrita.
+async function executarPadrao(o, { repo, team }) {
+  const { executarNoMotor } = await import('./stages.mjs');
+  return executarNoMotor(repo, team, { ...o, exigePolitica: true });
 }
 
 /** Roda um papel uma vez. Devolve { ok, resultado?, erro? }. `escrita`: pastas do projeto que ele pode gravar além do run. */
 async function rodarPapel(repo, team, f, { papel, etapa, tarefa, executar, escrita = [], contexto = [] }) {
   const n = (f.runs = (f.runs || 0) + 1);
-  const runDir = join(dirFundacao(repo), 'runs', `${String(n).padStart(3, '0')}-${etapa}-${papel}`);
+  const run = `${String(n).padStart(3, '0')}-${etapa}-${papel}`;
+  const runDir = join(dirFundacao(repo), 'runs', run);
   mkdirSync(runDir, { recursive: true });
   for (const e of escrita) mkdirSync(join(repo, e), { recursive: true });
   const m = modeloDe(team, papel);
@@ -340,11 +343,11 @@ async function rodarPapel(repo, team, f, { papel, etapa, tarefa, executar, escri
   let r;
   try {
     r = await executar({
-      papel, nome: `fundacao-${etapa}-${papel}`, cwd: repo, runDir, prompt, motor: m.motor, modelo: m.modelo, reservas: m.reservas, esforco: m.esforco,
+      papel, nome: `fundacao-${etapa}-${papel}`, ptyId: `fundacao.${run}`, cwd: repo, runDir, prompt, motor: m.motor, modelo: m.modelo, reservas: m.reservas, esforco: m.esforco,
       pastaDividida: true, // o cwd é a raiz do projeto: nenhuma limpeza por pasta (ela matava o Estúdio, o hub e os outros papéis)
       permissoes: { leitura: [repo], escrita: [runDir, ...escrita.map((e) => join(repo, e))], mcp: [], rede: team.rede_permitida || [] },
       watchdog: { ...(team.watchdog || {}), max_min: Math.min(Number(team.watchdog?.max_min) || 30, 30) },
-    });
+    }, { repo, team });
   } catch (e) { r = { ok: false, erro: e.message }; }
   if (!r?.ok || r.resultado?.status !== 'ok') return { ok: false, erro: str(r?.erro || r?.resultado?.bloqueio || r?.resultado?.resumo || 'sem resultado', 300) };
   return { ok: true, resultado: r.resultado };

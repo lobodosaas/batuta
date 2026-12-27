@@ -664,7 +664,7 @@
         ref.corpo.append(caixaMensagem(ref.tela));
         ref.ptyAtual = pty; ref.linhas = null; ref.sigPapel = null; ref.corpo.classList.remove('corpo-papel');
         if (n.tipo === 'papel') {
-          ref.corpo.prepend(botaoFecharConversa(n));
+          if (n.conversando) ref.corpo.prepend(botaoFecharConversa(n)); // terminal de trabalho (fundação, plano) quem fecha é o hub
           if (estado.abrirMaximo === n.id) { estado.abrirMaximo = null; if (estado.maximo !== n.id) setTimeout(() => alternarMaximo(n.id), 0); }
         }
       }

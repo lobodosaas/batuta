@@ -39,6 +39,20 @@ test('D-10: ocultarToken troca o token por *** no resultado, no motivo e no resu
   assert.equal(ocultarToken(a, null), a, 'sem token, nada muda');
 });
 
+test('segredo com aspas, barra e acento sai também na forma de JSON e de URL; o veredito não muda', () => {
+  const SENHA = 'a"b\\ç d/9';
+  const dir = mkdtempSync(join(tmpdir(), 'agy-formas-'));
+  writeFileSync(join(dir, 'a.json'), JSON.stringify({ observado: `entrei com ${SENHA}`, dentro: JSON.stringify({ x: SENHA }) }));
+  writeFileSync(join(dir, 'b.log'), `GET /login?s=${encodeURIComponent(SENHA)}\ncru ${SENHA}\n`);
+  assert.equal(varrerSegredos(dir, [SENHA]).trocados.length, 2);
+  const lido = JSON.parse(readFileSync(join(dir, 'a.json'), 'utf8'));
+  assert.equal(lido.observado, 'entrei com ***');
+  assert.deepEqual(JSON.parse(lido.dentro), { x: '***' });
+  assert.equal(readFileSync(join(dir, 'b.log'), 'utf8'), 'GET /login?s=***\ncru ***\n');
+  const limpo = ocultarToken({ r: { veredito: 'aprovado', criterios: [{ id: 'A1', observado: 'aprovado com aprovado' }] } }, 'aprovado');
+  assert.deepEqual(limpo.r, { veredito: 'aprovado', criterios: [{ id: 'A1', observado: '*** com ***' }] });
+});
+
 test('D-10: o tester recebe o endereço com token; prompt.md, resultado e eventos ficam sem ele', { timeout: 300000 }, () => {
   const porta = 18781;
   const appEstudio = join(import.meta.dirname, 'app-estudio-falso.mjs').replaceAll(String.fromCharCode(92), '/');

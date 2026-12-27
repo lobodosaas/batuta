@@ -41,7 +41,7 @@ import { aceitesDaFase, donosDaFase, donosDoArquivo, faseAtual, itensDaFase, pla
 import { gravarIdsPlano } from './resultado.mjs';
 import { devolverReprovados, marcasDoBuild, marcasDoE2e, marcasDoReview, marcasDoVerify } from './plano.mjs';
 import { comandoValido, contestaReproducao, devolverAReproducao, DICA_REPRODUCAO, marcarProva, provarCorrecao, provarReproducao, soDocs } from './reproducao.mjs';
-import { removerArquivoDeSegredos, varrerSegredos } from './segredos.mjs';
+import { objetoSemSegredos, removerArquivoDeSegredos, varrerSegredos } from './segredos.mjs';
 import { comTravaDeVerify, comTravaDeVerifyAsync } from './verify-trava.mjs';
 import { ehPedidoDeLogin, resolverConta } from './e2e-conta.mjs';
 import { execucoesDoTester, MOTIVO_SEM_EXECUCAO } from './evidencia-e2e.mjs';
@@ -1022,7 +1022,7 @@ export async function urlDoEstudio(dir, porta, desdeMs) {
 /** Troca o token por *** no que o tester devolveu (resultado, motivo), para ele não ir a gap, log nem resultado.json. */
 export function ocultarToken(a, token, arquivo = null) {
   if (!token || !a) return a;
-  const limpo = JSON.parse(JSON.stringify(a).split(token).join('***'));
+  const limpo = objetoSemSegredos(a, [token]);
   if (arquivo && a.r && existsSync(arquivo)) { try { writeFileSync(arquivo, JSON.stringify(limpo.r, null, 2) + '\n'); } catch { /* sem reescrever */ } }
   return limpo;
 }

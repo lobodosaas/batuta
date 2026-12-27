@@ -118,6 +118,20 @@ export function falhasDoTap(saida) {
   return { total, falhas: falhas.filter((f) => f.tipo !== 'subtestsFailed') };
 }
 
+/**
+ * Texto do reporter spec sem os blocos de AssertionError: da linha do erro até o próximo teste, o resumo ou outro erro. O erro que
+ * vem como causa da asserção (`[cause]: Error [ERR_...]`) fica no texto e é julgado como antes.
+ */
+function semBlocosDeAssercao(texto) {
+  const fica = []; let dentro = false;
+  for (const l of texto.split(/\r?\n/)) {
+    if (/^\s*AssertionError\b/.test(l)) { dentro = true; continue; }
+    if (dentro && (/^\s*(?:✖|✔|▶|ℹ|﹣|test at )/.test(l) || /^(?:node:|file:|\S*Error\b|\/|[A-Za-z]:[\\/])/.test(l) || /\[cause\]:/.test(l))) dentro = false;
+    if (!dentro) fica.push(l);
+  }
+  return fica.join('\n');
+}
+
 /** Saída do node --test (TAP ou texto) de um arquivo ou da suíte → { veredito, tipo?, motivo, trecho? }. `ctx`: { dir (raiz da base), pasta, arquivo (o teste), baseVazia }. */
 export function lerNode(saida, ctx = {}) {
   const texto = sem(saida);
@@ -143,7 +157,10 @@ export function lerNode(saida, ctx = {}) {
     if (ambiguo) return confirmar(ambiguo, texto);
     return assertou ? assercao() : assercao('falha dentro do teste novo (erro de execução, não de carga)');
   }
-  // Sem TAP (reporter spec ou saída solta): lê o texto.
+  // Sem TAP (reporter spec ou saída solta): lê o texto. A falha de asserção é julgada pelo tipo, não pelo que a mensagem dela cita:
+  // "src/x.mjs deve existir e exportar x (ERR_MODULE_NOT_FOUND)" é a asserção certa, não um import quebrado.
+  const resto = semBlocosDeAssercao(texto);
+  if (resto !== texto && !RE_MODULO.test(resto) && !RE_SINTAXE.test(resto)) return assercao();
   if (RE_MODULO.test(texto)) {
     const jm = julgarModulosJs(texto, ctx);
     if (jm === 'confirmar') return confirmar(AMBIGUO_ALIAS, texto);

@@ -181,6 +181,16 @@ export const SESSAO_ACP = {
   codex: { meta: null, modo: 'read-only', esforco: 'reasoning_effort', modelo: 'model' },
 };
 
+/**
+ * O modo read-only faz o Codex pedir ao hub cada gravação. Sem saber disso, ele tentava gravar pelo shell, lia "Read-only file
+ * system" e entregava a tarefa como bloqueada por ambiente.
+ */
+export const NOTA_SANDBOX_CODEX = `## Como gravar nesta sessão
+A pasta abre só para leitura de propósito: cada gravação passa pela aprovação automática do hub, que libera na hora o que é da sua tarefa.
+- Para criar ou alterar arquivo, use a ferramenta de edição (apply_patch). Não grave pelo shell (cat >, tee, sed -i).
+- Comando que precisa gravar ou usar a rede: peça para rodar fora da sandbox, com a justificativa.
+- "Read-only file system" não é bloqueio de ambiente: refaça a gravação por um desses caminhos. Só reporte bloqueio se o hub negar.`;
+
 /** O adaptador do motor pode abrir? Com a variável de teste, o comando dela existe (o programa e o script, se for caminho). */
 export function adaptadorInstalado(motor) {
   const a = ADAPTADORES[motor];

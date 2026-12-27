@@ -63,6 +63,18 @@ export function ehCanalBatuta(texto) {
 }
 
 /**
+ * Pedido de permissão sem nome nem comando (adaptador do Codex 2.13): a ferramenta MCP só aparece no passo já aberto, com o mesmo
+ * toolCallId e o título `servidor: ferramenta`. Sem juntar os dois, a política via um comando vazio e negava até o canal do hub.
+ * Só vale para o pedido que o adaptador marca como de ferramenta MCP; qualquer outro segue como veio.
+ */
+export function completarPedido(req, passo) {
+  const tc = req?.toolCall || {};
+  if (req?._meta?.is_mcp_tool_approval !== true || tc.name || tc.title || tc.rawInput?.command) return req;
+  const m = /^([\w.-]+): ([\w.-]+)$/.exec(String(passo?.base || ''));
+  return m ? { ...req, toolCall: { ...tc, kind: 'other', title: `mcp__${m[1]}__${m[2]}` } } : req;
+}
+
+/**
  * Nome direto do pedido: o `name` precisa ser vazio, genérico (`other`, `call_mcp_tool`) ou um nome direto.
  * Com `name` de ferramenta conhecida, o título não conta; dois nomes diretos diferentes negam o pedido.
  */

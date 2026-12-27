@@ -111,6 +111,9 @@ export function avisoLoginCompartilhado({ arquivo = join(codexHomeDoTime(), 'aut
   };
 }
 
+/** O agy guarda o liga/desliga dos plugins em ~/.gemini/config/config.json → plugins.<nome>.enabled. Sem a chave, vale ligado. */
+export const pluginAgyDesligado = (cfg) => cfg?.plugins?.['agy-sdlc']?.enabled === false;
+
 export function doctor({ fix = false, repo = process.cwd() } = {}) {
   const itens = [];
   const add = (nome, ok, detalhe, obrigatorio = true, acao = null) => itens.push({ nome, ok, detalhe, obrigatorio, acao });
@@ -201,6 +204,13 @@ export function doctor({ fix = false, repo = process.cwd() } = {}) {
   add('plugin agy-sdlc no agy (personas)', vDestino === vOrigem, `instalado: ${vDestino || 'nenhum'} · esperado: ${vOrigem}`, true, vDestino === vOrigem ? null : 'doctor --fix');
   const pAgy = personasAgy();
   add('personas do agy: YAML válido e igual ao plugin', pAgy.ok, pAgy.ok ? 'ok' : pAgy.problemas.join(' · '), true, pAgy.ok ? null : 're-sincronize a cópia: doctor --fix (o agy descarta persona com YAML inválido: "unknown agent")');
+  // Instalado mas desligado (`agy plugin disable`): o agy responde "unknown agent", abre o agente padrão e o time roda sem persona.
+  {
+    const cfgPlugins = join(homedir(), '.gemini', 'config', 'config.json');
+    const desligado = () => pluginAgyDesligado(lerJson(cfgPlugins, {}));
+    if (desligado() && fix) { const c = lerJson(cfgPlugins, {}) || {}; c.plugins = { ...(c.plugins || {}), 'agy-sdlc': { ...(c.plugins?.['agy-sdlc'] || {}), enabled: true } }; gravarJson(cfgPlugins, c); }
+    add('plugin agy-sdlc ligado no agy', !desligado(), desligado() ? 'desligado: o agy responde "unknown agent" e o time abre sem persona' : 'ligado', true, desligado() ? 'agy plugin enable agy-sdlc (ou doctor --fix)' : null);
+  }
 
   // Arquivo certo no disco não basta: com o plugin desligado o agy não vê as personas e nenhum agente abre. Pergunta ao próprio agy.
   if (temAgy && !process.env.AGY_SDLC_AGY_BIN) {

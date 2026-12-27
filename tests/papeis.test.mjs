@@ -236,3 +236,12 @@ test('prompt dos papéis novos: título, pasta, contexto, tarefa e formato do re
   }
   assert.throws(() => promptTecnico('dev', { wt: '/p', tarefa: 't' }), /papel sem prompt/);
 });
+
+test('doctor: plugin agy-sdlc desligado no agy (agy plugin disable) é falha; ausente da lista ou ligado, não', async () => {
+  const { pluginAgyDesligado } = await import('../plugin/hub/lib/doctor.mjs');
+  assert.equal(pluginAgyDesligado({ plugins: { 'agy-sdlc': { enabled: false }, swarm: { enabled: true } } }), true);
+  assert.equal(pluginAgyDesligado({ plugins: { 'agy-sdlc': { enabled: true } } }), false);
+  assert.equal(pluginAgyDesligado({ plugins: { swarm: { enabled: true } } }), false);
+  assert.equal(pluginAgyDesligado({}), false);
+  assert.equal(pluginAgyDesligado(null), false);
+});

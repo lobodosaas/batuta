@@ -35,6 +35,18 @@ test('sessaoDoCanal: env tem precedência e registro cwd identifica ausente, ún
   removerSessaoCanal({ cwd, token: 'a', home }); removerSessaoCanal({ cwd, token: 'b', home });
 });
 
+test('registro de sessão: o de um hub que morreu (parar, queda) não deixa a pasta ambígua nem sem ferramentas', () => {
+  const home = temp(); const cwd = temp();
+  const morto = spawnSync(process.execPath, ['-e', ''], { windowsHide: true }).pid;
+  registrarSessaoCanal({ cwd, runDir: temp(), papel: 'dev', token: 'velho', home, pid: morto });
+  assert.match(sessaoDoCanal({ env: {}, cwd, home }).erro, /sem sessão/);
+  registrarSessaoCanal({ cwd, runDir: temp(), papel: 'dev', token: 'novo', home });
+  const s = sessaoDoCanal({ env: {}, cwd, home });
+  assert.equal(s.ok, true);
+  assert.equal(s.ctx.token, 'novo');
+  removerSessaoCanal({ cwd, token: 'novo', home });
+});
+
 test('canal valida, mascara, registra entregas sequenciais e recusa sem gravar', () => {
   const runDir = temp(); const ctx = { runDir, papel: 'dev', cwd: temp(), token: 'token-x' };
   const ruim = chamarFerramenta(ctx, 'entregar_resultado', { resultado: { papel: 'dev', resumo: 'sk-abcdef1234567890' } });

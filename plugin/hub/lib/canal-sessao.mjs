@@ -13,15 +13,19 @@ const norm = (p) => {
 };
 const arqSessao = (cwd, home) => join(home, '.agy-sdlc', 'canal', `${createHash('sha256').update(norm(cwd)).digest('hex').slice(0, 16)}.json`);
 
+// O registro guarda o pid do hub que abriu a sessão. Hub morto sem passar pelo `finally` (agy-hub parar, queda) deixava
+// o registro para sempre: a sessão seguinte na mesma pasta virava "mais de uma sessão" e o agente ficava sem ferramenta.
+const hubVivo = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
+
 export function lerSessaoCanal({ cwd = process.cwd(), home = homedir() } = {}) {
-  try { return lerJson(arqSessao(cwd, home), { sessoes: [] }).sessoes || []; } catch { return []; }
+  try { return (lerJson(arqSessao(cwd, home), { sessoes: [] }).sessoes || []).filter((s) => !s.pid || hubVivo(s.pid)); } catch { return []; }
 }
 
-export function registrarSessaoCanal({ cwd, runDir, papel, token, home = homedir() }) {
+export function registrarSessaoCanal({ cwd, runDir, papel, token, home = homedir(), pid = process.pid }) {
   const arq = arqSessao(cwd, home);
   comTrava(arq, () => {
     const sessoes = lerSessaoCanal({ cwd, home }).filter((s) => s.token !== token);
-    sessoes.push({ runDir, papel, token, desde: new Date().toISOString() });
+    sessoes.push({ runDir, papel, token, pid, desde: new Date().toISOString() });
     gravarJson(arq, { sessoes }, { privado: true });
   }, { esperar: true });
   return arq;

@@ -6,7 +6,7 @@ import { dentro, norm } from './util.mjs';
 import { comandoDeRedeLocal } from './rede-local.mjs';
 import { motivoDeNegar } from './gerente-escrita.mjs';
 import { regraDeTestePesado } from './teste-pesado.mjs';
-import { casaLiteral, casaSemAspas, indirecaoDeAgente } from './shell-literal.mjs';
+import { casaLiteral, casaSemAspas, indirecaoDeAgente, normalizarShell } from './shell-literal.mjs';
 import { DESTINO_NULO, SEPARADOR, lexar } from './shell-lexar.mjs';
 import { gravaNaPastaPorShell } from './shell-destinos.mjs';
 import { violaLimite, ehNomeDoResultadoDoRun, ehResultadoDoProprioRun, temTravessia } from './limite-papel.mjs';
@@ -102,16 +102,26 @@ function ehSegredo(p, cwd) {
   try { return SEGREDO.test(realpathSync(abs)); } catch { return false; }
 }
 
-// O reviewer só lê: não escreve por redirecionamento do shell (2>&1, >/dev/null e > NUL continuam livres).
-const ESCREVE_POR_SHELL = /(^|[^\d&>])>>?\s*(?!&|\/dev\/null\b|nul\b|\$null\b)[^\s|&;]|\b(Set-Content|Add-Content|Out-File|New-Item|Copy-Item|Move-Item|tee|mv|cp|touch|mkdir)\b|\bsed\s+-i/i;
-
-// Redirecionamento para arquivo que o regex acima não vê: com descritor (1>x), &>x, >|x e >&x. Ficam de fora 2>&1 (só duplica o
-// descritor) e o destino nulo, e só quando são a palavra inteira: `>&1x` e `> nul.txt` gravam arquivo.
+// O reviewer só lê: não escreve por shell (2>&1, >/dev/null e > NUL continuam livres).
+const COMANDO_QUE_GRAVA = /\b(Set-Content|Add-Content|Out-File|New-Item|Copy-Item|Move-Item|tee|mv|cp|touch|mkdir)\b|\bsed\s+-i/i;
+// Isenção só com a palavra inteira: `>&1x` e `> nul.txt` gravam arquivo.
 const FIM_DA_PALAVRA = String.raw`["'\`)}]*(?=[\s;|&]|$)`;
-const NULO = String.raw`["']?(?:\/dev\/null|nul|\$null)${FIM_DA_PALAVRA}`;
-const REDIRECIONA_COM_DESCRITOR = new RegExp(String.raw`(?:(?:\d>>?|&>>?|>\|)\s*(?![&>]|${NULO})|>&\s*(?!(?:\d+|-)${FIM_DA_PALAVRA}|${NULO}))[^\s|&;]`, 'i');
+const SO_DESCRITOR = new RegExp(String.raw`^(?:\d+|-)${FIM_DA_PALAVRA}`);
+const DESTINO_DESCARTADO = new RegExp(String.raw`^["']?(?:\/dev\/null|nul|\$null)${FIM_DA_PALAVRA}`, 'i');
+/** Algum redirecionamento de saída vai para arquivo? Vê todas as formas: >, >>, N>, &>, >&, >| e as do zsh (>!, >&|, >>&!). */
+function redirecionaParaArquivo(cmd) {
+  const trocaNull = /\bnull\+?=/i.test(cmd); // com null=/x, $null vira um caminho
+  for (const m of cmd.matchAll(/&?>+&?[|!]?[ \t]*/g)) {
+    const resto = cmd.slice(m.index + m[0].length);
+    if (!resto || /^[\s|&;]/.test(resto)) continue;
+    if (m[0].trim() === '>&' && SO_DESCRITOR.test(resto)) continue;
+    if (DESTINO_DESCARTADO.test(resto) && !trocaNull) continue;
+    return true;
+  }
+  return false;
+}
 /** O comando grava em arquivo por shell? Um detector só para todas as regras que barram a gravação. */
-const escrevePorShell = (cmd) => casaLiteral(ESCREVE_POR_SHELL, cmd) || casaLiteral(REDIRECIONA_COM_DESCRITOR, cmd);
+const escrevePorShell = (cmd) => casaLiteral(COMANDO_QUE_GRAVA, cmd) || redirecionaParaArquivo(cmd) || redirecionaParaArquivo(normalizarShell(cmd));
 
 // O plano.html só muda pelo hub (`marcar`): nenhum agente escreve nele, por ferramenta de arquivo ou pelo shell. O caminho é
 // normalizado antes de comparar (`..`, contrabarra, espaço ou ponto no fim, fluxo ::$DATA, nome curto PLANO~1.HTM, caixa).

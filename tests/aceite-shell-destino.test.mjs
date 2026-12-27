@@ -122,8 +122,8 @@ test('desvios achados na revisão de segurança: destino que uma leitura por reg
 
 test('o reviewer não grava com descritor, &> nem >|; duplicar descritor e destino nulo seguem livres', () => {
   const rv = (cmd) => shell(cmd, 'reviewer', { qualidadePasta: undefined });
-  for (const cmd of ['ls 1>a.txt', 'ls &>a.txt', 'ls >|a.txt', 'ls 2>>a.txt']) assert.equal(rv(cmd).regra, 'reviewer-nao-escreve-por-shell', cmd);
-  for (const cmd of ['ls 2>&1', 'ls 2>/dev/null', 'ls 2>>/dev/null', 'ls &>/dev/null', '(ls 2>&1)', 'ls 2>&-', 'ls 2>&1 | head -5']) assert.equal(rv(cmd).decisao, 'permitir', cmd);
+  for (const cmd of ['ls 1>a.txt', 'ls &>a.txt', 'ls >|a.txt', 'ls 2>>a.txt', 'ls > nul.txt', 'ls > $null/tmp/x', 'null=/tmp/x; ls > $null', 'ls >! a.txt', 'ls >&| a.txt', 'ls >&! a.txt', 'ls >>&| a.txt', 'ls &>| a.txt', 'ls &>>! a.txt', 'ls 2>&1 > a.txt', 'ls > /dev/null > a.txt']) assert.equal(rv(cmd).regra, 'reviewer-nao-escreve-por-shell', cmd);
+  for (const cmd of ['ls 2>&1', 'ls 2>/dev/null', 'ls 2>>/dev/null', 'ls &>/dev/null', '(ls 2>&1)', 'ls 2>&-', 'ls 2>&1 | head -5', 'ls > NUL', 'ls > $null', 'ls 2> /dev/null; pwd']) assert.equal(rv(cmd).decisao, 'permitir', cmd);
 });
 
 test('docs/arquitetura: gravação com descritor também é barrada', () => {

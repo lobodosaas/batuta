@@ -9,6 +9,8 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões: 
 - **O orquestrador pode usar os MCPs que o dono liberar.** Em `team.json`, `mcp.orquestrador` lista os servidores remotos (por URL) que o orquestrador recebe além do canal do hub, como a memória do projeto e o gerenciador de issues. Vale para Claude Code, Codex e OpenCode. Servidor local, endereço desta máquina e os nomes `batuta` e `navegador` não entram por essa lista. O dono confere o endereço de cada servidor com `mcp --aprovar-orquestrador` e aprova um por um (`mcp --aprovar-orquestrador <nome> --marca <marca>`); se o endereço mudar depois, o servidor sai até nova aprovação.
 
 ### Corrigido
+- **O dev de uma demanda de bug sabe que o teste de reprodução está congelado.** A tarefa listava o arquivo como dele e nada dizia que mexer ali reprova o build: a primeira tentativa se perdia.
+- **O Estúdio reconhece os menus do Claude Code.** Com uma pergunta aberta o card dizia "monitorando", e uma mensagem automática podia responder no seu lugar.
 - **O agy no terminal não fica mais parado pedindo permissão.** O hub não percebia o pedido: o agente esperava 8 minutos e o Enter da cutucada aprovava o comando sem ninguém conferir. Agora a política do hub decide na hora, a mesma do modo ACP. Com pedido aberto, nenhum texto automático entra no terminal.
 - **O e2e reconhece os comandos que o tester rodou no terminal do agy.** Ele rodava a suíte e o estágio voltava com "e2e sem execução".
 - **O tester pode rodar a suíte de aceite e guardar o log.** Um comando que citava a pasta de aceite e gravava em outro lugar era negado, com um texto que mandava usar o navegador. Agora vale o destino da gravação.

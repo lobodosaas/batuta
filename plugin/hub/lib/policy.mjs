@@ -8,6 +8,7 @@ import { motivoDeNegar } from './gerente-escrita.mjs';
 import { regraDeTestePesado } from './teste-pesado.mjs';
 import { casaLiteral, casaSemAspas, indirecaoDeAgente } from './shell-literal.mjs';
 import { DESTINO_NULO, SEPARADOR, lexar } from './shell-lexar.mjs';
+import { gravaNaPastaPorShell } from './shell-destinos.mjs';
 import { violaLimite, ehNomeDoResultadoDoRun, ehResultadoDoProprioRun, temTravessia } from './limite-papel.mjs';
 import { analisarNomeDiretoAgy, nomeDiretoDoPedido, ehCanalBatutaDireto } from './nome-mcp.mjs';
 import { escritaDoOrquestrador, shellDoOrquestrador } from './politica-orq.mjs';
@@ -327,6 +328,7 @@ export function decidir(req, ctx) {
   }
   let decisao = 'negar';
   let regra = 'padrao-negar';
+  let motivoDaRegra = ''; // o porquê específico da negação, quando o texto genérico da regra enganaria o agente
   let alvo = ps.join(', ');
   const proprioRun = podeExcecaoResultado(kind, nome) && ehResultadoProprio(ctx, ps, crus);
 
@@ -454,8 +456,13 @@ export function decidir(req, ctx) {
     const naPasta = (x) => re.test(String(x).split('\\').join('/').replace(/::\$data.*$/i, '').replace(/[ .]+$/, '').toLowerCase());
     const escreveAceite = (kind === 'edit' || kind === 'move' || kind === 'delete' || FERRAMENTA_QUE_ESCREVE.test(nome)) && ps.some((p) => naPasta(posix.normalize(String(p).split('\\').join('/'))));
     const textoAceite = comando(tc);
-    const shellAceite = !!textoAceite && reShell.test(textoAceite.split('\\').join('/').toLowerCase()) && casaLiteral(ESCREVE_POR_SHELL, textoAceite);
-    if (escreveAceite || shellAceite) { decisao = 'negar'; regra = 'aceite-protegido'; }
+    // Por shell conta o destino da gravação: rodar a suíte da pasta e guardar o log fora dela passa (o tester do e2e sem app faz
+    // isso). Destino que não dá para ler por inteiro nega, como antes (shell-destinos.mjs).
+    const shellAceite = !!textoAceite && reShell.test(textoAceite.split('\\').join('/').toLowerCase()) && casaLiteral(ESCREVE_POR_SHELL, textoAceite) && gravaNaPastaPorShell(textoAceite, ESCREVE_POR_SHELL, naPasta);
+    if (escreveAceite || shellAceite) {
+      decisao = 'negar'; regra = 'aceite-protegido';
+      if (shellAceite && !escreveAceite) motivoDaRegra = `o comando cita a pasta da suíte de aceite (${ctx.qualidadePasta}) e grava algo, e o hub não conseguiu confirmar que o destino da gravação fica fora dela. Rodar e ler os testes da pasta pode; gravar nela não. Escreva o destino da gravação por extenso, fora da pasta (sem variável sem valor, curinga ou substituição de comando), ou rode a gravação em comando separado.`;
+    }
   }
 
   // W7: nenhum papel de agente escreve na pasta de controle do hub (team.json, registros): uma chave do dono mudada num worktree
@@ -479,5 +486,5 @@ export function decidir(req, ctx) {
   const opts = req.options || [];
   const quer = decisao === 'permitir' ? /allow_once/ : /reject_once/;
   const opt = opts.find((o) => quer.test(o.kind || '')) || opts.find((o) => (decisao === 'permitir' ? /allow/ : /reject|deny/).test(`${o.kind} ${o.optionId}`));
-  return { decisao, regra, ferramenta: nome || titulo || kind, alvo, optionId: opt?.optionId ?? null };
+  return { decisao, regra, ferramenta: nome || titulo || kind, alvo, optionId: opt?.optionId ?? null, ...(decisao === 'negar' && motivoDaRegra ? { motivo: motivoDaRegra } : {}) };
 }

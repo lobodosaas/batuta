@@ -1160,9 +1160,10 @@ async function e2eSemApp(repo, p, team, inicio) {
   const criterios = aceites.length ? `critérios do plano${fase !== null ? ` (fase ${fase}; confira só estes)` : ''}: ${aceites.map((x) => `${x.id} — ${x.texto}`).join('; ')}` : 'seção "Critérios de aceite"';
   const orientacao = existsSync(c.orientacao) ? readFileSync(c.orientacao, 'utf8') : '';
   const delta = deltaDoE2e(p, team, plano, fase);
-  const comandos = { aceite: qualidadeDoTeam(team)?.cmd || null, verify: team.verify?.cmd || null };
+  const comandos = { aceite: qualidadeDoTeam(team)?.cmd || null, pasta: qualidadeDoTeam(team)?.pasta || null, verify: team.verify?.cmd || null };
   try {
-    const a = await agenteUnico(repo, p, team, 'tester', ({ c: cc, resultado, runDir }) => promptTester({ slug: p.slug, wt: cc.integracao, spec: cc.spec, url: '', semApp: true, comandos, criterios, tarefas: lerTarefas(repo, p.slug), licoes: licoesDaDemanda(repo, p.slug, team), resultado, orientacao, tmp: join(runDir, 'tmp'), delta, conta: null }), { run, escrita: [tmp], origens: [] });
+    // Sem app o tester não usa navegador: sem o MCP playwright nas permissões, a política e o aviso de negação não o mandam para lá.
+    const a = await agenteUnico(repo, p, team, 'tester', ({ c: cc, resultado, runDir }) => promptTester({ slug: p.slug, wt: cc.integracao, spec: cc.spec, url: '', semApp: true, comandos, criterios, tarefas: lerTarefas(repo, p.slug), licoes: licoesDaDemanda(repo, p.slug, team), resultado, orientacao, tmp: join(runDir, 'tmp'), delta, conta: null }), { run, escrita: [tmp], origens: [], permissoes: { mcp: [], semApp: true } });
     if (!a.r) return a;
     if (!execucoesDoTester(runDirDe(c, a.run, 'tester'), { semApp: true })) {
       evento(repo, { slug: p.slug, tipo: 'e2e_sem_execucao', run: a.run, sem_app: true });

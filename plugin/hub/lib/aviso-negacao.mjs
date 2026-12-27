@@ -31,7 +31,8 @@ const lista = (a) => [...new Set((a || []).filter(Boolean))].join(', ');
 export function permitidoDoPapel(ctx) {
   const papel = ctx?.papel;
   const partes = [];
-  if (papel === 'tester') partes.push('comandos de shell não são permitidos além de leitura simples e gravação na pasta tmp do run');
+  // E2e sem app (ctx.semApp): o trabalho do tester é rodar a suíte pelo shell; dizer que shell não pode e mandar usar o navegador contradizia o pedido.
+  if (papel === 'tester') partes.push(ctx?.semApp ? 'pelo shell, rode a suíte de testes e o exemplo de uso do projeto, e grave logs só na pasta tmp do run' : 'comandos de shell não são permitidos além de leitura simples e gravação na pasta tmp do run');
   else if (['reviewer', 'batedor', 'gerente'].includes(papel)) partes.push('este papel só lê: use as ferramentas de leitura e não grave por shell');
   if (ctx?.mcp?.length) partes.push(`use as ferramentas do MCP ${lista(ctx.mcp)}${ctx.rede?.length ? ` (hosts permitidos: ${lista(ctx.rede)})` : ''} para o que o shell faria`);
   const lim = limiteDoPapel(papel);

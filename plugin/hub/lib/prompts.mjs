@@ -417,12 +417,12 @@ Donos por arquivo (para "dono" dos gaps):
 ${tarefas.map((t) => `- dev-${t.n}: ${t.resumo}`).join('\n')}
 
 ## O que fazer
-1. Rode a suíte de aceite${comandos.aceite ? `: ${comandos.aceite}` : ' (o comando de teste do projeto, no package.json ou no README)'}${comandos.verify ? `. O verify do projeto é: ${comandos.verify}` : ''}.
+1. Rode a suíte de aceite${comandos.aceite ? `: ${comandos.aceite}${String(comandos.aceite).includes('{arquivos}') ? ` (troque {arquivos} pelos testes de ${comandos.pasta || 'a pasta de aceite'})` : ''}` : ' (o comando de teste do projeto, no package.json ou no README)'}${comandos.verify ? `. O verify do projeto é: ${comandos.verify}` : ''}.
 2. Rode o exemplo de uso do README (o trecho de código ou comando que o README mostra) e confira que a saída bate com o que o README promete.
 3. Para cada critério de aceite, diga qual execução o prova (comando e saída). Critério sem execução que o prove é "falha" ou "nao_executado" com o motivo.
 Cada comando que você rodar é a evidência: sem ao menos uma execução real o e2e é recusado. Ler arquivo não conta.
 Não edite arquivos do projeto e não conserte nada: só observe e relate, com passos para reproduzir cada falha.
-- Pasta temporária desta sessão (scripts, logs, saídas): ${tmp}. Não use a pasta temporária do sistema.
+- Pasta temporária desta sessão (scripts, logs, saídas): ${tmp}. Não use a pasta temporária do sistema. Log e saída vão para ela, com o caminho escrito por extenso, nunca na pasta dos testes nem no código.
 - Critério que você não conseguiu executar por ambiente vai com "status": "nao_executado" e "motivo_ambiente"; não é "falha".
 ${secaoRodadaDeCorrecao(delta)}${secaoOrientacao(orientacao)}${secaoLicoes(licoes)}${fim('tester', resultado)}`;
 }

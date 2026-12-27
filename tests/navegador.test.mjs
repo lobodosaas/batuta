@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, writeFileSync, chmodSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { acharChrome, argsChrome, argsVnc, argsXvfb, displayLivre, estado, mcpConfig, parar, portaCdp, subir } from '../plugin/hub/lib/navegador.mjs';
+import { acharChrome, argsChrome, argsVnc, argsXvfb, displayLivre, envDaTela, estado, mcpConfig, parar, portaCdp, subir } from '../plugin/hub/lib/navegador.mjs';
 
 const repoTemp = () => { const r = mkdtempSync(join(tmpdir(), 'agy-nav-')); mkdirSync(join(r, '.agy-sdlc')); return r; };
 
@@ -123,4 +123,14 @@ test('navegador: português e fuso de Brasília por padrão; team.json troca; va
   assert.deepEqual(localDoNavegador({ idioma: 'x; rm', fuso: '../../etc' }), { idioma: 'pt-BR', fuso: 'America/Sao_Paulo' });
   const a = argsChrome({ perfil: '/p', cdp: 1 });
   assert.ok(a.includes('--lang=pt-BR') && a.includes('--accept-lang=pt-BR,pt,en-US,en'));
+});
+
+test('navegador: a tela virtual não herda o Wayland do desktop (o x11vnc 0.9.17 sai ao ver WAYLAND_DISPLAY)', () => {
+  const base = { PATH: '/usr/bin', DISPLAY: ':0', WAYLAND_DISPLAY: 'wayland-0', XAUTHORITY: '/home/dono/.Xauthority' };
+  const env = envDaTela(base, 7, '/run/perfil/Xauthority');
+  assert.equal('WAYLAND_DISPLAY' in env, false);
+  assert.equal(env.DISPLAY, ':7');
+  assert.equal(env.XAUTHORITY, '/run/perfil/Xauthority');
+  assert.equal(env.PATH, '/usr/bin');
+  assert.equal(base.WAYLAND_DISPLAY, 'wayland-0', 'não altera o ambiente de quem chamou');
 });

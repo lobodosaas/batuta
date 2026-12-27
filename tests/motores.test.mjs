@@ -71,7 +71,10 @@ test('motores: a política do hub entende as ferramentas do OpenCode (filePath, 
   assert.equal(edit(join(wt, 'a.js')).decisao, 'permitir');
   assert.equal(edit(join(tmpdir(), 'fora.js')).decisao, 'negar', 'edição fora do worktree negada');
   const bash = (c) => decidir({ toolCall: { kind: 'execute', title: c, rawInput: { command: c, description: 'x' } }, options: opts }, ctx).decisao;
-  assert.equal(bash('npm test'), 'permitir');
+  // Um verify de verdade rodando nesta máquina segura a trava de teste pesado e negaria o `npm test`: não é o que se mede aqui.
+  const trava = process.env.AGY_SDLC_VERIFY_COM_TRAVA;
+  process.env.AGY_SDLC_VERIFY_COM_TRAVA = '1';
+  try { assert.equal(bash('npm test'), 'permitir'); } finally { if (trava === undefined) delete process.env.AGY_SDLC_VERIFY_COM_TRAVA; else process.env.AGY_SDLC_VERIFY_COM_TRAVA = trava; }
   assert.equal(bash('git push origin main'), 'negar');
   // Pedido de pasta externa do OpenCode (kind other + parentDir) e o campo filepath minúsculo.
   const repo = join(tmpdir(), 'repo-x');

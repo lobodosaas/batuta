@@ -53,6 +53,10 @@ test('segredo com aspas, barra e acento sai também na forma de JSON e de URL; o
   assert.deepEqual(limpo.r, { veredito: 'aprovado', criterios: [{ id: 'A1', observado: '*** com ***' }] });
   const solto = ocultarToken({ r: { status: `ok ${SENHA}`, id: SENHA, [`campo ${SENHA}`]: 1 } }, SENHA);
   assert.deepEqual(solto.r, { status: 'ok ***', id: '***', 'campo ***': 1 }, 'campo fechado com texto livre, e nome de campo inventado');
+  assert.deepEqual(ocultarToken({ run: 'e2e-1', r: { id: 'ABC123', run: 'senha-42', papel: 'segredo' } }, 'ABC123').r.id, '***', 'segredo com cara de id');
+  assert.equal(ocultarToken({ run: 'e2e-1', r: { run: 'senha-42' } }, 'senha-42').r.run, '***');
+  assert.equal(ocultarToken({ run: 'e2e-1', r: { papel: 'segredo' } }, 'segredo').r.papel, '***');
+  assert.equal(ocultarToken({ run: 'e2e-12', r: {} }, 'e2e-12').run, 'e2e-12', 'o run do hub não muda');
 });
 
 test('D-10: o tester recebe o endereço com token; prompt.md, resultado e eventos ficam sem ele', { timeout: 300000 }, () => {

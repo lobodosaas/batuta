@@ -2,6 +2,7 @@
 // (prompt.md, resultado.json, traces, console do Playwright).
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { PAPEIS } from './papeis.mjs';
 
 /** O segredo como aparece num arquivo: cru, escapado em JSON (aspas, barra, quebra) e em URL. A forma mais longa primeiro. */
 function formas(segredo) {
@@ -15,20 +16,20 @@ const todasAsFormas = (segredos) => (segredos || []).filter(Boolean).flatMap(for
 /** Troca cada segredo por *** no texto, em qualquer das formas. */
 export const semSegredos = (texto, segredos = []) => todasAsFormas(segredos).reduce((t, s) => t.split(s).join('***'), String(texto ?? ''));
 
-// Vocabulário fechado do resultado: um segredo igual a uma dessas palavras não pode mudar o veredito. Vale pelo valor, não pelo
-// nome do campo: texto livre escrito num `status` ou `id` é limpo como o resto.
+// Vocabulário fechado do resultado: um segredo igual a uma dessas palavras não pode mudar o veredito. São só palavras exatas:
+// texto livre escrito num desses campos, e id ou run com o segredo dentro, são limpos como o resto.
 const VOCABULARIO = {
-  papel: /^[a-z]{2,20}$/, status: /^(ok|falha|bloqueado|nao_executado|erro)$/, veredito: /^(aprovado|reprovado)$/, resultado: /^(pass|fail|erro)$/,
-  bloqueio_tipo: /^(spec|ambiente|acesso)$/, id: /^[A-Z]{1,3}[\d.]{1,6}$/, dono: /^(\*|dev-\d{1,3}|qualidade|orquestrador)$/, run: /^[a-z]{2,12}-\d{1,4}[a-z]?$/, inicio: /^\d{4}-\d\d-\d\dT[\d:.]+Z$/, fim: /^\d{4}-\d\d-\d\dT[\d:.]+Z$/,
+  papel: new Set([...PAPEIS, 'batedor', 'orquestrador']), status: new Set(['ok', 'falha', 'bloqueado', 'nao_executado', 'erro']), veredito: new Set(['aprovado', 'reprovado']),
+  resultado: new Set(['pass', 'fail', 'erro']), bloqueio_tipo: new Set(['spec', 'ambiente', 'acesso']),
 };
 /** O mesmo num objeto: muda todo texto, inclusive o nome de campo que o agente inventou; números e vocabulário fechado ficam. */
 export function objetoSemSegredos(v, segredos, campo = '') {
-  if (typeof v === 'string') return Object.hasOwn(VOCABULARIO, campo) && VOCABULARIO[campo].test(v) ? v : semSegredos(v, segredos);
+  if (typeof v === 'string') return Object.hasOwn(VOCABULARIO, campo) && VOCABULARIO[campo].has(v) ? v : semSegredos(v, segredos);
   if (Array.isArray(v)) return v.map((x) => objetoSemSegredos(x, segredos, campo));
   return v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [CAMPOS_DO_HUB.has(k) ? k : semSegredos(k, segredos), objetoSemSegredos(x, segredos, k)])) : v;
 }
 // Nomes que o hub lê no resultado: nunca mudam, mesmo que o segredo seja igual a um deles.
-const CAMPOS_DO_HUB = new Set([...Object.keys(VOCABULARIO), 'r', 'motivo', 'resultado_agente', 'resumo', 'bloqueio', 'criterios', 'gaps', 'observado', 'descricao', 'evidencia', 'placar', 'licoes', 'arquivos', 'testes', 'itens', 'motivo_ambiente', 'console_erros', 'orientacao']);
+const CAMPOS_DO_HUB = new Set([...Object.keys(VOCABULARIO), 'id', 'dono', 'run', 'inicio', 'fim', 'r', 'motivo', 'resultado_agente', 'resumo', 'bloqueio', 'criterios', 'gaps', 'observado', 'descricao', 'evidencia', 'placar', 'licoes', 'arquivos', 'testes', 'itens', 'motivo_ambiente', 'console_erros', 'orientacao']);
 
 /** Sessão TUI: o agente lê o prompt.md, então o segredo vai por um arquivo fora do runDir e o prompt só diz onde. */
 export function gravarArquivoDeSegredos(arquivo, segredos) {

@@ -1022,7 +1022,8 @@ export async function urlDoEstudio(dir, porta, desdeMs) {
 /** Troca o token por *** no que o tester devolveu (resultado, motivo), para ele não ir a gap, log nem resultado.json. */
 export function ocultarToken(a, token, arquivo = null) {
   if (!token || !a) return a;
-  const limpo = objetoSemSegredos(a, [token]);
+  // run e inicio são do hub, não do agente: o caminho do run depende deles.
+  const limpo = { ...objetoSemSegredos(a, [token]), ...(a.run !== undefined ? { run: a.run } : {}), ...(a.inicio !== undefined ? { inicio: a.inicio } : {}) };
   if (arquivo && a.r && existsSync(arquivo)) { try { writeFileSync(arquivo, JSON.stringify(limpo.r, null, 2) + '\n'); } catch { /* sem reescrever */ } }
   return limpo;
 }

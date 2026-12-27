@@ -40,7 +40,7 @@ import { gapsDeFaseFutura, inicioDaFase } from './barreira-fase.mjs';
 import { aceitesDaFase, donosDaFase, donosDoArquivo, faseAtual, itensDaFase, planoDaDemanda, tarefaDaFase } from './fases.mjs';
 import { gravarIdsPlano } from './resultado.mjs';
 import { devolverReprovados, marcasDoBuild, marcasDoE2e, marcasDoReview, marcasDoVerify } from './plano.mjs';
-import { comandoValido, marcarProva, provarCorrecao, provarReproducao, soDocs } from './reproducao.mjs';
+import { comandoValido, contestaReproducao, devolverAReproducao, DICA_REPRODUCAO, marcarProva, provarCorrecao, provarReproducao, soDocs } from './reproducao.mjs';
 import { removerArquivoDeSegredos, varrerSegredos } from './segredos.mjs';
 import { comTravaDeVerify, comTravaDeVerifyAsync } from './verify-trava.mjs';
 import { ehPedidoDeLogin, resolverConta } from './e2e-conta.mjs';
@@ -596,6 +596,7 @@ async function construir(repo, p, team, estadoTarefas) {
     if (r.resultado.status === 'bloqueado') {
       const motivo = comNegacao(`dev-${r.n} bloqueado: ${r.resultado.bloqueio || r.resultado.resumo}`, r);
       if (contestaAceite(p, r.resultado)) return devolverAoAceite(`dev-${r.n}`, r.resultado, { inicio, run }); // E5/T7: teste de aceite errado volta ao papel qualidade
+      if (contestaReproducao(p, r.resultado)) return devolverAReproducao(`dev-${r.n}`, r.resultado, { inicio, run }); // teste de reprodução com erro que só o verify pega: volta ao reproduzir
       if (p.adw !== 'fase') return { resultado: 'erro', motivo, inicio, run };
       bloqueados.push({ dono: `dev-${r.n}`, descricao: motivo, bloqueio: true });
     }
@@ -735,7 +736,11 @@ async function construir(repo, p, team, estadoTarefas) {
     const donos = suspeitos.length ? suspeitos : ['*'];
     const gap = descricaoGapVerify(falhas, optsVerify?.cmd || team.verify.cmd, vf.saida, { log: vf.log, completa: vf.completa });
     const ev = gap.evidencia ? { evidencia: gap.evidencia, arquivo: gap.arquivo } : {};
-    return comDonos({ resultado: 'fail', motivo: gap.motivo, gaps: donos.map((dono) => ({ dono, descricao: gap.descricao, ...ev, ...(falhas.length ? { falhas: gap.falhas } : {}) })), inicio, run, detalhes });
+    // Bug: o teste de reprodução está congelado e já passou sozinho (barraDoTipo). Verify que o cita pode estar reprovando o
+    // próprio teste (tipos, lint): o dev não pode corrigi-lo aqui, então o gap diz a saída (vai na frente: o prompt corta o texto).
+    const citaReproducao = ehBug(p) && p.reproducao?.teste && String(vf.completa || vf.saida || '').replace(/\\/g, '/').includes(p.reproducao.teste);
+    const descricao = citaReproducao ? `O verify cita o teste de reprodução (${p.reproducao.teste}), que está congelado. ${DICA_REPRODUCAO}\n${gap.descricao}` : gap.descricao;
+    return comDonos({ resultado: 'fail', motivo: gap.motivo, gaps: donos.map((dono) => ({ dono, descricao, ...ev, ...(falhas.length ? { falhas: gap.falhas } : {}) })), inicio, run, detalhes });
   }
   // E5/T8: suíte de aceite inteira na integração (team.qualidade), além do verify; regressão aponta a story dona do teste.
   const ace = await aceiteDaIntegracao();
@@ -1286,12 +1291,15 @@ export async function reproduzir(repo, p, team) {
   encerrarProcessosEm(wt); // sobra de tentativa anterior segurando arquivos
   const anteriores = reproducoesSemProva(p);
   const gaps = p.gaps_reproducao || [];
+  // Volta do build (o dev contestou o teste congelado): a prova nova roda contra a base da primeira, de antes da correção.
+  // Na integração de agora, já corrigida, o teste novo passaria e não provaria nada.
+  const antiga = p.reproducao?.teste ? p.reproducao : null;
   const run = novoRun(c, 'reproduzir', p.tentativa_build);
   const r = await executarComRepeticao(repo, team, p, c, 'reproduzir', agente, run, (rr) => {
     const runDir = runDirDe(c, rr, agente);
     return {
       papel: 'dev', nome: agente, cwd: wt, runDir, ptyId: `${p.slug}.${rr}.${agente}`,
-      prompt: promptReproduzir({ slug: p.slug, wt, spec: c.spec, tarefa: tar.texto, resultado: join(runDir, 'resultado.json'), gaps, isolado: team.verify?.isolado || '' }),
+      prompt: promptReproduzir({ slug: p.slug, wt, spec: c.spec, tarefa: tar.texto, resultado: join(runDir, 'resultado.json'), gaps, isolado: team.verify?.isolado || '', verify: team.verify?.cmd || '', refazer: antiga?.teste || '' }),
       permissoes: { ...permBase(repo, team), escrita: [wt, runDir], mcp: team.mcp.dev || [] },
       watchdog: team.watchdog, ...modeloDe(team, 'dev'),
     };
@@ -1316,7 +1324,8 @@ export async function reproduzir(repo, p, team) {
   const isolado = team.verify?.isolado || '';
   const valido = comandoValido(rep.comando, rep.teste, isolado);
   if (!valido.ok) return semProva(valido.motivo, `O hub não roda comando livre: ${valido.motivo}. Reporte de novo com reportar_reproducao.`);
-  const base = head(c.integracao);
+  if (antiga?.sha && git(wt, ['hash-object', rep.teste], { permitirFalha: true }) === antiga.sha) return semProva('o teste de reprodução voltou igual ao que foi contestado', `O arquivo ${rep.teste} tem o mesmo conteúdo do teste de reprodução contestado. Reescreva o teste para ele continuar provando o bug e passar também nas checagens do verify do projeto.`);
+  const base = antiga ? (antiga.base || git(c.integracao, ['rev-parse', '--verify', '-q', `${antiga.commit}^`], { permitirFalha: true }) || head(c.integracao)) : head(c.integracao);
   const prova = provarReproducao({ repo, base, wt, teste: rep.teste, comando: rep.comando, isolado, preparar: (dir) => prepararWorktreeSync(repo, dir, team) });
   try { const dir = join(r.runDir, 'prova'); mkdirSync(dir, { recursive: true }); writeFileSync(join(dir, 'reproducao-base.log'), `$ ${rep.comando}\n# base ${base}\n# ok: ${prova.ok}${prova.motivo ? ` (${prova.motivo})` : ''}\n${prova.saida}\n`); } catch { /* sem evidência em arquivo: a saída segue no gap */ }
   evento(repo, { slug: p.slug, tipo: 'reproducao', ok: prova.ok, teste: rep.teste, base, ...(prova.motivo ? { motivo: prova.motivo } : {}) });
@@ -1329,8 +1338,10 @@ export async function reproduzir(repo, p, team) {
   const m = integrar(c.integracao, c.branchDev(tar.n), `merge ${agente} (${p.slug}, reprodução)`);
   if (!m.ok) return { resultado: 'erro', motivo: `conflito ao integrar a reprodução: ${m.conflitos.join(', ')}`, inicio, run: r.run };
   if (!existsSync(join(c.integracao, rep.teste))) return semProva('o teste de reprodução não entrou no commit', `O arquivo ${rep.teste} não foi para a branch (ignorado pelo git ou fora do projeto). Use um arquivo versionável.`);
-  p.commit_inicial = head(c.integracao); // o "jogar fora" volta a este commit, já com o teste
-  p.reproducao = { teste: prova.arquivo, comando: prova.comando, sha: git(c.integracao, ['hash-object', prova.arquivo]), commit: cm.hash || p.commit_inicial, run: r.run };
+  // O "jogar fora" volta a este commit, já com o teste. Na reprodução refeita ele leva junto o que o build já integrou: o piso
+  // antigo guarda o teste contestado, e voltar a ele deixaria a demanda de novo sem saída.
+  p.commit_inicial = head(c.integracao);
+  p.reproducao = { teste: prova.arquivo, comando: prova.comando, sha: git(c.integracao, ['hash-object', prova.arquivo]), commit: cm.hash || p.commit_inicial, base, run: r.run };
   delete p.gaps_reproducao; delete p.bloqueio_tipo;
   // Grava já (o transicionar só salva no fim do estágio) e só então marca o V do plano: a marca nunca vai na frente do registro.
   try { const disco = lerJson(arqPipeline(repo, p.slug), null); if (disco) gravarJson(arqPipeline(repo, p.slug), { ...disco, reproducao: p.reproducao, commit_inicial: p.commit_inicial }); } catch { /* o transicionar grava no fim */ }
@@ -1354,7 +1365,7 @@ function barraDoTipo(repo, p, team, c, run, inicio, detalhes) {
   const gap = (descricao) => ({ resultado: 'fail', motivo: `teste de reprodução: ${descricao.slice(0, 120)}`, gaps: [{ dono: '*', descricao }], inicio, run, detalhes });
   const arq = join(c.integracao, rep.teste);
   if (!existsSync(arq)) return gap(`o teste de reprodução ${rep.teste} foi removido da branch: ele fica como regressão e tem que passar. Restaure-o.`);
-  if (rep.sha && git(c.integracao, ['hash-object', rep.teste], { permitirFalha: true }) !== rep.sha) return gap(`o teste de reprodução ${rep.teste} foi alterado depois da prova do hub (o hub provou que a versão original falhava na base). Restaure-o e corrija o código, não o teste.`);
+  if (rep.sha && git(c.integracao, ['hash-object', rep.teste], { permitirFalha: true }) !== rep.sha) return gap(`o teste de reprodução ${rep.teste} foi alterado depois da prova do hub (o hub provou que a versão original falhava na base). Restaure-o e corrija o código, não o teste. ${DICA_REPRODUCAO}`);
   const res = provarCorrecao({ wt: c.integracao, teste: rep.teste, comando: rep.comando, isolado: team.verify?.isolado || '', marca: { repo, slug: p.slug, run } });
   try { const dir = runDirDe(c, run, 'integracao'); mkdirSync(dir, { recursive: true }); writeFileSync(join(dir, 'reproducao-corrigido.log'), `$ ${rep.comando}\n# ok: ${res.ok}\n${res.saida}\n`); } catch { /* sem evidência em arquivo */ }
   evento(repo, { slug: p.slug, tipo: 'correcao', ok: res.ok, teste: rep.teste });

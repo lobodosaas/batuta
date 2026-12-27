@@ -246,6 +246,8 @@ async function prompt(sid, texto) {
     // Rodada de correção (F4): o dev responde por item do prompt ("- K1 (arquivo:linha) — ...").
     if (papel === 'dev' && /^A revisão reprovou/m.test(texto)) r.itens = [...texto.matchAll(/^- ([A-Z]\d+) \(/gm)].map((m) => ({ id: m[1], feito: true, onde: `arquivo-dev-${s.n}.txt:1` }));
     if (papel === 'dev' && cenario.bloquear_dev2_vezes && s.n === '2' && lerEstado()['dev-2'] <= cenario.bloquear_dev2_vezes) r = { papel, status: 'bloqueado', resumo: 'contradição', bloqueio: 'tarefa contradiz a SPEC' };
+    // Dev de bug que contesta o teste de reprodução congelado nas vezes listadas (cenario.contestar_reproducao = [vez, ...] do dev-1 no build).
+    if (papel === 'dev' && s.n === '1' && !/^# Reprodução do bug/m.test(texto) && (cenario.contestar_reproducao || []).includes(lerEstado()['dev-1'])) r = { papel, status: 'bloqueado', resumo: 'teste de reprodução com erro', bloqueio: 'o teste de reprodução tests/soma.test.mjs não passa no verify do projeto (tests/soma.test.mjs(4,1): error LINT: marca proibida) e eu não posso alterá-lo', bloqueio_tipo: 'spec' };
     if (papel === 'reviewer' && s.lente) r = { ...r, lente: s.lente, veredito: 'aprovado', gaps: [], sugestoes: [], ...(cenario.lentes?.[s.lente] || {}) };
     // Resultado da lente por rodada: o i-ésimo prompt daquela lente usa o i-ésimo (ou o último).
     if (papel === 'reviewer' && s.lente && cenario.rodadas_lente?.[s.lente]) { const l = cenario.rodadas_lente[s.lente]; r = { ...r, ...(l[contar(`rodada_lente:${s.lente}`) - 1] || l[l.length - 1]) }; }

@@ -55,10 +55,12 @@ const PRONTO = /for shortcuts|Auto mode: edits/i;
 const PERGUNTA = /Allow (calling this tool|access to this file)\?|Do you want to (proceed|allow)/i;
 const NEGAR_CMD = ['git push', 'git pull', 'git fetch', 'git commit', 'git merge', 'git rebase', 'git reset', 'git checkout', 'git switch', 'git stash', 'git clean', 'git tag', 'git remote', 'git worktree', 'gh', 'rm', 'rmdir', 'del', 'Remove-Item', 'curl', 'wget', 'Invoke-WebRequest', 'Invoke-RestMethod', 'ssh', 'scp', 'npm publish', 'format', 'shutdown'];
 /** Passo do transcript do agy → evento do run, com o texto mascarado antes de cortar (null = não vira evento). */
-export function eventoDoTranscript(s) {
+export function eventoDoTranscript(s, segredos = []) {
   if (s.type === 'USER_INPUT') return null;
-  if (s.type === 'PLANNER_RESPONSE' && s.content) return { tipo: 'texto', mascarado: true, trecho: mascarar(s.content).slice(-1500) };
-  return { tipo: 'passo', ferramenta: s.type, titulo: mascarar(String(s.content || s.error || s.type).slice(0, 20000)).split('\n').find((l) => l.trim() && !/^(Created|Completed) At/.test(l))?.slice(0, 140) || s.type, status: s.status === 'ERROR' ? 'failed' : 'completed' };
+  // Segredo conhecido da sessão (senha da conta de teste, token do app) sai pelo valor exato, antes de cortar.
+  const limpar = (t) => mascarar(segredos?.length ? semSegredos(t, segredos) : t);
+  if (s.type === 'PLANNER_RESPONSE' && s.content) return { tipo: 'texto', mascarado: true, trecho: limpar(s.content).slice(-1500) };
+  return { tipo: 'passo', ferramenta: s.type, titulo: limpar(String(s.content || s.error || s.type).slice(0, 20000)).split('\n').find((l) => l.trim() && !/^(Created|Completed) At/.test(l))?.slice(0, 140) || s.type, status: s.status === 'ERROR' ? 'failed' : 'completed' };
 }
 /**
  * O agy não achou a persona e abriu no agente padrão: não cria a conversa, e a TUI nunca fica "pronta" para o hub. Esperar os
@@ -86,7 +88,7 @@ export function eventosDoTranscript(passos, desde = 0, segredos = []) {
   const eventos = [];
   let fila = [];
   passos.forEach((s, i) => {
-    let ev = eventoDoTranscript(s);
+    let ev = eventoDoTranscript(s, segredos);
     if (s.type === 'PLANNER_RESPONSE') fila = Array.isArray(s.tool_calls) ? [...s.tool_calls] : [];
     else if (s.type === 'GENERIC' && fila.length) {
       // Só comando terminado tem código de saída, e só ele vale como comando rodado: um resultado fora de ordem, ou o comando que
@@ -426,7 +428,7 @@ async function rodarSessaoTui(o, estudio, info) {
         // Só comando que falhou (não texto do agente que cita "sandbox"/"EPERM", nem leitura de arquivo que contém a palavra).
         const conteudo = String(s.content || s.error || '');
         const comandoFalhou = s.status === 'ERROR' || /exited with code [1-9]|saiu com (?:o )?c[oó]digo [1-9]/i.test(conteudo);
-        if (s.type !== 'USER_INPUT' && s.type !== 'PLANNER_RESPONSE' && s.type !== 'SYSTEM_MESSAGE' && comandoFalhou && NEGADO_SISTEMA.test(conteudo)) await alertar(runDir, 'sandbox', mascarar(String(s.content || s.error)).split('\n').filter((l) => NEGADO_SISTEMA.test(l)).slice(0, 3).join(' | ').slice(0, 600));
+        if (s.type !== 'USER_INPUT' && s.type !== 'PLANNER_RESPONSE' && s.type !== 'SYSTEM_MESSAGE' && comandoFalhou && NEGADO_SISTEMA.test(conteudo)) await alertar(runDir, 'sandbox', mascarar(semSegredos(String(s.content || s.error), o.segredos)).split('\n').filter((l) => NEGADO_SISTEMA.test(l)).slice(0, 3).join(' | ').slice(0, 600));
       }
       passosVistos = passos.length;
       ultimaMudanca = Date.now();

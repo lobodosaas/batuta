@@ -112,7 +112,7 @@ const NULOS = String.raw`\/dev\/null|nul`;
 const soIsto = (alvo, aberta) => new RegExp(String.raw`^(["']?)(?:${alvo})\1${aberta ? `${aberta}?` : ''}${FIM_DA_PALAVRA}`, 'i');
 /** Aspa aberta no fim do texto; '' se nenhuma, ou se há construção em que contar aspas não basta (substituição, comentário, heredoc). */
 function aspaAberta(texto) {
-  if (/\$[('"]|`|#|<</.test(texto)) return '';
+  if (/\$[({'"]|`|#|<</.test(texto)) return '';
   let a = '';
   for (let i = 0; i < texto.length; i++) {
     const c = texto[i];

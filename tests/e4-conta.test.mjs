@@ -160,6 +160,17 @@ test('A16: com e2e.conta pronta o tester recebe a conta; a senha não fica no pr
   for (const f of gravados) assert.doesNotMatch(readFileSync(f, 'utf8'), /senha-muito-secreta-42/);
 });
 
+test('A16: a senha que o tester escreveu num arquivo do run é varrida no fim, mesmo sem Estúdio como app', { timeout: 180000 }, () => {
+  const t = projetoE2e({ pw_com_texto: 'login com senha-muito-secreta-42 ok' }, 18784, { e2e: { conta: { usuario_env: 'E2E_HUB_U', senha_env: 'E2E_HUB_S' } } });
+  t.env.E2E_HUB_U = 'ana@example.com'; t.env.E2E_HUB_S = 'senha-muito-secreta-42';
+  const r = t.hub('stage', 'todo');
+  assert.equal(r.resultado, 'pass', JSON.stringify(r));
+  const textos = readdirSync(t.run()).filter((d) => d.startsWith('e2e-'))
+    .flatMap((d) => readdirSync(t.run(d), { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => [e.name, readFileSync(join(e.parentPath, e.name), 'utf8')]));
+  assert.deepEqual(textos.filter(([, x]) => x.includes('senha-muito-secreta-42')).map(([n]) => n), [], 'nenhum arquivo do run guarda a senha');
+  assert.ok(textos.some(([, x]) => x.includes('login com *** ok')), 'o arquivo com a senha foi gravado e varrido');
+});
+
 test('A17: conta configurada sem as variáveis é pedido, não bloqueio do agente', { timeout: 180000 }, () => {
   const t = projetoE2e({}, 18783, { e2e: { conta: { usuario_env: 'E2E_NAO_EXISTE_U', senha_env: 'E2E_NAO_EXISTE_S' } } });
   const r = t.hub('stage', 'todo');

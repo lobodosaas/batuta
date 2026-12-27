@@ -1061,6 +1061,8 @@ export async function e2e(repo, p, team) {
   let app = subirApp();
   let sentinela;
   let estudio = null; // D-10
+  /** O que o tester precisa ver e não pode ficar nos arquivos do run: uma lista só para os dois lançamentos e para a varredura. */
+  const segredosDoE2e = () => [estudio?.token, conta.ok ? conta.senha : null].filter(Boolean);
   const arquivoSegredos = join(repo, '.agy-sdlc', 'segredos', `${p.slug}-${run}-tester.txt`);
   try {
     if (!(await esperarHealth(url, team.run.timeout_s || 60))) return { resultado: 'erro', motivo: `app não respondeu em ${url} (cmd: ${cmd})`, inicio };
@@ -1076,7 +1078,7 @@ export async function e2e(repo, p, team) {
     const delta = deltaDoE2e(p, team, plano, fase);
     const montarPrompt = ({ c: cc, runDir, resultado }, notaQueda = '') => promptTester({ slug: p.slug, wt: cc.integracao, spec: cc.spec, url: estudio?.url || url, criterios: criteriosDoPrompt, tarefas, licoes: licoesDaDemanda(repo, p.slug, team), resultado, orientacao, tmp: join(runDir, 'tmp'), notaQueda, delta, conta: conta.ok ? conta : null });
     let a = await agenteUnico(repo, p, team, 'tester', (o) => montarPrompt(o),
-      { run, escrita: [tmp], origens: origensPermitidas([url]), segredos: [...(estudio ? [estudio.token] : []), ...(conta.ok ? [conta.senha] : [])], arquivoSegredos, aoTerminar: (runDir) => guardarPlaywright(c.integracao, runDir, estudio?.token) });
+      { run, escrita: [tmp], origens: origensPermitidas([url]), segredos: segredosDoE2e(), arquivoSegredos, aoTerminar: (runDir) => guardarPlaywright(c.integracao, runDir, estudio?.token) });
     a = ocultarToken(a, estudio?.token, join(runDirDe(c, a.run, 'tester'), 'resultado.json'));
     if (!a.r && a.resultado === 'erro' && a.resultado_agente?.status === 'bloqueado' && ehPedidoDeLogin(`${a.resultado_agente.bloqueio || ''} ${a.resultado_agente.resumo || ''} ${a.motivo || ''}`)) return { ...a, pedido_conta: true };
     if (!a.r) return a;
@@ -1089,7 +1091,7 @@ export async function e2e(repo, p, team) {
     if (voltou) {
       const hora = new Date(sentinela.primeiraQueda() || Date.now()).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
       a = await agenteUnico(repo, p, team, 'tester', (o) => montarPrompt(o, `O app caiu às ${hora} e voltou; refaça os critérios depois desse horário.`),
-        { run, escrita: [tmp], origens: origensPermitidas([url]), segredos: estudio ? [estudio.token] : [], arquivoSegredos, aoTerminar: (runDir) => guardarPlaywright(c.integracao, runDir, estudio?.token) });
+        { run, escrita: [tmp], origens: origensPermitidas([url]), segredos: segredosDoE2e(), arquivoSegredos, aoTerminar: (runDir) => guardarPlaywright(c.integracao, runDir, estudio?.token) });
       a = ocultarToken(a, estudio?.token, join(runDirDe(c, a.run, 'tester'), 'resultado.json'));
       if (!a.r) return a;
     }
@@ -1138,8 +1140,9 @@ export async function e2e(repo, p, team) {
       if (mv.movidos.length) evento(repo, { slug: p.slug, tipo: 'sobra_guardada', estagio: 'e2e', origem: 'criado_no_e2e', arquivos: mv.movidos.slice(0, 50), em: mv.destino });
     } catch { /* guardar é conforto */ }
     // G6/G7: o token não fica em nada do run (traces, snapshots, console, logs do app) nem no arquivo da sessão TUI.
-    if (estudio) {
-      for (const d of readdirSync(c.runs).filter((x) => x.startsWith(`e2e-${p.tentativa_build}`))) varrerSegredos(join(c.runs, d), [estudio.token]);
+    // A senha da conta de teste também: antes só o token era varrido, e sem Estúdio como app nem o arquivo de segredos saía.
+    if (segredosDoE2e().length) {
+      for (const d of readdirSync(c.runs).filter((x) => x.startsWith(`e2e-${p.tentativa_build}`))) varrerSegredos(join(c.runs, d), segredosDoE2e().filter((s) => s.length >= 6)); // valor curto casaria com texto comum e estragaria o JSON
       removerArquivoDeSegredos(arquivoSegredos);
     }
   }

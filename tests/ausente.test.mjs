@@ -114,6 +114,26 @@ test('hook Stop: com pendência e modo ausente, bloqueia a parada com a próxima
   assert.equal(parar(), '', 'depois de parado, não insiste mais');
 });
 
+// Medido na demanda d2 do projeto de teste: o gancho impedia o fim do turno e mandava "não aja", várias vezes seguidas.
+test('hook Stop: só resta esperar o hub repetir: pede o despertador uma vez e deixa parar, sem dar por desistido', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'agy-stop-espera-'));
+  mkdirSync(join(dir, '.agy-sdlc'), { recursive: true });
+  writeFileSync(join(dir, '.agy-sdlc', 'team.json'), '{}');
+  const pipeline = (slug, p) => { mkdirSync(join(dir, 'specs', slug), { recursive: true }); writeFileSync(join(dir, 'specs', slug, 'pipeline.json'), JSON.stringify({ tentativa_build: 1, ...p })); };
+  const parar = () => hook('continuar-ausente.mjs', { cwd: dir, stop_hook_active: false });
+  pipeline('x', { estado: 'aguardando_infra', estagio: 'reproduzir', infra: { proxima: new Date(Date.now() + 4.5 * 60000).toISOString() } });
+  const s = JSON.parse(parar());
+  assert.equal(s.decision, 'block');
+  assert.match(s.reason, /despertar --em \+7m/);
+  assert.match(s.reason, /encerre o turno/);
+  assert.equal(parar(), '', 'na segunda parada, deixa encerrar');
+  assert.equal(JSON.parse(readFileSync(join(dir, '.agy-sdlc', 'autonomia.json'), 'utf8')).parado ?? null, null, 'não é desistência');
+  // Com outra demanda que dá para tocar, continua cobrando.
+  pipeline('y', { estado: 'rodando', estagio: 'review' });
+  assert.match(JSON.parse(parar()).reason, /stage y/);
+  assert.match(JSON.parse(parar()).reason, /stage y/);
+});
+
 test('hook Stop: demanda concluída sem entrega pede "entregar"; estágio rodando em segundo plano deixa parar', () => {
   const dir = mkdtempSync(join(tmpdir(), 'agy-stop2-'));
   mkdirSync(join(dir, '.agy-sdlc'), { recursive: true });

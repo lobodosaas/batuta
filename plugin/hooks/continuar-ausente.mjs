@@ -52,6 +52,9 @@ if (!itens.length) process.exit(0);
 const sig = assinatura(raiz);
 a.voltas = sig === a.assinatura ? (a.voltas || 0) + 1 : 0;
 a.assinatura = sig;
+// Só resta esperar o hub repetir (ambiente fora do ar): pede o despertador uma vez e deixa parar. Insistir fazia o orquestrador
+// girar em falso, porque a instrução é justamente não agir. Não é desistência: `parado` fica vazio.
+if (a.voltas >= 1 && itens.every((i) => i.espera)) { gravar(a); process.exit(0); }
 if (a.voltas >= (a.limite_voltas || 8)) {
   a.parado = { quando: new Date().toISOString(), motivo: `sem progresso em ${a.voltas} paradas seguidas`, assinatura: sig };
   gravar(a);

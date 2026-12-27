@@ -12,6 +12,7 @@ import { caminhosDoPatch, decidirHook, executarPonte, passosDaPonte, ultimaRespo
 import { argsClaude, argsCodex, argsSeguros, comandoPonte, hooksDaPonte, pastaConfigTui, ponteValida, prepararHarness, raizTui, toml } from '../plugin/hub/lib/harness-tui.mjs';
 import { execucaoDe } from '../plugin/hub/lib/motores.mjs';
 import { montarComandoOrq } from '../plugin/estudio/orq-comando.mjs';
+import { ACENO, aberturaDoCodex } from '../plugin/hub/lib/worker-tui.mjs';
 import { rodarFake } from './fake-tui-harness.mjs';
 
 const temp = (p = 'agy-tuih-') => mkdtempSync(join(tmpdir(), p));
@@ -337,6 +338,42 @@ test('A10 Codex TUI: entrega pelo bloco json da última resposta (transcript), r
 });
 
 
+
+// Medido no Codex 0.180 (demanda d2 do projeto de teste): a pasta não confiável abre "Folder access" e o SessionStart só vem com a
+// primeira mensagem. O hub esperava 90 s, três vezes, e o Codex nunca abria no terminal.
+test('Codex 0.180: abre restrito, manda o aceno e só depois do turno dele a tarefa', { timeout: 120000 }, async () => {
+  const r = await rodarFake({ motor: 'codex', cenario: { codex180: true, entregar: 'resposta', resultado: RESULTADO_REV } });
+  assert.equal(r.res.ok, true, JSON.stringify(r.res));
+  assert.equal(r.entersNoMenu, 1);
+  assert.equal(r.colados[0], ACENO);
+  assert.match(r.colados[1], /Sua tarefa completa/);
+  assert.equal(r.colados.filter((c) => c === ACENO).length, 1);
+  assert.ok(r.fimDoAceno && r.tarefaEm >= r.fimDoAceno, 'a tarefa não entra na fila do turno do aceno');
+  assert.equal(JSON.parse(readFileSync(join(r.runDir, 'sessao.json'), 'utf8')).sessionId, r.sessionIdFake);
+});
+
+test('Codex 0.180 sem os hooks do hub: só o aceno foi enviado, a tarefa nunca', { timeout: 60000 }, async () => {
+  const r = await rodarFake({ motor: 'codex', cenario: { codex180: true, semPonte: true, entregar: 'resposta', resultado: RESULTADO_REV }, espera: 9 });
+  assert.equal(r.res.ok, false);
+  assert.match(r.res.erro, /ponte de hooks/);
+  assert.deepEqual(r.colados, [ACENO]);
+});
+
+test('Codex: outra opção marcada na tela da pasta não é confirmada', { timeout: 60000 }, async () => {
+  const r = await rodarFake({ motor: 'codex', cenario: { codex180: true, menuPasta: '1. Trust and continue', entregar: 'resposta', resultado: RESULTADO_REV }, espera: 4 });
+  assert.equal(r.res.ok, false);
+  assert.equal(r.entersNoMenu, 0);
+  assert.deepEqual(r.colados, []);
+});
+
+test('aberturaDoCodex: vale a última tela, com ou sem espaços', () => {
+  const PASTA = 'Folder access\n /p\n› 1. Open restricted\n  2. Back to Agent Command Center'; const CAIXA = '› Ask Codex to do anything';
+  assert.equal(aberturaDoCodex(PASTA), 'pasta');
+  assert.equal(aberturaDoCodex(PASTA.replace(/ /g, '')), 'pasta');
+  assert.equal(aberturaDoCodex(`${PASTA}\n${CAIXA}`), 'caixa');
+  assert.equal(aberturaDoCodex('Folder access\n  1. Open restricted\n› 2. Back to Agent Command Center'), null);
+  assert.equal(aberturaDoCodex(''), null);
+});
 
 test('A1b executorDe: claude/codex vão à TUI com o Estúdio no ar; acp mantém o adaptador; OpenCode sempre ACP; gerente também na TUI', async () => {
   const { executorDe } = await import('../plugin/hub/lib/stages.mjs');

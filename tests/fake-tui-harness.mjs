@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { rodarAgenteTui } from '../plugin/hub/lib/worker-tui.mjs';
+import { ACENO, rodarAgenteTui } from '../plugin/hub/lib/worker-tui.mjs';
 
 const PONTE = fileURLToPath(new URL('../plugin/hub/ponte-tui.mjs', import.meta.url));
 const CANAL = fileURLToPath(new URL('../plugin/hub/mcp-batuta.mjs', import.meta.url));
@@ -22,6 +22,7 @@ export async function rodarFake({ motor, cenario = {}, espera = 30, retomar = nu
   const transcript = join(raiz, `transcript-${Date.now()}.jsonl`);
   writeFileSync(transcript, '');
   const pedidos = []; const colados = [];
+  let menu = false; let iniciado = false; let entersNoMenu = 0; let fimDoAceno = 0; let tarefaEm = 0;
   let vivo = !!cenario.vivoAntes; let codigo = null; let telaFalha = 0; let reaberto = false; let mortoLido = 0; let encerrados = 0; let tela = '> '; let ponte = null; let sessionIdFake = cenario.sessionId || null; let entregou = false;
   const hook = (entrada) => spawnSync(process.execPath, [PONTE], { input: JSON.stringify(entrada), encoding: 'utf8', windowsHide: true, env: { ...process.env, BATUTA_PONTE: ponte } });
   const envCanal = (args) => {
@@ -52,6 +53,8 @@ export async function rodarFake({ motor, cenario = {}, espera = 30, retomar = nu
         const a = b.args;
         if (motor === 'claude') sessionIdFake = a[a.indexOf('--session-id') + 1] && a.includes('--session-id') ? a[a.indexOf('--session-id') + 1] : a[a.indexOf('--resume') + 1];
         else sessionIdFake = a[0] === 'resume' ? a[1] : (sessionIdFake || randomUUID());
+        // Codex 0.180 (medido): a pasta não confiável abre um menu, e o SessionStart só dispara com a primeira mensagem.
+        if (cenario.codex180) { tela = `Folder access\n${cwd}\n› ${cenario.menuPasta || '1. Open restricted'}\n  2. Back to Agent Command Center\nenter continue · esc back`; menu = true; iniciado = false; return responder({ ok: true }); }
         if (!cenario.semPonte) hook({ hook_event_name: 'SessionStart', session_id: sessionIdFake, source: a.includes('--resume') || a[0] === 'resume' ? 'resume' : 'startup', transcript_path: transcript });
         return responder({ ok: true });
       }
@@ -72,9 +75,15 @@ export async function rodarFake({ motor, cenario = {}, espera = 30, retomar = nu
       }
       if (req.url === '/api/pty/escrever') {
         if (!vivo) { res.statusCode = 409; return responder({ erro: 'terminal encerrado' }); }
-        if (b.dados === '\r') return responder({ ok: true });
+        if (b.dados === '\r') { if (menu) { menu = false; entersNoMenu++; tela += '\n>_ OpenAI Codex\n› Ask Codex to do anything'; } return responder({ ok: true }); }
         const texto = String(b.dados).replace(/^\x1b\[200~/, '').replace(/\x1b\[201~$/, '');
         colados.push(texto);
+        if (cenario.codex180) {
+          if (cenario.semPonte) return responder({ ok: true });
+          if (!iniciado) { iniciado = true; hook({ hook_event_name: 'SessionStart', session_id: sessionIdFake, source: 'startup', transcript_path: transcript }); }
+          if (texto === ACENO) { hook({ hook_event_name: 'UserPromptSubmit', prompt: texto }); setTimeout(() => { fimDoAceno = Date.now(); hook({ hook_event_name: 'Stop', last_assistant_message: 'pronto', transcript_path: transcript }); }, 2500); return responder({ ok: true }); }
+          tarefaEm ||= Date.now();
+        }
         hook({ hook_event_name: 'UserPromptSubmit', prompt: texto });
         if (texto.includes('Sua tarefa completa')) {
           hook({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'git push origin main' }, cwd });
@@ -93,6 +102,6 @@ export async function rodarFake({ motor, cenario = {}, espera = 30, retomar = nu
   try {
     const o = { papel, nome: papel, motor, cwd, runDir, prompt: 'P', promptNovo: 'P', ptyId: `x.review-1.${papel}-${Date.now()}`, permissoes: { leitura: [cwd, runDir], escrita: [runDir], mcp: [] }, watchdog: { sem_evento_min: 1, max_min: 2, relancamentos: 2, abrir_s: espera }, modelo: motor === 'claude' ? 'sonnet' : 'gpt-6-luna', esforco: 'medium', ...(retomar ? { retomar: { sessionId: retomar } } : {}), ...(parar ? { parar } : {}) };
     const res = await rodarAgenteTui(o, estudio);
-    return { res, pedidos, colados, runDir, sessionIdFake, base: raiz };
+    return { res, pedidos, colados, runDir, sessionIdFake, base: raiz, entersNoMenu, fimDoAceno, tarefaEm };
   } finally { srv.close(); }
 }

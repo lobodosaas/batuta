@@ -130,7 +130,23 @@ export function eventosDoTranscript(passos, desde = 0, segredos = []) {
   return eventos;
 }
 const dormir = (ms) => new Promise((r) => setTimeout(r, ms));
-const BRAIN =() => join(homedir(), '.gemini', 'antigravity-cli', 'brain');
+/**
+ * Primeira mensagem ao Codex. A partir da 0.180 ele só dispara o SessionStart com a primeira mensagem, e o hub não manda a tarefa
+ * sem esse sinal. Esta não pede nada: se os hooks não estiverem ativos, nenhuma ferramenta roda e a sessão fecha.
+ */
+export const ACENO = 'Sessão aberta pelo hub. Responda só "pronto", sem usar nenhuma ferramenta: a tarefa vem na próxima mensagem.';
+/**
+ * Em que ponto da abertura o Codex está: 'pasta' (a tela "Folder access" com "Open restricted" marcado), 'caixa' (pronto para
+ * digitar) ou null. "Open restricted" é o que o hub quer: config, hooks e regras do repositório seguem desligados e a confiança
+ * salva não muda. Outra opção marcada: ninguém aperta nada. O texto vem sem espaço quando a TUI o escreve movendo o cursor.
+ */
+export function aberturaDoCodex(tela) {
+  const s = String(tela || '').slice(-4000).replace(/\s+/g, '').toLowerCase();
+  const pasta = s.lastIndexOf('folderaccess'); const caixa = s.lastIndexOf('askcodextodoanything');
+  if (pasta > caixa) return s.indexOf('›1.openrestricted', pasta) >= 0 ? 'pasta' : null;
+  return caixa >= 0 ? 'caixa' : null;
+}
+const BRAIN = () => join(homedir(), '.gemini', 'antigravity-cli', 'brain');
 
 /** Estúdio no ar para o projeto? Devolve { base, token } ou null. */
 export async function estudioDoProjeto(repo) {
@@ -322,15 +338,29 @@ async function rodarSessaoTui(o, estudio, info) {
   // ativa e a sessão não recebe tarefa (fail closed).
   const abrirHarness = async (retomar, esperado = null, { reusar = false } = {}) => {
     const antes = inicios().length;
+    const eventosAntes = lerJsonl(h.eventos).length;
     if (!retomar && motor === 'claude') sessao.sessionId = randomUUID();
     const args = h.args(retomar && !!sessao.sessionId, sessao.sessionId);
     if ((await abrirPty({ id: ptyId, cwd, motor, args, rotulo: `${nome} · ${INFO_MOTORES[motor].rotulo}`, cols: 120, rows: 34, env: h.env }, { reusar })) === 'vivo') return;
     gravarJson(arqReabrir(h.cfg), { motor, cwd, env: h.env, args: sessao.sessionId ? h.args(true, sessao.sessionId) : null }, { privado: true });
     const fim = Date.now() + (wd.abrir_s || 90) * 1000;
     let confiou = 0;
+    let caixaDesde = 0; let acenou = false;
     while (Date.now() < fim) {
       const t = await tela();
       if (!t.vivo && t.fim) throw new Error(`a TUI do ${INFO_MOTORES[motor].nome} saiu ao abrir (código ${t.codigo})`);
+      if (motor === 'codex') {
+        const abertura = aberturaDoCodex(t.tela);
+        if (abertura === 'pasta' && confiou < 2) { confiou++; await api('/api/pty/escrever', { id: ptyId, dados: '\r' }).catch(() => {}); await dormir(1500); continue; }
+        if (abertura === 'caixa') caixaDesde ||= Date.now();
+        // Uma folga para o Codex que ainda dispara o SessionStart sozinho ao abrir.
+        if (caixaDesde && !acenou && Date.now() - caixaDesde > 3000 && inicios().length === antes) {
+          acenou = true;
+          await api('/api/pty/escrever', { id: ptyId, dados: `\x1b[200~${ACENO}\x1b[201~` }).catch(() => {});
+          await dormir(700);
+          await api('/api/pty/escrever', { id: ptyId, dados: '\r' }).catch(() => {});
+        }
+      }
       // Confiança de pasta do Claude Code: é o worktree que o hub criou (C10). O Codex abre a pasta como untrusted.
       if (motor === 'claude' && confiou < 2 && TELA.claude.confianca.test((t.tela || '').slice(-3000))) { confiou++; await api('/api/pty/escrever', { id: ptyId, dados: '\r' }).catch(() => {}); await dormir(1500); continue; }
       const novo = inicios().slice(antes)[0];
@@ -341,6 +371,8 @@ async function rodarSessaoTui(o, estudio, info) {
         gravarJson(arqReabrir(h.cfg), { motor, cwd, env: h.env, args: h.args(true, sessao.sessionId) }, { privado: true });
         anexarJsonl(eventos, { tipo: 'ponte', sessionId: sessao.sessionId });
         await dormir(1200); // a caixa de entrada desenha depois do SessionStart
+        // O aceno abre um turno: a tarefa só entra depois que ele acaba, senão ficaria na fila do Codex.
+        for (let i = 0; acenou && i < 60 && !lerJsonl(h.eventos).slice(eventosAntes).some((e) => e.ev === 'fim_turno'); i++) await dormir(1000);
         return;
       }
       await dormir(800);

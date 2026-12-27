@@ -9,7 +9,7 @@ import { alertar } from './alertas.mjs';
 import { encerrarProcessosEm } from './processos.mjs';
 import { execFileSync } from 'node:child_process';
 import { agyBin, mcpServer } from './acp.mjs';
-import { HARNESS_TUI, NIVEIS_HARNESS, TELA, arqReabrir, canalDoHarness, prepararHarness } from './harness-tui.mjs';
+import { HARNESS_TUI, NIVEIS_HARNESS, TELA, arqReabrir, canalDoHarness, prepararHarness, telaOcupada } from './harness-tui.mjs';
 import { passosDaPonte, ultimaResposta } from './ponte-tui.mjs';
 import { mascarar } from './mascarar.mjs';
 import { idsPlanoDoRun, recusaNoTexto, validarObjeto } from './resultado.mjs';
@@ -326,7 +326,7 @@ async function rodarSessaoTui(o, estudio, info) {
   }
   // Padrões de tela do motor: o agy como sempre; Claude/Codex só para ocupado e pergunta (o progresso vem da ponte).
   const RE = harness
-    ? { pronto: /(?!)/, ocupado: TELA[motor].ocupado, pergunta: TELA[motor].pergunta }
+    ? { pronto: /(?!)/, ocupado: TELA[motor].ocupado, livre: TELA[motor].livre, pergunta: TELA[motor].pergunta }
     : { pronto: PRONTO, ocupado: /esc to (cancel|interrupt)|Generating|Running command|Working/i, pergunta: PERGUNTA };
 
   const transcript = () => {
@@ -581,7 +581,7 @@ async function rodarSessaoTui(o, estudio, info) {
     // Ocioso = a conversa diz que o agente terminou o turno e a tela não mostra trabalho em andamento.
     // Não depende só do "? for shortcuts": com a status line do agy, o rodapé muda.
     const rodape = texto.slice(-1500);
-    const ocioso = ultimo?.type === 'PLANNER_RESPONSE' && ultimo?.status === 'DONE' && (RE.pronto.test(rodape) || !RE.ocupado.test(rodape.slice(-500)));
+    const ocioso = ultimo?.type === 'PLANNER_RESPONSE' && ultimo?.status === 'DONE' && (RE.pronto.test(rodape) || !telaOcupada(rodape, RE));
     ociosoDesde = ocioso ? (ociosoDesde || Date.now()) : null;
 
     // Assumido: o hub só observa. Termina quando o resultado válido aparece com o agente parado.
@@ -638,7 +638,7 @@ async function rodarSessaoTui(o, estudio, info) {
     // Cota esgotada: cutucar só repete o erro. Encerra já, como falha de API, para o hub ir ao motor reserva
     // (ou o orquestrador saber quando volta). Só olha o fim da tela com o agente parado: texto antigo não conta.
     // O aviso pode vir no meio do turno (o último passo não é a resposta final): basta a tela parada com ele 5 s.
-    const parado = !RE.ocupado.test(rodape.slice(-500));
+    const parado = !telaOcupada(rodape, RE);
     cotaDesde = parado && COTA.test(rodape.slice(-900)) ? (cotaDesde || Date.now()) : null;
     if (cotaDesde && Date.now() - cotaDesde > 5000) {
       const aviso = avisoDeCota(rodape) || 'cota esgotada';

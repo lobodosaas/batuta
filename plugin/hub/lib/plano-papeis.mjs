@@ -3,7 +3,7 @@
 //   plano conferir <slug> --rodar  → arquiteto confere o plano contra a arquitetura (só leitura)
 // Mesmo padrão de rodarPapel (fundacao.mjs): motor/modelo/esforço do team.json, escrita só no run (e nas stories), cwd na raiz.
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { modeloDe } from './motores.mjs';
 import { evento } from './pipeline.mjs';
 import { promptConferirPlano, promptStoriesProduto } from './prompts.mjs';
@@ -13,9 +13,11 @@ import { limparTexto } from './revisao.mjs';
 
 const str = (v, max = 400) => limparTexto(String(v ?? ''), max);
 
-async function executarPadrao(o) {
-  const { rodarAgente } = await import('./worker.mjs');
-  return rodarAgente(o);
+// Mesma escolha das demandas: com o Estúdio no ar, Claude Code e Codex abrem no terminal do card do papel. O agy fica no ACP
+// (exigePolitica): aqui o papel trabalha na raiz do projeto, e na TUI dele a política do hub não decide cada escrita.
+async function executarPadrao(o, { repo, team }) {
+  const { executarNoMotor } = await import('./stages.mjs');
+  return executarNoMotor(repo, team, { ...o, exigePolitica: true });
 }
 
 /** Próxima pasta de run: specs/<slug>/runs/<nome>-N/<papel> (retomar não reaproveita resultado velho). */
@@ -36,11 +38,11 @@ async function rodar(repo, team, slug, { papel, etapa, prompt, escrita = [], exe
   let r;
   try {
     r = await executar({
-      papel, nome: `plano-${etapa}-${papel}`, cwd: repo, runDir, prompt: prompt(join(runDir, 'resultado.json')), motor: m.motor, modelo: m.modelo, reservas: m.reservas, esforco: m.esforco,
+      papel, nome: `plano-${etapa}-${papel}`, ptyId: `${slug}.${basename(dirname(runDir))}.${papel}`, cwd: repo, runDir, prompt: prompt(join(runDir, 'resultado.json')), motor: m.motor, modelo: m.modelo, reservas: m.reservas, esforco: m.esforco,
       pastaDividida: true, // o cwd é a raiz do projeto: nenhuma limpeza por pasta (ela matava o Estúdio, o hub e os outros papéis)
       permissoes: { leitura: [repo], escrita: [runDir, ...escrita.map((e) => join(repo, e))], mcp: [], rede: team.rede_permitida || [] },
       watchdog: { ...(team.watchdog || {}), max_min: Math.min(Number(team.watchdog?.max_min) || 30, 30) },
-    });
+    }, { repo, team });
   } catch (e) { r = { ok: false, erro: e.message }; }
   if (!r?.ok || r.resultado?.status !== 'ok') return { ok: false, erro: str(r?.erro || r?.resultado?.bloqueio || r?.resultado?.resumo || 'sem resultado') };
   return { ok: true, resultado: r.resultado };

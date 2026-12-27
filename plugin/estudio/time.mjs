@@ -75,6 +75,35 @@ export function motivoSemConversa(motor) {
   return HARNESS_TUI.includes(motor) ? null : 'motor';
 }
 
+/** Papéis que trabalham fora dos estágios da demanda (fundação e plano): não têm card de run, então o terminal deles abre no card do papel. */
+export const PAPEIS_SEM_RUN = ['produto', 'arquiteto', 'qualidade'];
+const MOSTRAR_ENCERRADO_MS = 30 * 60000;
+
+/**
+ * Terminal de trabalho do papel: o vivo ou, sem nenhum, o último que terminou há pouco (o dono ainda lê o que ele fez).
+ * `resumos`: [{ id, vivo, inicio, fim }]. Ids: `fundacao.<NNN>-<etapa>-<papel>` e `<slug>.<run>.<papel>`.
+ */
+export function terminalDoPapel(resumos, papel, agora = Date.now()) {
+  if (!PAPEIS_SEM_RUN.includes(papel)) return null;
+  const dele = resumos.filter((r) => new RegExp(`^(?:fundacao\\.\\d+-[\\w-]+-|[\\w-]+\\.[\\w-]+\\.)${papel}$`).test(r.id))
+    .filter((r) => r.vivo || (r.fim && agora - Date.parse(r.fim) < MOSTRAR_ENCERRADO_MS));
+  return dele.sort((a, b) => Number(b.vivo) - Number(a.vivo) || String(b.inicio || '').localeCompare(String(a.inicio || '')))[0] || null;
+}
+
+/** Papéis com sessão aberta na fundação agora (também os sem terminal: agy e OpenCode). */
+export function trabalhandoNaFundacao(repo) {
+  const dir = join(repo, '.agy-sdlc', 'fundacao');
+  const f = lerJson(join(dir, '..', 'fundacao.json'), null);
+  if (!f?.em_execucao?.pid) return [];
+  try { process.kill(f.em_execucao.pid, 0); } catch { return []; } // o hub caiu no meio
+  const desde = f.em_execucao.inicio || '';
+  return PAPEIS_SEM_RUN.filter((papel) => subdirs(join(dir, 'runs')).some((run) => {
+    if (!run.endsWith(`-${papel}`)) return false;
+    let s = null; try { s = lerJson(join(dir, 'runs', run, 'sessao.json'), null); } catch { /* sessão sendo gravada */ }
+    return !!s && !s.fim && String(s.inicio || '') >= desde;
+  }));
+}
+
 const ESTADO_DO_PAPEL = { ativo: 'ativo', preparando: 'ativo', erro: 'erro', bloqueado: 'bloqueado' };
 const STATUS = { ativo: 'trabalhando', erro: 'erro', bloqueado: 'bloqueado', fila: 'parado' };
 
@@ -96,9 +125,10 @@ export const TIME_H = 230;
  */
 export function cardsDoTime(repo, team, nos = [], { cache: usarCache = true } = {}) {
   const entregas = existsSync(repo) ? ultimasEntregas(repo, { cache: usarCache }) : {};
+  const naFundacao = existsSync(repo) ? trabalhandoNaFundacao(repo) : [];
   return PAPEIS.map((papel, i) => {
     const m = modeloDe(team, papel);
-    const estado = estadoDoPapel(nos, papel);
+    const estado = naFundacao.includes(papel) ? 'ativo' : estadoDoPapel(nos, papel);
     const motivo = CONVERSAVEIS.includes(papel) ? motivoSemConversa(m.motor) : undefined;
     return {
       id: `time-${papel}`, tipo: 'papel', papel, titulo: papel, sub: '', persona: PERSONA[papel],

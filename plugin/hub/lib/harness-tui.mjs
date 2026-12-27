@@ -181,15 +181,29 @@ export const TELA = {
   },
   claude: {
     ocupado: /esc to interrupt/i,
+    livre: /\? for shortcuts/i,
     confianca: /Yes, I trust this folder|Quick safety check|Do you trust the files in this folder/i,
     pergunta: /Do you want to (proceed|make this edit|create|allow)|❯\s*1\.\s*Yes/i,
   },
   codex: {
     ocupado: /esc to interrupt|Working \(/i,
+    livre: /\? for shortcuts/i,
     confianca: /Trust this folder\?|Hooks need review|Do you trust the contents/i,
     pergunta: /Allow command\?|Would you like to (run|make)|Approve|Trust this folder\?|Hooks need review/i,
   },
 };
+
+/**
+ * O fim da tela diz que o agente ainda trabalha? A tela é o fluxo do terminal, não o quadro final: num card pequeno a TUI
+ * redesenha só pedaços, e o "esc to interrupt" antigo continua entre os últimos caracteres depois de o turno acabar. Vale o que
+ * foi desenhado por último, ele ou o rodapé de quem está livre.
+ */
+export function telaOcupada(texto, { ocupado, livre = null }) {
+  const fim = String(texto || '').slice(-500);
+  const ultimo = (re) => { let i = -1; for (const m of fim.matchAll(new RegExp(re.source, 'gi'))) i = m.index; return i; };
+  const o = ultimo(ocupado);
+  return o >= 0 && !(livre && ultimo(livre) > o);
+}
 
 /** O Estúdio confere BATUTA_PONTE: um ponte.json dentro de ~/.agy-sdlc/tui. */
 export const ponteValida = (arq) => typeof arq === 'string' && /[\\/]ponte\.json$/.test(arq) && !/(^|[\\/])\.\.([\\/]|$)/.test(arq) && dentro(resolve(arq), raizTui());

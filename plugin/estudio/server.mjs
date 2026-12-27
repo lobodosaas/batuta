@@ -20,7 +20,7 @@ import { criarConexoes, criarLimiteTroca, gerarToken, regravarToken } from '../h
 import { configReason, estadoReason, instrucoes as instrucoesReason } from '../hub/lib/reason-network.mjs';
 import { agyBin } from '../hub/lib/acp.mjs';
 import { evento, lerTeam } from '../hub/lib/pipeline.mjs';
-import { CONVERSAVEIS } from './time.mjs';
+import { CONVERSAVEIS, terminalDoPapel } from './time.mjs';
 import { idDaConversa, prepararConversa } from './conversa.mjs';
 import { retomarInfra } from '../hub/lib/retomar-infra.mjs';
 import { registrarJaNaBase } from '../hub/lib/entregue-fora.mjs';
@@ -1149,7 +1149,12 @@ export async function iniciarEstudio(repo, porta = 4710, { novoToken = false, pa
     for (const n of g.time || []) {
       const conv = CONVERSAVEIS.includes(n.papel) ? terminais.get(idDaConversa(n.papel)) : null;
       if (conv?.vivo) Object.assign(n, { pty: conv.id, conversando: true, estado: 'ativo', status: 'conversando', statusChave: 'conversando' });
-      else n.pty = null;
+      else {
+        // Fundação e plano: o papel trabalha sem card de run, e o terminal dele aparece aqui.
+        const t = terminalDoPapel([...terminais.values()].map((x) => x.resumo()), n.papel);
+        n.pty = t?.id || null;
+        if (t?.vivo) Object.assign(n, { estado: 'ativo', status: 'trabalhando', statusChave: 'ativo' });
+      }
     }
     return g;
   };

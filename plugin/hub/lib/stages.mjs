@@ -388,7 +388,7 @@ export function executorDe(team, motor, estudioNoAr, o = {}) {
   if (estudioNoAr) return 'tui';
   return ex === 'tui' ? 'sem_estudio' : 'acp';
 }
-async function executarNoMotor(repo, team, o) {
+export async function executarNoMotor(repo, team, o) {
   o = { ...o, canal: team.canal !== false };
   // agy, Claude Code e Codex têm TUI do hub no card (E4/E6); OpenCode roda por ACP (a TUI dele aparece pelo attach).
   // A vigia do gerente usa o `parar` (ACP e TUI têm).

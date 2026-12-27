@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { nasceuNoEstudio } from '../plugin/hooks/comum.mjs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -45,7 +46,7 @@ test('guard: fora de projeto adotado não interfere', () => {
 });
 
 // O plugin é instalado para o usuário inteiro: numa conversa dele fora do Estúdio, no mesmo projeto, nada muda.
-test('fora do Estúdio nenhum hook interfere; dentro, qualquer das duas marcas liga a trava', () => {
+test('fora do Estúdio nenhum hook interfere; dentro, qualquer das duas marcas liga a trava', { skip: process.platform === 'linux' && nasceuNoEstudio() && 'suíte rodando dentro do Estúdio' }, () => {
   const dir = projeto('rodando');
   const push = { cwd: dir, tool_name: 'Bash', tool_input: { command: 'git push -u origin feat/x' } };
   const codigo = { cwd: dir, tool_name: 'Edit', tool_input: { file_path: 'src/app.js', old_string: 'a', new_string: 'b' } };
@@ -58,12 +59,34 @@ test('fora do Estúdio nenhum hook interfere; dentro, qualquer das duas marcas l
   for (const hook of ['regras.mjs', 'pergunta-ausente.mjs', 'continuar-ausente.mjs']) assert.equal(rodar(hook, { cwd: dir }, fora), '', hook);
 });
 
+// Um script do orquestrador pode abrir o claude com o ambiente limpo sem que o texto do comando mostre: vale de quem ele nasceu.
+test('Linux: filho com o ambiente limpo continua sob a trava', { skip: process.platform !== 'linux' }, () => {
+  const dir = projeto('rodando');
+  const hook = join(HOOKS, 'guard-bash.mjs');
+  const entrada = JSON.stringify({ cwd: dir, tool_name: 'Bash', tool_input: { command: 'git push' } });
+  // pai (com ou sem a marca) → intermediário de ambiente limpo → hook
+  const neto = `require('child_process').execFileSync(process.execPath, [${JSON.stringify(hook)}], { input: ${JSON.stringify(entrada)}, env: { PATH: process.env.PATH }, stdio: ['pipe', 'inherit', 'inherit'] })`;
+  const pai = `require('child_process').execFileSync(process.execPath, ['-e', ${JSON.stringify(neto)}], { env: { PATH: process.env.PATH }, stdio: 'inherit' })`;
+  const abrir = (env) => execFileSync(process.execPath, ['-e', pai], { windowsHide: true, encoding: 'utf8', env: { PATH: process.env.PATH, ...env } });
+  assert.equal(negou(abrir({ AGY_SDLC_ORQ: '1' })), true);
+  // /proc de mentira: o cgroup pega quem se soltou do pai; processo do dono não é do Estúdio.
+  const proc = mkdtempSync(join(tmpdir(), 'agy-proc-'));
+  const por = (pid, cgroup, environ, ppid) => { mkdirSync(join(proc, String(pid))); writeFileSync(join(proc, String(pid), 'cgroup'), cgroup); writeFileSync(join(proc, String(pid), 'environ'), environ); writeFileSync(join(proc, String(pid), 'status'), `Name:\tx\nPPid:\t${ppid}\n`); };
+  por(10, '0::/user.slice/app.slice/agy-projeto-loja.service\n', 'PATH=/bin\0', 1);
+  por(20, '0::/user.slice/app.slice/konsole.scope\n', 'PATH=/bin\0X=AGY_SDLC_ORQ=1\0', 1);
+  por(30, '0::/user.slice/app.slice/konsole.scope\n', 'PATH=/bin\0AGY_SDLC_ORQ=1\0', 20);
+  por(31, '0::/user.slice/app.slice/konsole.scope\n', 'PATH=/bin\0', 30);
+  assert.equal(nasceuNoEstudio({ pid: 10, proc }), true, 'unidade do Estúdio');
+  assert.equal(nasceuNoEstudio({ pid: 20, proc }), false, 'terminal do dono');
+  assert.equal(nasceuNoEstudio({ pid: 31, proc }), true, 'neto do orquestrador');
+});
+
 test('o orquestrador não abre outra sessão do Claude sem as marcas', () => {
   const dir = projeto(null);
-  for (const command of ['env NODE_ENV=test npm test', 'echo env -i claude', 'grep -i env src/a.js', 'git commit -m "env -i"', 'env', 'exec node a.js']) {
+  for (const command of ['env NODE_ENV=test npm test', 'echo env -i claude', 'grep -i env src/a.js', 'git commit -m "env -i"', 'env', 'exec node a.js', 'grep -rn at src', 'npm run batch', 'git log -- at', 'cat crontab', "bash -c 'npm run build'"]) {
     assert.equal(negou(rodar('guard-bash.mjs', { cwd: dir, tool_name: 'Bash', tool_input: { command } })), false, command);
   }
-  for (const command of ['env -u AGY_SDLC_DENTRO_ESTUDIO -u AGY_SDLC_ORQ claude -p x', 'unset AGY_SDLC_ORQ; claude -p x', 'AGY_SDLC_DENTRO_ESTUDIO= AGY_SDLC_ORQ= claude -p x', 'env -i claude -p x', 'env -i PATH=$PATH HOME=$HOME claude -p x', '/usr/bin/env - claude -p x', 'env --ignore-environment claude', 'env -vi claude', 'env -C /tmp -i claude', 'env -S "-i claude"', 'env -u X -i claude', 'exec -c claude', 'cd /tmp && env -i claude']) {
+  for (const command of ['env -u AGY_SDLC_DENTRO_ESTUDIO -u AGY_SDLC_ORQ claude -p x', 'unset AGY_SDLC_ORQ; claude -p x', 'AGY_SDLC_DENTRO_ESTUDIO= AGY_SDLC_ORQ= claude -p x', 'env -i claude -p x', 'env -i PATH=$PATH HOME=$HOME claude -p x', '/usr/bin/env - claude -p x', 'env --ignore-environment claude', 'env -vi claude', 'env -C /tmp -i claude', 'env -S "-i claude"', 'env -u X -i claude', 'exec -c claude', 'cd /tmp && env -i claude', "bash -c 'env -i claude'", 'eval "env -i claude"', "sh -c 'cd /tmp; exec -c claude'", 'systemd-run --user claude -p x', 'echo claude | at now', 'crontab x', 'nohup systemd-run --user claude', 'sudo at now', "bash -c 'systemd-run --user claude'", 'eval "at now"']) {
     assert.equal(negou(rodar('guard-bash.mjs', { cwd: dir, tool_name: 'Bash', tool_input: { command } })), true, command);
   }
 });

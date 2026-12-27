@@ -9,7 +9,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { lerJsonl } from '../plugin/hub/lib/util.mjs';
 import { caminhosDoPatch, decidirHook, executarPonte, passosDaPonte, ultimaResposta } from '../plugin/hub/lib/ponte-tui.mjs';
-import { argsClaude, argsCodex, argsSeguros, comandoPonte, hooksDaPonte, pastaConfigTui, ponteValida, prepararHarness, raizTui, toml } from '../plugin/hub/lib/harness-tui.mjs';
+import { argsClaude, argsCodex, argsSeguros, comandoPonte, hooksDaPonte, pastaConfigTui, ponteValida, prepararHarness, raizTui, telaOcupada, TELA, toml } from '../plugin/hub/lib/harness-tui.mjs';
 import { execucaoDe } from '../plugin/hub/lib/motores.mjs';
 import { montarComandoOrq } from '../plugin/estudio/orq-comando.mjs';
 import { ACENO, aberturaDoCodex } from '../plugin/hub/lib/worker-tui.mjs';
@@ -357,6 +357,25 @@ test('Codex 0.180 sem os hooks do hub: só o aceno foi enviado, a tarefa nunca',
   assert.equal(r.res.ok, false);
   assert.match(r.res.erro, /ponte de hooks/);
   assert.deepEqual(r.colados, [ACENO]);
+});
+
+// Medido na review da d7 do projeto de teste: card de 62 colunas, o Codex só redesenha pedaços. O revisor entregou "aprovado" e o hub
+// esperou para sempre, porque o "esc to interrupt" antigo seguia nos últimos 500 caracteres.
+test('Codex num card pequeno: "esc to interrupt" antigo seguido do rodapé livre é turno encerrado', { timeout: 60000 }, async () => {
+  const telaFinal = 'Resultado entregue\nesc to interrupt\nao hub: aprovado. Os 49 testes passaram.\n? for shortcuts \nWorked for 32s • 20:10';
+  const r = await rodarFake({ motor: 'codex', cenario: { codex180: true, telaFinal, entregar: 'resposta', resultado: RESULTADO_REV }, espera: 20 });
+  assert.equal(r.res.ok, true, JSON.stringify(r.res));
+});
+
+test('telaOcupada: vale o que foi desenhado por último', () => {
+  const { codex, claude } = TELA;
+  assert.equal(telaOcupada('? for shortcuts … esc to interrupt', codex), true);
+  assert.equal(telaOcupada('esc to interrupt … ? for shortcuts', codex), false);
+  assert.equal(telaOcupada('Working (3s • esc to interrupt)', codex), true);
+  assert.equal(telaOcupada('esc to interrupt … ? for shortcuts', claude), false);
+  assert.equal(telaOcupada(`esc to interrupt${'x'.repeat(600)}`, codex), false);
+  assert.equal(telaOcupada('', codex), false);
+  assert.equal(telaOcupada('esc to cancel', { ocupado: /esc to cancel/i }), true, 'motor sem rodapé livre conhecido segue como era');
 });
 
 test('Codex: outra opção marcada na tela da pasta não é confirmada', { timeout: 60000 }, async () => {

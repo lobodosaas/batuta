@@ -91,6 +91,7 @@ export async function rodarFake({ motor, cenario = {}, espera = 30, retomar = nu
           if (cenario.telaFalha) telaFalha = cenario.telaFalha;
           if (cenario.cota) { tela = `> \n${cenario.cota}\n`; hook({ hook_event_name: 'Stop', last_assistant_message: cenario.cota }); return responder({ ok: true }); }
         }
+        if (cenario.telaFinal && texto.includes('Sua tarefa completa')) tela = cenario.telaFinal; // o que ficou no fim do fluxo do terminal
         entregar();
         return responder({ ok: true });
       }

@@ -236,7 +236,7 @@ const msg = (c) => `comando do hub com ${c} não passa: o hook não sabe o que e
 const AGENDADORES = new Set(['systemd-run', 'at', 'batch', 'crontab']);
 const ENVOLVE = new Set(['sudo', 'env', 'nohup', 'setsid', 'timeout', 'nice', 'exec', 'command', 'xargs', 'time']);
 // O mesmo dentro do texto que um shell -c ou um eval vai rodar.
-const ZERA_EM_TEXTO = /(?:^|[\s;&|(\/])(?:env\s+(?:-\S*\s+)*(?:-(?=\s)|-[a-zA-Z]*i|--i)|exec\s+-[a-z]*c)/;
+const ZERA_EM_TEXTO = /(?:^|[\s;&|(\/])(?:env\s+(?:-\S*\s+)*(?:-(?=\s)|-[a-zA-Z]*i|--i)|exec\s+-[a-z]*c|(?:systemd-run|crontab|batch|at)(?=\s|$))/;
 /** `env -i cmd`, `env - cmd`, `env --ignore-environment cmd` e `exec -c cmd`: o filho nasce sem as marcas do Estúdio, e fora dele os hooks não agem. */
 function zeraAmbiente(palavras) {
   const nomes = palavras.map((w) => nomeDe(w));

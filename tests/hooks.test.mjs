@@ -83,10 +83,10 @@ test('Linux: filho com o ambiente limpo continua sob a trava', { skip: process.p
 
 test('o orquestrador não abre outra sessão do Claude sem as marcas', () => {
   const dir = projeto(null);
-  for (const command of ['env NODE_ENV=test npm test', 'echo env -i claude', 'grep -i env src/a.js', 'git commit -m "env -i"', 'env', 'exec node a.js', 'grep -rn at src', 'npm run batch', 'git log -- at', 'cat crontab']) {
+  for (const command of ['env NODE_ENV=test npm test', 'echo env -i claude', 'grep -i env src/a.js', 'git commit -m "env -i"', 'env', 'exec node a.js', 'grep -rn at src', 'npm run batch', 'git log -- at', 'cat crontab', "bash -c 'npm run build'"]) {
     assert.equal(negou(rodar('guard-bash.mjs', { cwd: dir, tool_name: 'Bash', tool_input: { command } })), false, command);
   }
-  for (const command of ['env -u AGY_SDLC_DENTRO_ESTUDIO -u AGY_SDLC_ORQ claude -p x', 'unset AGY_SDLC_ORQ; claude -p x', 'AGY_SDLC_DENTRO_ESTUDIO= AGY_SDLC_ORQ= claude -p x', 'env -i claude -p x', 'env -i PATH=$PATH HOME=$HOME claude -p x', '/usr/bin/env - claude -p x', 'env --ignore-environment claude', 'env -vi claude', 'env -C /tmp -i claude', 'env -S "-i claude"', 'env -u X -i claude', 'exec -c claude', 'cd /tmp && env -i claude', "bash -c 'env -i claude'", 'eval "env -i claude"', "sh -c 'cd /tmp; exec -c claude'", 'systemd-run --user claude -p x', 'echo claude | at now', 'crontab x', 'nohup systemd-run --user claude', 'sudo at now']) {
+  for (const command of ['env -u AGY_SDLC_DENTRO_ESTUDIO -u AGY_SDLC_ORQ claude -p x', 'unset AGY_SDLC_ORQ; claude -p x', 'AGY_SDLC_DENTRO_ESTUDIO= AGY_SDLC_ORQ= claude -p x', 'env -i claude -p x', 'env -i PATH=$PATH HOME=$HOME claude -p x', '/usr/bin/env - claude -p x', 'env --ignore-environment claude', 'env -vi claude', 'env -C /tmp -i claude', 'env -S "-i claude"', 'env -u X -i claude', 'exec -c claude', 'cd /tmp && env -i claude', "bash -c 'env -i claude'", 'eval "env -i claude"', "sh -c 'cd /tmp; exec -c claude'", 'systemd-run --user claude -p x', 'echo claude | at now', 'crontab x', 'nohup systemd-run --user claude', 'sudo at now', "bash -c 'systemd-run --user claude'", 'eval "at now"']) {
     assert.equal(negou(rodar('guard-bash.mjs', { cwd: dir, tool_name: 'Bash', tool_input: { command } })), true, command);
   }
 });

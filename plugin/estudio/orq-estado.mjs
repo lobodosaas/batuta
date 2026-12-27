@@ -27,10 +27,21 @@ export function naCaixa(tela, inicio) {
 /** Há um menu de escolha aberto na tela? (o Enter de uma mensagem automática escolheria pelo dono) */
 // Na TUI do Codex os espaços podem sair como movimento do cursor: o texto sem espaços também vale.
 const PERGUNTA_COMPACTA = /trustthisfolder\?|trustandcontinue|folderaccess|hooksneedreview|allowcommand\?|wouldyouliketo(?:run|make)|backtoagentcommandcenter|couldn'tsetupyoursandbox|usecodexwithnon-adminsandbox|trysettingupadminsandbox|enterselect·?escback/i;
+// Rodapé e opção marcada de um menu do Claude Code ou do Codex, sem os espaços (`enter\x1b[9Gto\x1b[12Gconfirm`): com espaço nunca casava,
+// o card dizia "monitorando" e a mensagem automática seguinte respondia o menu pelo dono.
+const MENU_COMPACTO = /enterto(?:select|confirm|continue)|esctocancel|doyouwantto(?:proceed|make|create|allow)|[❯›]\d+\.\S/gi;
+// Linha de modo da caixa de digitação: redesenhada depois do menu, ele já fechou e o que sobrou na tela é resto.
+const CAIXA_ABERTA = /\?forshortcuts|shift\+tabtocycle|bypasspermissionson/i;
+/** O último menu da tela continua aberto? */
+function menuAberto(tela) {
+  const s = String(tela).slice(-1500).replace(/\s+/g, '');
+  const ultimo = [...s.matchAll(MENU_COMPACTO)].at(-1);
+  return !!ultimo && !CAIXA_ABERTA.test(s.slice(ultimo.index));
+}
 // Antigravity: o rodapé de trabalho tem `esc to cancel`, que NÃO é pergunta; as dele são a permissão de ferramenta e de arquivo.
 const PERGUNTA_AGY = /Allow (?:calling this tool|access to this file)\?|Do you want to (?:proceed|allow)|Trust this folder\?|Always allow/i;
 // OpenCode: quem responde aos pedidos de permissão é a ponte do hub, e a mensagem automática entra pela API da sessão, não pela tela.
-export const perguntaNaTela = (tela, harness = null) => harness === 'opencode' ? false : harness === 'agy' ? PERGUNTA_AGY.test(String(tela).slice(-1500)) : PERGUNTA_COMPACTA.test(String(tela).slice(-1500).replace(/\s+/g, '')) || /Enter to (?:select|confirm|continue)|Esc to cancel|❯\s*\d+\.\s|›\s*\d+\.\s|Allow command\?|Would you like to (?:run|make)|Hooks need review|Trust this folder\?|enter select · esc back|Couldn't set up your sandbox/i.test(String(tela).slice(-1500));
+export const perguntaNaTela = (tela, harness = null) => harness === 'opencode' ? false : harness === 'agy' ? PERGUNTA_AGY.test(String(tela).slice(-1500)) : PERGUNTA_COMPACTA.test(String(tela).slice(-1500).replace(/\s+/g, '')) || menuAberto(tela) || /Enter to (?:select|confirm|continue)|Esc to cancel|❯\s*\d+\.\s|›\s*\d+\.\s|Allow command\?|Would you like to (?:run|make)|Hooks need review|Trust this folder\?|enter select · esc back|Couldn't set up your sandbox/i.test(String(tela).slice(-1500));
 
 /**
  * Sugestão de plugin LSP do Claude Code: ele mesmo a retira em segundos e ela não trava o turno. O Enter automático continua

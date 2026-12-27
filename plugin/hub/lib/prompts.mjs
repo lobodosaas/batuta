@@ -103,7 +103,16 @@ ${lista.map((l) => `- ${String(l.texto).replace(/\s+/g, ' ').replace(/</g, '‹'
 `;
 }
 
-export function promptDev({ slug, n, tentativa, wt, spec, tarefa, gaps, orientacao, refazer = false, licoes, resultado, fase = null }) {
+/**
+ * Demanda de bug, no build: o teste de reprodução já foi provado e está congelado. Sem este aviso o dev lia o arquivo como dele (a
+ * tarefa o lista) e acrescentava casos: o hub reprovava a primeira tentativa de toda demanda de bug. `dica`: como contestar o teste.
+ */
+const secaoReproducaoCongelada = (teste, dica) => (teste ? `
+## O teste de reprodução já está pronto e congelado
+\`${teste}\` já existe na sua pasta, falha pelo motivo do bug e foi provado pelo hub. A tarefa e a SPEC podem listá-lo como arquivo seu, mas essa parte já foi feita no estágio anterior. Não o edite, nem para acrescentar caso ou ajustar texto: qualquer mudança nele reprova o build. Corrija o código até ele passar. Se a SPEC pede um caso a mais, ponha em outro arquivo de teste da sua tarefa; se não houver outro, cite no resumo.${dica ? ` ${dica}` : ''}
+` : '');
+
+export function promptDev({ slug, n, tentativa, wt, spec, tarefa, gaps, orientacao, refazer = false, licoes, resultado, fase = null, reproducao = null }) {
   const meus = (gaps || []).filter((g) => g.dono === `dev-${n}` || g.dono === '*');
   return `# Tarefa de dev-${n} — demanda "${slug}" (tentativa ${tentativa})
 
@@ -114,7 +123,7 @@ Antes de começar, leia a SPEC inteira: ${spec}
 
 ## Sua tarefa
 ${tarefa.trim()}
-${secaoFaseDoDev(fase)}${refazer ? `
+${secaoReproducaoCongelada(reproducao?.teste, reproducao?.dica)}${secaoFaseDoDev(fase)}${refazer ? `
 ## Recomeço do zero
 As últimas tentativas foram reprovadas seguidas e o hub DESCARTOU todo o código delas: a pasta voltou ao início da demanda. Não tente reconstruir a solução anterior. Releia a SPEC e escreva uma solução nova e mais simples, que evite os problemas listados abaixo.
 ` : ''}${meus.length ? `
@@ -191,12 +200,12 @@ export function itensDaCorrecao(gaps) {
  * @param {{ id: string, evidencia: string, texto: string }[]} itens (ver itensDaCorrecao)
  * @param {string[]} delta arquivos que mudaram na pasta desde a entrega dele (trabalho dos outros devs)
  */
-export function promptCorrecao({ itens, delta = [], resultado }) {
+export function promptCorrecao({ itens, delta = [], resultado, reproducao = null }) {
   const mudou = delta.length ? delta.slice(0, 30).join(', ') + (delta.length > 30 ? `, e mais ${delta.length - 30}` : '') : 'nada além do seu trabalho';
   return `A revisão reprovou. Corrija só estes itens:
 ${itens.map((i) => `- ${i.id} (${i.evidencia}) — ${i.texto}`).join('\n')}
 Não mexa no que não está na lista. O que mudou desde a sua entrega: ${mudou}.
-Entregue com entregar_resultado dizendo, por item, o que mudou: "itens": [{ "id": "K2", "feito": true, "onde": "arquivo:linha" }].
+${reproducao?.teste ? `O teste de reprodução \`${reproducao.teste}\` está congelado: a única mudança aceita nele é voltar à versão provada pelo hub, se um item acima pedir.\n` : ''}Entregue com entregar_resultado dizendo, por item, o que mudou: "itens": [{ "id": "K2", "feito": true, "onde": "arquivo:linha" }].
 ${fim('dev', resultado)}`;
 }
 

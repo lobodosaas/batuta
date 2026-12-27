@@ -562,13 +562,14 @@ async function construir(repo, p, team, estadoTarefas) {
     // Recomeço: a conversa guardada fala de uma pasta que não existe mais; vai a tarefa inteira.
     const dec = !refazer && !recomeco && meus.length ? await decidirRetomada(repo, p.slug, team, agente, { motor: motorDe(team, 'dev'), cwd: wt }) : { retomar: null, anterior: null };
     const delta = dec.retomar && dec.anterior?.commit ? (git(wt, ['diff', '--name-only', '--no-renames', `${dec.anterior.commit}..HEAD`], { permitirFalha: true }) || '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean) : [];
+    const congelado = p.reproducao?.teste ? { teste: p.reproducao.teste, dica: DICA_REPRODUCAO } : null;
     const r = await executarComRepeticao(repo, team, p, c, 'build', agente, run, (rr) => {
       const runDir = runDirDe(c, rr, agente);
       const resultadoArq = join(runDir, 'resultado.json');
-      const completo = promptDev({ slug: p.slug, n: tar.n, tentativa: t, wt, spec: c.spec, tarefa: fase === null ? tar.texto : tarefaDaFase(tar.texto, plano, fase, agente), gaps: gapsDoDev, orientacao, refazer, licoes, resultado: resultadoArq, fase: fase === null ? null : { n: fase, itens: itensDaFase(plano, fase).filter((i) => i.tipo === 'tarefa' && i.dono === agente) } });
+      const completo = promptDev({ slug: p.slug, n: tar.n, tentativa: t, wt, spec: c.spec, tarefa: fase === null ? tar.texto : tarefaDaFase(tar.texto, plano, fase, agente), gaps: gapsDoDev, orientacao, refazer, licoes, resultado: resultadoArq, fase: fase === null ? null : { n: fase, itens: itensDaFase(plano, fase).filter((i) => i.tipo === 'tarefa' && i.dono === agente) }, reproducao: congelado });
       return {
         papel: 'dev', nome: agente, cwd: wt, runDir, ptyId: `${p.slug}.${rr}.dev-${tar.n}`,
-        prompt: dec.retomar ? promptCorrecao({ itens: itensDaCorrecao(meus), delta, resultado: resultadoArq }) : completo,
+        prompt: dec.retomar ? promptCorrecao({ itens: itensDaCorrecao(meus), delta, resultado: resultadoArq, reproducao: congelado }) : completo,
         ...(dec.retomar ? { retomar: dec.retomar, promptNovo: completo } : {}),
         permissoes: { ...permBase(repo, team), escrita: [wt, runDir], mcp: team.mcp.dev || [] },
         watchdog: team.watchdog, ...modeloDe(team, 'dev'),

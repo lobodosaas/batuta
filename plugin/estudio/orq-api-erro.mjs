@@ -3,7 +3,7 @@
 // Code: se a última entrada da conversa é uma mensagem do assistente que começa por "API Error:" e nenhum turno veio depois
 // em mais de 2 min, manda UMA vez "continue de onde parou". Cada erro (identificado pela entrada da transcrição) recebe uma
 // retomada só; e há um teto por janela, para uma queda que se repete não virar laço. Registra `orquestrador_retomado_api`.
-import { closeSync, existsSync, fstatSync, openSync, readdirSync, readSync } from 'node:fs';
+import { closeSync, existsSync, fstatSync, openSync, readdirSync, readSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { cotaNaTela } from './orq-cota.mjs';
@@ -102,6 +102,32 @@ export function erroDeApiNoFim(textoJsonl) {
     return { chave: String(e.uuid || e.timestamp), t, texto: texto.slice(0, 200) };
   }
   return null;
+}
+
+/**
+ * A última fala do orquestrador pede algo ao dono? Olha só o fim dela (o pedido vem por último). Transcrição que não dá para
+ * ler devolve null: quem chama decide.
+ */
+export function pedidoNoFim(textoJsonl) {
+  for (const l of String(textoJsonl || '').split('\n').filter(Boolean).reverse()) {
+    let e; try { e = JSON.parse(l); } catch { continue; }
+    if (e?.type !== 'user' && e?.type !== 'assistant') continue;
+    if (e.type !== 'assistant') return false; // o dono falou por último
+    const texto = textoDe(e).trim();
+    if (!texto) continue; // só ferramenta ou raciocínio
+    return /\?|\b(?:decida|escolha|responda|aprove|confirme|me diga|sua vez|depende de voc[eê]|dono: voc[eê])\b/i.test(texto.slice(-1500));
+  }
+  return null;
+}
+
+const lidos = new Map(); // arquivo → { marca, pediu }: a tela pergunta a cada segundo, e só relê quando a conversa muda
+export function pedidoNaConversa(arq) {
+  if (!arq) return null;
+  try {
+    const s = statSync(arq); const marca = `${s.mtimeMs}:${s.size}`;
+    if (lidos.get(arq)?.marca !== marca) lidos.set(arq, { marca, pediu: pedidoNoFim(fimDoArquivo(arq)) });
+    return lidos.get(arq).pediu;
+  } catch { return null; }
 }
 
 const msDe = (bruto) => {

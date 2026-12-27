@@ -10,7 +10,7 @@ import { dirname, join } from 'node:path';
 import { git, projetoHub } from './projeto-hub.mjs';
 import { contestaReproducao, devolverAReproducao } from '../plugin/hub/lib/reproducao.mjs';
 import { lerTeam, MAX_VOLTAS_REPRODUCAO, transicionar } from '../plugin/hub/lib/pipeline.mjs';
-import { promptReproduzir } from '../plugin/hub/lib/prompts.mjs';
+import { promptCorrecao, promptDev, promptReproduzir } from '../plugin/hub/lib/prompts.mjs';
 
 const BUG = 'export const soma = (a, b) => a - b;\n';
 const FIX = 'export const soma = (a, b) => a + b;\n';
@@ -75,6 +75,11 @@ test('na esteira: o dev contesta o teste congelado, refaz a reprodução contra 
   // Build 1: a correção está certa e o teste congelado passa, mas o verify recusa o próprio teste. O gap diz a saída ao dev.
   const b1 = t.hub('stage', 'bug1');
   assert.equal(b1.resultado, 'fail', JSON.stringify(b1));
+  // Medido nas demandas c2, ca2 e d1: a tarefa listava o teste como arquivo do dev e nada dizia que ele estava congelado.
+  const pedido = readFileSync(t.run(b1.run, 'dev-1', 'prompt.md'), 'utf8');
+  assert.match(pedido, /## O teste de reprodução já está pronto e congelado\n`tests\/soma\.test\.mjs`/);
+  assert.match(pedido, /Não o edite, nem para acrescentar caso/);
+  assert.match(pedido, /reportar_bloqueio/);
   assert.match(JSON.stringify(b1.gaps), /soma\.test\.mjs/);
   assert.match(JSON.stringify(b1.gaps), /reportar_bloqueio[\s\S]*reprodução/, 'o gap do verify que cita o teste congelado ensina a contestar');
   assert.equal(t.p().tentativa_build, 2);
@@ -114,6 +119,15 @@ test('refazer a reprodução com o mesmo teste de antes não prova nada', { time
   assert.equal(r.resultado, 'fail', JSON.stringify(r));
   assert.match(r.motivo, /igual/);
   assert.equal(t.p().estagio, 'reproduzir');
+});
+
+test('promptDev e promptCorrecao: só a demanda com teste de reprodução leva o aviso', () => {
+  const base = { slug: 'b', n: 1, tentativa: 1, wt: '/x', spec: '/s', tarefa: 'corrigir', gaps: [], resultado: '/r.json' };
+  assert.doesNotMatch(promptDev(base), /congelado/);
+  assert.match(promptDev({ ...base, reproducao: { teste: 'tests/a.test.mjs' } }), /`tests\/a\.test\.mjs` já existe na sua pasta/);
+  const itens = [{ id: 'G1', evidencia: 'x', texto: 'y' }];
+  assert.doesNotMatch(promptCorrecao({ itens }), /congelado/);
+  assert.match(promptCorrecao({ itens, reproducao: { teste: 'tests/a.test.mjs' } }), /`tests\/a\.test\.mjs` está congelado/);
 });
 
 test('promptReproduzir: avisa que o teste fica congelado e tem que passar nas checagens do verify', () => {

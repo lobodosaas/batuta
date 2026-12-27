@@ -1,7 +1,7 @@
 // Time visível (E6-5): um card permanente por papel do team.json desde a abertura do projeto, com estado, identidade
 // (motor, modelo, esforço e o limite escreve/nunca da persona) e a última entrega. Só leitura dos arquivos do projeto.
 import { existsSync, readdirSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { lerJson } from '../hub/lib/util.mjs';
 import { PAPEIS, PERSONA } from '../hub/lib/papeis.mjs';
 import { INFO_MOTORES, modeloDe } from '../hub/lib/motores.mjs';
@@ -34,7 +34,10 @@ export function varrerEntregas(repo) {
     if (ms[papel] >= st.mtimeMs) return;
     const r = lerJson(arq, null);
     ms[papel] = st.mtimeMs;
-    out[papel] = { demanda, run, quando: new Date(st.mtimeMs).toISOString(), resultado: resultadoDe(r) };
+    // Motor de quem entregou, do registro da própria sessão: o card mostra o motor configurado agora, que pode já ser outro.
+    let s = null; try { s = lerJson(join(dirname(arq), 'sessao.json'), null); } catch { /* sem registro da sessão */ }
+    const motor = INFO_MOTORES[s?.motor]?.rotulo || null;
+    out[papel] = { demanda, run, quando: new Date(st.mtimeMs).toISOString(), resultado: resultadoDe(r), motor };
   };
   const specs = join(repo, 'specs');
   for (const slug of subdirs(specs)) {

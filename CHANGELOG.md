@@ -5,6 +5,7 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões: 
 ## [Não lançado]
 
 ### Adicionado
+- **O orquestrador volta sozinho.** Se estava aberto quando o Estúdio reiniciou (atualização, PC reiniciado), reabre na mesma conversa, sem mandar mensagem. O que o dono fechou fica fechado.
 - **Começar o orquestrador com qualquer IA, num clique.** O cartão mostra Claude Code, Codex, Antigravity e OpenCode, cada um com o modelo que o dono escolheu. Antes a troca era só no painel Time.
 - **Os modelos aparecem com o nome que a ferramenta mostra.** "DeepSeek V4.1 Flash 1214" no lugar de `opencode-go/deepseek-v4.1-flash`, no painel Time, nos cards e na troca de modelo. A lista e os níveis de esforço do OpenCode 2.6 voltam a ser lidos dele, e a do Claude Code traz os modelos com versão.
 - **O testador alcança a API de que o app depende.** O navegador dele só chegava ao app. O dono lista os endereços em `e2e.origens` do `team.json` (https, sem curinga).

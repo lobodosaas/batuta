@@ -9,7 +9,7 @@ import { chmodSync, existsSync, mkdtempSync, readFileSync, statSync, writeFileSy
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { FD_DA_SENHA, ambienteComSenhaPorDescritor, ambienteLegivel, bibliotecaIntacta, compilarSemDespejo, entregarSenha, senhaExposta, stdioComSenha } from '../plugin/hub/lib/sem-despejo.mjs';
+import { FD_DA_SENHA, ambienteComSenhaPorDescritor, ambienteLegivel, bibliotecaIntacta, compilarSemDespejo, entregarSenha, limparAmbienteDaPonte, MARCA_DA_PONTE, senhaExposta, stdioComSenha } from '../plugin/hub/lib/sem-despejo.mjs';
 
 const temCompilador = () => ['cc', 'gcc', 'clang'].some((c) => { try { execFileSync(c, ['--version'], { stdio: 'ignore', windowsHide: true }); return true; } catch { return false; } });
 const pular = process.platform !== 'linux' ? 'só no Linux (/proc)' : !temCompilador() ? 'sem compilador C' : false;
@@ -158,4 +158,17 @@ test('W10: a ponte que reabriu e continua legível não abre o orquestrador', { 
   const r = spawnSync(process.execPath, [ponte, abertura], { env, encoding: 'utf8', timeout: 60000, windowsHide: true });
   assert.equal(r.status, 2, r.stderr);
   assert.match(r.stderr, /não ficou protegido/);
+});
+
+// Medido no OpenCode 2.6.7: ele repassa o ambiente inteiro ao servidor MCP que abre, e do canal nascem o hub e o time. Com a biblioteca a
+// caixa isolada do Codex e a do navegador não abrem; com a configuração, o OpenCode do time receberia o canal do orquestrador.
+test('W10: o que a ponte pôs no ambiente não passa do canal para o hub e o time; o que é do dono fica', () => {
+  const daPonte = { [MARCA_DA_PONTE]: '1', LD_PRELOAD: '/x/sem-despejo.so:/dono/outra.so', OPENCODE_CONFIG: '/x/canal-opencode.json', OPENCODE_CONFIG_PROJECT_DISABLE: '1', OPENCODE_DISABLE_AUTOUPDATE: '1' };
+  assert.deepEqual(limparAmbienteDaPonte({ ...daPonte, PATH: '/bin' }), { PATH: '/bin', LD_PRELOAD: '/dono/outra.so' });
+  assert.deepEqual(limparAmbienteDaPonte({ [MARCA_DA_PONTE]: '1', LD_PRELOAD: '/x/sem-despejo.so' }), {});
+  const doDono = { OPENCODE_CONFIG: '/dono/opencode.json', LD_PRELOAD: '/dono/outra.so' };
+  assert.deepEqual(limparAmbienteDaPonte({ ...doDono }), doDono, 'sem a marca da ponte não mexe');
+  const raiz = join(dirname(fileURLToPath(import.meta.url)), '..', 'plugin', 'hub');
+  assert.match(readFileSync(join(raiz, 'ponte-opencode.mjs'), 'utf8'), /'serve'.*\[MARCA_DA_PONTE\]: '1'/, 'a ponte marca o servidor');
+  assert.match(readFileSync(join(raiz, 'mcp-batuta.mjs'), 'utf8'), /^limparAmbienteDaPonte\(process\.env\)/m, 'o canal limpa antes de atender');
 });

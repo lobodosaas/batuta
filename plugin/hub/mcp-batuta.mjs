@@ -1,5 +1,8 @@
 import { createInterface } from 'node:readline';
 import { sessaoDoCanal, ferramentasDoPapel, chamarFerramenta } from './lib/canal.mjs';
+import { limparAmbienteDaPonte } from './lib/sem-despejo.mjs';
+
+limparAmbienteDaPonte(process.env); // o hub e o time nascem daqui: não levam o que é só do OpenCode do orquestrador
 
 const rl = createInterface({ input: process.stdin, crlfDelay: Infinity });
 const responder = (id, result) => process.stdout.write(`${JSON.stringify({ jsonrpc: '2.0', id, result })}\n`);

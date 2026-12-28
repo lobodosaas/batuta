@@ -6,7 +6,8 @@ import { join, resolve } from 'node:path';
 import { dentro } from './util.mjs';
 
 const LEITORES = new Set(['cat', 'head', 'tail', 'less', 'more', 'nl', 'tac', 'sed', 'awk', 'grep', 'egrep', 'fgrep', 'rg', 'jq', 'cut', 'sort', 'diff', 'xxd', 'od', 'strings', 'base64', 'cp', 'tar', 'zip', 'rsync', 'bat',
-  'type', 'get-content', 'gc', 'select-string', 'sls', 'find', 'ls', 'dir', 'tree', 'stat']);
+  'type', 'get-content', 'gc', 'select-string', 'sls', 'find', 'ls', 'dir', 'tree', 'stat',
+  'cd', 'pushd', 'chdir', 'set-location']); // sair para fora da área e ler por caminho curto dá no mesmo
 const COM_PADRAO = new Set(['grep', 'egrep', 'fgrep', 'rg', 'sed', 'awk', 'jq']); // o primeiro argumento é padrão ou programa, não arquivo
 const PASSAM = new Set(['sudo', 'command', 'nohup', 'time', 'timeout', 'nice', 'env', 'xargs']);
 

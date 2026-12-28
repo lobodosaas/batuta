@@ -15,7 +15,7 @@ import { maxFalhasConfig } from './falha-config.mjs';
 import { alertarRepo } from './alertas.mjs';
 import { tipoDaFalha } from './ambiente.mjs';
 import { ehEscura } from './autonomia.mjs';
-import { desviarAoDono, proximoDaVolta } from './dono-do-gap.mjs';
+import { desviarAoDono, irAoAceite, proximoDaVolta, temAceite } from './dono-do-gap.mjs';
 import { aceiteDaMae } from './aceite-da-mae.mjs';
 import { limparVolta, marcarVolta, registrarResultado, seguirNaVolta, TESTE_GLOBS } from './rota.mjs';
 
@@ -254,7 +254,7 @@ export function transicionar(repo, p, team, r) {
     const fase = faseAtual(p, plano);
     const ultima = ultimaFase(plano, fase);
     let prox = p.estagios[i + 1];
-    if (estagio === 'enxame' && prox === 'build') prox = p.estagios[i + 2]; // as fases já fizeram o build; ele só volta depois de uma reprovação
+    if (estagio === 'enxame') prox = p.estagios[p.estagios.indexOf('build') + 1]; // as fases já fizeram o build; ele só volta depois de uma reprovação
     if (p.volta_dono && ['arquitetura', 'aceite'].includes(estagio)) prox = proximoDaVolta(p); // correção pedida pela revisão a quem escreve o arquivo
     if (fase !== null && !ultima && prox === 'document') prox = p.estagios[i + 2];
     // Volta seletiva (F6): depois de uma correção só repete o estágio que ela pode ter mudado; sem prova de que não mudou, repete.
@@ -270,6 +270,7 @@ export function transicionar(repo, p, team, r) {
     else { p.estagio = prox; p.estado = prox === 'aprovar' ? 'aguardando_aprovacao' : 'rodando'; }
     if (estagio !== 'build') p.ultimos_gaps = null;
     if (estagio === 'arquitetura') delete p.gaps_arquitetura;
+    if (estagio === 'enxame') aceiteDaMae(repo, p);
     if (['build', 'enxame'].includes(estagio)) { p.gaps_pendentes = []; if (r.verify_ok) p.verify_ok = r.verify_ok; else delete p.verify_ok; }
     if (p.estado !== 'bloqueado') delete p.motivo;
   } else if (['reproduzir', 'aceite', 'arquitetura'].includes(estagio) && r.resultado === 'fail') {
@@ -277,11 +278,11 @@ export function transicionar(repo, p, team, r) {
     // E5/T7: o mesmo para o aceite, que volta ao papel qualidade, e para a arquitetura, que volta ao arquiteto (o estágio conta as rodadas).
     p.estagio = estagio; p.estado = 'rodando';
     delete p.motivo;
-  } else if (r.voltar_aceite && p.estagios.includes('aceite')) {
+  } else if (r.voltar_aceite && temAceite(p)) {
     // E5/T7: o dev contestou o teste de aceite (reportar_bloqueio): a correção é do papel qualidade, não do dev. Não gasta tentativa de build.
     p.voltas_aceite = (p.voltas_aceite || 0) + 1;
     if (p.voltas_aceite > MAX_VOLTAS_ACEITE) { p.estado = 'bloqueado'; p.motivo = `o dev contestou o teste de aceite ${p.voltas_aceite} vezes: ${r.motivo}`; }
-    else { p.estagio = 'aceite'; p.estado = 'rodando'; p.gaps_aceite = (r.gaps || []).map((g) => ({ ...g })); delete p.motivo; }
+    else { irAoAceite(p); p.estado = 'rodando'; p.gaps_aceite = (r.gaps || []).map((g) => ({ ...g })); delete p.motivo; }
   } else if (r.voltar_reproducao && p.estagios.includes('reproduzir')) {
     // O dev de bug contestou o teste de reprodução congelado (erro que só o verify pega): volta ao reproduzir e ele reescreve
     // o teste. Não gasta tentativa de build. Passou do teto, a demanda bloqueia (o orquestrador ou o dono decide).
@@ -349,7 +350,6 @@ export function transicionar(repo, p, team, r) {
   if (estagio === 'build') delete p.so_conferir;
   if (r.resultado === 'fail' && ['build', 'review', 'gerente', 'e2e', 'aprovar'].includes(estagio) && p.estagio === 'build' && p.estado === 'rodando') {
     // No build, teste de aceite que falha é do código: só o que é do arquiteto (JSON inválido ou sem ADR) sai da mão do dev.
-    aceiteDaMae(repo, p);
     const desvio = desviarAoDono(p, estagio === 'build' ? null : team.qualidade?.pasta || null);
     if (desvio && !p.gaps_pendentes.length) p.historico.at(-1).desviada = true;
     if (desvio) evento(repo, { slug: p.slug, tipo: 'volta_ao_dono', de: estagio, para: desvio, arquitetura: p.gaps_arquitetura?.length || 0, aceite: (p.gaps_aceite?.length || 0) + (p.volta_dono?.aceite?.length || 0), dev: p.gaps_pendentes.length });

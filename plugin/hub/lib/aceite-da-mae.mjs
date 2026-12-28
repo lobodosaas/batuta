@@ -7,21 +7,21 @@ import { lerJson } from './util.mjs';
 import { raizWorktrees } from './worktrees.mjs';
 
 /**
- * Junta o aceite das fases em `p.aceite`, provado contra o commit de antes de todas elas (`commit_inicial`): assim o estágio aceite corrige
- * o teste na mãe, e o build dela confere que ele está intacto e verde. Sem efeito fora do enxame, sem aceite nas fases ou se já há um.
+ * Junta o aceite das fases em `p.aceite`, provado contra o commit de antes de todas elas (`commit_inicial`): o build da mãe confere que ele
+ * está intacto e verde, e o estágio aceite pode corrigi-lo. Roda uma vez, no fim do enxame, antes de qualquer dev da mãe. Vale o conteúdo que
+ * o hub provou na fase; arquivo que sumiu continua na lista, para o build acusar. Teste que duas fases mudaram vale como ficou na junção.
  */
 export function aceiteDaMae(repo, p) {
-  if (p.adw !== 'enxame' || p.aceite || !p.commit_inicial) return;
   const dir = join(repo, 'specs'); const wt = join(raizWorktrees(repo), p.slug, 'integracao');
-  if (!existsSync(dir) || !existsSync(wt)) return;
+  if (!p.commit_inicial || !existsSync(dir) || !existsSync(wt)) return;
   const fases = readdirSync(dir).filter((n) => n.startsWith(`${p.slug}--`)).map((n) => { try { return lerJson(join(dir, n, 'pipeline.json'), null); } catch { return null; } })
     .filter((f) => f?.fase_de === p.slug && f.aceite?.arquivos?.length);
   if (!fases.length) return;
-  const junta = (k) => [...new Set(fases.flatMap((f) => f.aceite[k] || []))].filter((a) => existsSync(join(wt, a)));
+  const junta = (k) => [...new Set(fases.flatMap((f) => f.aceite[k] || []))];
+  const provado = (a) => { const s = [...new Set(fases.map((f) => f.aceite.shas?.[a]).filter(Boolean))]; return s.length === 1 ? s[0] : git(wt, ['hash-object', a], { permitirFalha: true }); };
   const arquivos = junta('arquivos'); const regressao = junta('regressao');
-  if (!arquivos.length) return;
   p.aceite = {
     chave: 'unica', fase: null, base: p.commit_inicial, pasta: fases[0].aceite.pasta, arquivos, testes: junta('testes'), ...(regressao.length ? { regressao } : {}),
-    comando: fases[0].aceite.comando, shas: Object.fromEntries(arquivos.map((a) => [a, git(wt, ['hash-object', a], { permitirFalha: true })])), commit: head(wt),
+    comando: fases[0].aceite.comando, shas: Object.fromEntries(arquivos.map((a) => [a, provado(a)])), commit: head(wt),
   };
 }

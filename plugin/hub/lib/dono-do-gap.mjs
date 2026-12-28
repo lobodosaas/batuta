@@ -29,9 +29,8 @@ export function donoDoGap(gap, pastaAceite = null) {
  * `gaps_aceite`, `gaps_pendentes` (só o que é do dev) e `volta_dono` (o que falta na volta). Devolve o estágio do desvio, ou null.
  */
 export function desviarAoDono(p, pastaAceite = null) {
-  const comAceite = (p.estagios || []).includes('aceite') || (p.adw === 'enxame' && !!p.aceite); // na mãe do enxame o aceite vem das fases (aceite-da-mae.mjs)
   const por = { arquiteto: [], qualidade: [], dev: [] };
-  for (const g of p.gaps_pendentes || []) { const d = donoDoGap(g, pastaAceite); por[d === 'qualidade' && !comAceite ? 'dev' : d].push(g); }
+  for (const g of p.gaps_pendentes || []) { const d = donoDoGap(g, pastaAceite); por[d === 'qualidade' && !temAceite(p) ? 'dev' : d].push(g); }
   if (!por.arquiteto.length && !por.qualidade.length) return null;
   p.gaps_pendentes = por.dev.map((g) => (PAPEIS_COM_ARQUIVO.includes(g.dono) ? { ...g, dono: '*' } : g));
   p.volta_dono = { aceite: por.qualidade.map((g) => ({ ...g, dono: 'qualidade' })) };
@@ -44,13 +43,22 @@ export function desviarAoDono(p, pastaAceite = null) {
   return proximoDaVolta(p);
 }
 
+/** Tem aceite para a qualidade corrigir? A mãe do enxame nasce sem o estágio: o aceite dela vem das fases (aceite-da-mae.mjs). */
+export const temAceite = (p) => (p.estagios || []).includes('aceite') || (p.adw === 'enxame' && !!p.aceite);
+
+/** Manda a demanda ao estágio `aceite`. Se ele não está na lista, entra logo antes do build: depois da qualidade o build sempre confere. */
+export function irAoAceite(p) {
+  if (!p.estagios.includes('aceite')) { const i = p.estagios.indexOf('build'); p.estagios = [...p.estagios.slice(0, i), 'aceite', ...p.estagios.slice(i)]; }
+  p.estagio = 'aceite';
+}
+
 /**
  * Próximo estágio da volta, depois que o anterior passou: a qualidade (se falta), senão o build. Sem nada para o dev, o build só
  * confere (`so_conferir`): integra, roda aceite, lei de arquitetura e verify, e não acorda dev nenhum.
  */
 export function proximoDaVolta(p) {
   delete p.gaps_arquitetura;
-  if (p.volta_dono?.aceite?.length) { p.gaps_aceite = p.volta_dono.aceite; p.volta_dono = { aceite: [] }; if (!p.estagios.includes('aceite')) p.estagios = ['aceite', ...p.estagios]; p.estagio = 'aceite'; return p.estagio; }
+  if (p.volta_dono?.aceite?.length) { p.gaps_aceite = p.volta_dono.aceite; p.volta_dono = { aceite: [] }; irAoAceite(p); return p.estagio; }
   delete p.volta_dono;
   if (!p.gaps_pendentes?.length) p.so_conferir = true;
   p.estagio = 'build';

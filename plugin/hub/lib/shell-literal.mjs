@@ -29,7 +29,7 @@ const SENSIVEL = /\b(git|gh|rm|rmdir|unlink|shred|rimraf|trash|del|erase|curl|wg
 const POS = String.raw`(^|[;&|(\n]\s*)((sudo|nohup|time|nice|command)\s+)*`;
 const SEMPRE = [
   new RegExp(POS + String.raw`(eval|source|exec|iex|invoke-expression|alias)(\s|$)`, 'i'),
-  /(^|[\s;&|(){}])base64(\s|$)|\|\s*(sudo\s+)?(bash|sh|zsh|dash|ksh|fish|cmd|powershell|pwsh)(\.exe)?(\s|$)|<<<|<\(/i,
+  /(^|[\s;&|(){}])base64(\s|$)|\|\s*(sudo\s+)?(bash|sh|zsh|dash|ksh|fish|cmd|powershell|pwsh)(\.exe)?(\s|$)|<<<|[<>]\(/i,
 ];
 
 /**
@@ -43,7 +43,8 @@ export function indirecaoDeAgente(comando) {
   for (const re of SEMPRE) if (re.test(cru) || re.test(norm)) return 'eval-ou-base64-ou-pipe-em-shell';
   if (/\bxargs\b/i.test(norm) && SENSIVEL.test(norm.slice(norm.search(/\bxargs\b/i)))) return 'xargs-com-comando-sensivel';
   // O que está entre aspas simples ou no corpo de um arquivo gravado (`cat > a.ts <<'E'`) não é comando nem variável do shell.
-  const limpo = neutralizar(semHereDoc(cru), { semDolar: true });
+  // Com um shell no comando (`bash -c '…'`), o que está entre aspas é comando: vale o texto cru.
+  const limpo = /\b(?:(?:ba|z|da|k|fi|c|tc)?sh|cmd|powershell|pwsh|su|env\s+-\S*S)\b/i.test(cru) ? null : neutralizar(semHereDoc(cru), { semDolar: true });
   for (const texto of new Set(limpo === null ? [cru, norm] : [limpo, normalizarShell(limpo)])) {
     for (const trecho of texto.split(/&&|\|\||[;&|\n]/)) {
       const t = trecho.trim().replace(/\$\?/g, '');

@@ -41,8 +41,8 @@ test('a saída longa que o próprio harness guardou pode ser lida; a pasta e a d
 
 test('variável: a de valor por extenso é lida; a que esconde o comando segue negada', () => {
   passa('dev', ["sed -i '/^it(/i const a = `${b}`;\n $c' src/a.ts", "cat > src/a.ts <<'EOF'\n$x\n`y`\nEOF\nls", `D='/p/app/specs/x'; cat $D/SPEC.md`]);
-  nega('dev', ['G=git; $G push', 'GG=git; $GG push', 'GG="git push"; ls && $GG', 'X=push; git $X', 'XX=push; git $XX origin', 'R=rm; $R -rf src', 'ls; $X -rf src', 'eval "$(cat a)"', 'echo "it\'s"; rm $X; echo "it\'s"', "cat <<'E' | bash\nrm -rf src\nE", 'A=pu; git ${A}sh']);
+  nega('dev', ['G=git; $G push', 'GG=git; $GG push', 'GG="git push"; ls && $GG', 'X=push; git $X', 'XX=push; git $XX origin', "bash -c 'G=git; $G push'", 'bash -c "G=git; \\$G push"', "sh -lc 'R=rm; $R -rf src'", "cat <<'E' > >(bash)\ngit push\nE", "cat <<E-x\na\nE\ngit push\nE-x", 'R=rm; $R -rf src', 'ls; $X -rf src', 'eval "$(cat a)"', 'echo "it\'s"; rm $X; echo "it\'s"', "cat <<'E' | bash\nrm -rf src\nE", 'A=pu; git ${A}sh']);
   assert.equal(comValores('T=/a/b; ls > $T/c "${T}/d"'), ' ls > /a/b/c "/a/b/d"');
   for (const c of ['T=/a; T=/b; ls $T', 'T=/a b; ls', 'T=$(x); ls $T', 'T=/a; read T; ls $T', 'PATH=/a; ls $PATH', '_=/a; ls $_', 'RANDOM=/a; ls $RANDOM', 'T="/a b"; ls $T', 'T=/a; for T in x; do ls $T; done', 'T=/a; ls ${T%b}', 'ls; T=/a; ls $T']) assert.equal(comValores(c), c, c);
-  for (const c of ['echo "<<E"\nrm x\nE', 'cat <<E | sh\nrm x\nE', 'sh <<E\nrm x\nE', 'cat <<E\n$(rm x)\nE', "echo '\ncat <<E\n'\nrm x\nE", 'ssh h <<E\nrm x\nE', 'python3 - <<E\nx\nE', 'x cat <<E\ny\nE']) assert.equal(semHereDoc(c), c, c);
+  for (const c of ['echo "<<E"\nrm x\nE', 'cat <<E | sh\nrm x\nE', 'sh <<E\nrm x\nE', 'cat <<E\n$(rm x)\nE', "echo '\ncat <<E\n'\nrm x\nE", 'ssh h <<E\nrm x\nE', 'python3 - <<E\nx\nE', 'x cat <<E\ny\nE', 'cat <<E-x\nrm x\nE', 'cat <<E"x"\nrm x\nE', 'cat <<E\\x\nrm x\nE', 'cat <<E > >(sh)\nrm x\nE', 'cat <<E\n\tE\nrm x\nE']) assert.equal(semHereDoc(c), c, c);
 });

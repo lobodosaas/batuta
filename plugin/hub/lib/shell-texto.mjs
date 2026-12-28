@@ -4,7 +4,8 @@ import { homedir } from 'node:os';
 import { emPartes, neutralizar } from '../../hooks/partes.mjs';
 import { NOME_ESPECIAL } from './shell-destinos.mjs';
 
-const HEREDOC = /<<-?[ \t]*(["']?)([A-Za-z_]\w*)\1([^\n]*)\n((?:[\s\S]*?\n)?)[ \t]*\2(?=\n|$)/;
+// Delimitador que é uma palavra inteira (`<<E-x` e `<<E"x"` têm outro nome), fechado como o bash fecha: sozinho na linha, com tab na frente só em `<<-`.
+const HEREDOC = /<<(-?)[ \t]*(["']?)([A-Za-z_]\w*)\2(?=[ \t\n;&<>])([^\n]*)\n((?:[\s\S]*?\n)?)(\t*)\3(?=\n|$)/;
 /** Só `cat` e `tee` recebem o corpo como dado. Um shell, `python3 -` ou `node` o rodam: nele a regra tem que olhar. */
 const SO_GUARDA = /(?:^|[;&]|\b(?:then|do|else)\b)\s*(?:cat|tee)(?:\s[^|;&]*)?$/;
 
@@ -16,9 +17,9 @@ export function semHereDoc(comando) {
     if (!m) return antes + resto;
     antes += resto.slice(0, m.index);
     // `echo "<<E"` não abre here-doc: o que vem depois seria comando de verdade.
-    if (neutralizar(antes) === null || m[3].includes('<<')) return cru;
-    if (!SO_GUARDA.test(antes.slice(antes.lastIndexOf('\n') + 1)) || m[3].includes('|') || (!m[1] && /`|\$\(/.test(m[4]))) return cru;
-    antes += m[3]; resto = resto.slice(m.index + m[0].length);
+    if (neutralizar(antes) === null || /<<|[()`|$\\]/.test(m[4]) || (m[6] && !m[1])) return cru;
+    if (!SO_GUARDA.test(antes.slice(antes.lastIndexOf('\n') + 1)) || (!m[2] && /`|\$\(/.test(m[5]))) return cru;
+    antes += m[4]; resto = resto.slice(m.index + m[0].length);
   }
 }
 

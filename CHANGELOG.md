@@ -15,7 +15,10 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões: 
 - **O orquestrador pode usar os MCPs que o dono liberar.** Em `team.json`, `mcp.orquestrador` lista os servidores remotos (por URL) que o orquestrador recebe além do canal do hub, como a memória do projeto e o gerenciador de issues. Vale para Claude Code, Codex e OpenCode. Servidor local, endereço desta máquina e os nomes `batuta` e `navegador` não entram por essa lista. O dono confere o endereço de cada servidor com `mcp --aprovar-orquestrador` e aprova um por um (`mcp --aprovar-orquestrador <nome> --marca <marca>`); se o endereço mudar depois, o servidor sai até nova aprovação.
 
 ### Corrigido
+- **Os agentes aparecem na tela sem clicar em Reorganizar.** A coluna dos devs nascia dentro do card do orquestrador, e a demanda nova herdava lugares da anterior. A tela também afasta sozinha quando eles ficariam fora da vista.
+- **Demanda que começa depois da sua escolha aparece na hora.** Abrir uma demanda na mão prendia a tela nela por 15 minutos, mesmo com outra começando.
 - **Ler `intent/` ou o `pipeline.json` ao lado de outro comando não é mais negado.** A regra juntava partes sem relação (`git log --grep="Merge"; head intent/x.md`); agora vale o que cada parte faz, e na dúvida segue negando.
+- **`jq '{a,b}'`, `grep 'a|b'` e `sed -n '10,14p'` leem a `.agy-sdlc` e o `VISION.md`.** O separador de dentro das aspas não divide mais o comando. Opção com aspas no meio (`rg --p"re"`), que executava um programa, agora é negada.
 - **O esforço do Codex vai pelo caminho novo dele.** O 0.180 avisa que `-c model_reasoning_effort` está de saída; agora é um perfil por nível. Codex mais velho segue no antigo.
 - **Mensagem para o Codex não some com a janela de avisos aberta.** O Estúdio a fecha antes de enviar.
 - **Antigravity como orquestrador grava o modelo com o nível.** O painel Time oferecia só o modelo base, sem o nível que o agy exige.

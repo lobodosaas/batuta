@@ -848,6 +848,18 @@
     const r = $('#palco').getBoundingClientRect();
     zoomPara(estado.zoom * (e.deltaY < 0 ? 1.1 : 1 / 1.1), e.clientX - r.left, e.clientY - r.top);
   }, { passive: false });
+  // Quando agentes começam a trabalhar fora da vista, a tela afasta até eles caberem (no máximo a 60%). Uma vez por estágio: depois o zoom é do dono.
+  const enquadrados = new Set();
+  function enquadrarAgentes() {
+    const g = estado.grafo, palco = $('#palco');
+    const chave = `${g?.slug}/${g?.estagio}/${g?.tentativa}`;
+    if (!g?.slug || !palco.clientWidth || estado.arrastando || estado.maximo || enquadrados.has(chave)) return;
+    const ativos = nosDoPalco().filter((n) => n.tipo === 'agente' && n.estado === 'ativo' && !n.grupo).map(noComPos);
+    if (!ativos.length) return;
+    enquadrados.add(chave);
+    const z = Math.max(0.6, palco.clientWidth / (Math.max(...ativos.map((n) => n.x + n.w)) + 32));
+    if (z < estado.zoom) { zoomPara(z, 0, 0); palco.scrollLeft = 0; }
+  }
   // Arrastar o fundo (fora dos cards) move o ambiente inteiro.
   const ehFundo = (alvo) => !alvo.closest('.card') && !alvo.closest('button');
   $('#palco').addEventListener('pointerdown', (e) => {
@@ -1072,7 +1084,7 @@
 
   // ---------- listas, topo e rodapé ----------
   const badgeEstado = (e) => el('span', `badge-estado e-${e || 'x'}`, estadoDe(e));
-  const escolherDemanda = (d) => { estado.slug = d.slug; lembrar('slug', d.slug); estado.pos = {}; estado.sel = 'orq'; estado.manualAte = Date.now() + 15 * 60000; reconectar(); };
+  const escolherDemanda = (d) => { estado.slug = d.slug; lembrar('slug', d.slug); estado.pos = {}; estado.sel = 'orq'; estado.manualAte = Date.now() + 15 * 60000; estado.vivasNaEscolha = null; reconectar(); };
   const quando = (iso) => {
     const d = new Date(iso || '');
     if (Number.isNaN(d.getTime())) return '';
@@ -2020,6 +2032,7 @@
     atualizarCards();
     observarMudancas();
     if (!estado.arrastando) desenharFios();
+    enquadrarAgentes();
     renderListas();
     renderTopo();
     renderInspetor();
@@ -2051,13 +2064,15 @@
       }
       estado.demandas = s.demandas || [];
       // Seguir o que está rodando: se a tela mostra uma demanda parada e outra está viva, troca e avisa
-      // (a escolha manual na lista vale por 15 min).
+      // (a escolha manual na lista vale por 15 min, menos para a demanda que começou depois dela).
       const VIVOS = ['rodando', 'aguardando_aprovacao', 'aguardando_infra'];
       const entregando = (d) => d.estado === 'concluido' && !d.entregue && s.ausente?.merge && !s.ausente?.parado;
       estado.viva = estado.demandas.filter((d) => VIVOS.includes(d.estado) || entregando(d)).map((d) => (entregando(d) ? { ...d, estagio: 'entrega' } : d)).sort((a, c) => String(c.atualizado || '').localeCompare(String(a.atualizado || '')))[0] || null;
+      const vivas = estado.demandas.filter((d) => VIVOS.includes(d.estado)).map((d) => d.slug);
+      estado.vivasNaEscolha ||= vivas;
       const vendo = s.grafo?.slug;
       const vendoViva = VIVOS.includes(s.grafo?.estado) || (s.grafo?.estado === 'concluido' && !s.grafo?.entrega && s.ausente?.merge && !s.ausente?.parado);
-      if (estado.viva && vendo && estado.viva.slug !== vendo && !vendoViva && Date.now() > (estado.manualAte || 0)) {
+      if (estado.viva && vendo && estado.viva.slug !== vendo && !vendoViva && (Date.now() > (estado.manualAte || 0) || !estado.vivasNaEscolha?.includes(estado.viva.slug))) {
         estado.slug = estado.viva.slug; lembrar('slug', estado.slug); estado.pos = {}; estado.sel = 'orq';
         notificar({ titulo: t('vivo.seguindo', { slug: estado.viva.slug }), texto: t('vivo.seguindoTxt', { etapa: etapaDe(estado.viva.estagio) }), marca: 'claude', tipo: 'info' });
         reconectar();
@@ -2098,7 +2113,7 @@
   function verDemanda(slug) {
     return new Promise((ok) => {
       if (!slug || !estado.demandas.some((d) => d.slug === slug)) return ok(false);
-      estado.manualAte = Date.now() + 15 * 60000;
+      estado.manualAte = Date.now() + 15 * 60000; estado.vivasNaEscolha = null;
       if (estado.grafo?.slug === slug) return ok(true);
       const w = { slug, ok: (v) => { clearTimeout(w.fim); ok(v); } };
       w.fim = setTimeout(() => { const i = esperandoDemanda.indexOf(w); if (i >= 0) esperandoDemanda.splice(i, 1); ok(false); }, 6000);

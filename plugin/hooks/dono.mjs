@@ -77,17 +77,23 @@ export function verbosEmComando(comando, fundo = 0) {
 export function comandosEmPosicao(comando, fundo = 0) {
   const out = [];
   for (const trecho of trechos(comando)) {
-    let t = palavras(trecho.trim());
+    let t = palavras(trecho.trim()); let xargs = false;
     for (;;) {
       if (!t.length) break;
       const p = t[0].toLowerCase();
       if (PREFIXOS.has(p) || /^[A-Za-z_]\w*=/.test(t[0])) { t = t.slice(1); continue; }
-      if (p === 'xargs') { t = t.slice(1); while (t.length && t[0].startsWith('-')) t = t.slice(1); continue; }
+      if (p === 'xargs') {
+        // `-I cat node …`: o valor da opção parece o comando. Com opção fora das sem valor solto, o próprio xargs entra na lista (e não é leitor).
+        const opcoes = t.slice(1, 1 + Math.max(0, t.slice(1).findIndex((x) => !x.startsWith('-'))));
+        if (opcoes.some((x) => !/^-(0|r|t|[nLPs]\d+)$/.test(x))) out.push({ nome: 'xargs', t });
+        xargs = true; t = t.slice(1); while (t.length && t[0].startsWith('-')) t = t.slice(1); continue;
+      }
       break;
     }
+    if (!t.length && xargs) out.push({ nome: 'xargs', t: ['xargs'], xargs }); // `xargs env`: o programa vem de fora do comando
     if (!t.length) continue;
     const nome = t[0].replace(/^.*[\\/]/, '').replace(/\.(exe|cmd|bat)$/i, '').toLowerCase();
-    out.push({ nome, t });
+    out.push({ nome, t, xargs });
     if (fundo < 3 && nome === 'cmd') { const i = t.findIndex((x) => /^\/[ck]$/i.test(x)); if (i > 0) out.push(...comandosEmPosicao(t.slice(i + 1).join(' '), fundo + 1)); continue; }
     if (fundo < 3 && ['powershell', 'pwsh'].includes(nome)) { const i = t.findIndex((x) => /^-(c|command)$/i.test(x)); if (i > 0) out.push(...comandosEmPosicao(t.slice(i + 1).join(' '), fundo + 1)); continue; }
   }
@@ -99,7 +105,15 @@ export function comandosEmPosicao(comando, fundo = 0) {
 const LEITORES = new Set('cat type get-content gc ls dir get-childitem gci grep rg findstr select-string sls head tail jq wc cut echo convertfrom-json true :'.split(' '));
 // true e : são inofensivos só como comando simples, sem argumento nem redirecionamento.
 const INERTES = new Set(['true', ':']);
-const leitor = (c) => (LEITORES.has(c.nome) && !(INERTES.has(c.nome) && c.t.length > 1) && !(c.nome === 'rg' && c.t.some((x) => /^--(pre(-glob)?|hostname-bin)(=|$)/i.test(x))));
+// A palavra como o programa a recebe: `--p"re"` e `--p\re` chegam como `--pre`.
+const semAspas = (x) => x.replace(/["'\\]/g, '');
+// `sed -n '10,14p' arquivo` só mostra linhas. Qualquer outro script do sed pode gravar (w) ou executar (e).
+const sedMostra = (c) => c.nome === 'sed' && c.t[1] === '-n' && /^\d+(,(\d+|\$))?p$/.test(c.t[2] || '') && !c.t.slice(3).some((x) => semAspas(x).startsWith('-'));
+// `docs/cat` tem nome de leitor e é outro programa: com caminho, só o do sistema.
+const doSistema = (c) => /^([^\\/]+|(\/usr)?\/bin\/[^\\/]+|[a-z]:[\\/]windows[\\/](system32[\\/])?[^\\/]+)$/i.test(c.t[0] || '');
+// Pelo xargs, as opções vêm de fora do comando: só o leitor em que nenhuma opção grava nem executa.
+const semOpcaoPerigosa = new Set(['cat', 'ls', 'head', 'tail', 'wc', 'cut', 'echo', 'grep', 'jq']);
+const leitor = (c) => doSistema(c) && (!c.xargs || semOpcaoPerigosa.has(c.nome)) && (sedMostra(c) || (LEITORES.has(c.nome) && !(INERTES.has(c.nome) && c.t.length > 1) && !(c.nome === 'rg' && c.t.some((x) => /^--(pre(-glob)?|hostname-bin)(=|$)/i.test(semAspas(x))))));
 /**
  * git que só lê (diff, log, show, status, grep), sem opção que grava (--output) ou executa (-c, --config-env,
  * --exec-path, --ext-diff, --textconv; no grep, -O/--open-files-in-pager abre um programa). Os que reescrevem
@@ -107,10 +121,11 @@ const leitor = (c) => (LEITORES.has(c.nome) && !(INERTES.has(c.nome) && c.t.leng
  */
 const GIT_LE = new Set(['diff', 'log', 'show', 'status', 'grep']);
 function gitLeitor(c) {
-  if (c.nome !== 'git') return false;
-  if (c.t.some((x) => /^-c/.test(x) || /^--(config-env|exec-path|output|ext-diff|textconv|open-files-in-pager)(=|$)/i.test(x) || /^-O/.test(x))) return false;
-  for (let i = 1; i < c.t.length; i++) {
-    const x = c.t[i];
+  if (c.nome !== 'git' || c.xargs || !doSistema(c)) return false;
+  const t = c.t.map(semAspas);
+  if (t.some((x) => /^-c/.test(x) || /^--(conf|exec|out|ext|textc|op)/i.test(x) || /^-[^-]*O/.test(x))) return false;
+  for (let i = 1; i < t.length; i++) {
+    const x = t[i];
     if (x === '-C' || x === '--git-dir' || x === '--work-tree') { i++; continue; }
     if (x.startsWith('-')) continue;
     return GIT_LE.has(x.toLowerCase());
@@ -129,6 +144,7 @@ const ATRIBUI_HUB = /(^|[\s;&|(){}])\$?HUB\s*=|\b(Set-Variable|sv|New-Variable|n
 const ENVELOPES = [
   [/\b(bash|sh|zsh|dash|ksh|fish|cmd|powershell|pwsh)(\.exe)?\b[^;&|\n]*\s(-c|-command|-encodedcommand|-e|\/c|\/k)\b/i, 'execução por envelope (-c, /c, -Command)'],
   [/\b(iex|invoke-expression|start-process|saps|invoke-command|icm)\b/i, 'execução indireta (iex, Start-Process)'],
+  [/\\["']/, 'barra invertida antes de aspas'], // cada shell fecha a aspa num lugar
   [/`/, 'crase'], [/\$\(/, 'substituição $(...)'], [/\[[\w.]+\]::/, 'chamada .NET [Tipo]::'],
   [/\bfind\b[^;&|\n]*\s-(delete|exec|execdir|ok|okdir|fprint\w*)\b/i, 'find com -delete/-exec'],
   [/\b(perl|sed|ruby)\b[^;&|\n]*\s-[a-z]*i/i, 'edição no lugar (-i)'],
@@ -307,7 +323,8 @@ function pastaDaDemanda(cmd) {
   return null;
 }
 
-const palavras = (s) => (s.match(/"[^"]*"|'[^']*'|\S+/g) || []).map((p) => p.replace(/^["']|["']$/g, ''));
+// As palavras como o shell as entrega: pedaços colados são uma só (`--p"re"` é `--pre`, `'1p'';w x'` é `1p;w x`). Aspas sem par ficam no texto.
+const palavras = (s) => (s.match(/(?:"[^"]*"|'[^']*'|[^\s"']|["'])+/g) || []).map((p) => p.replace(/"([^"]*)"|'([^']*)'/g, (_, a, b) => a ?? b));
 
 /** Algum trecho põe variável de ambiente antes do comando (`VAR=x cmd`, `env VAR=x cmd`) ou atribui `$env:X`? */
 function comVariavel(comando) {
@@ -385,6 +402,7 @@ function leituraSeparada(comando, cita) {
 export function comandoDoDono(comando, { pastasWt = [], cwdRel = '' } = {}) {
   const cmd = String(comando || '');
   const fora = semWorktrees(cmd, pastasWt); // o comando sem os worktrees do time
+  const lido = semSeparadorCitado(cmd) ?? cmd; // `jq '{a,b}'` e `grep 'a|b'` são um comando só
   const verbos = verbosEmComando(cmd);
   const alvos = redirecionaPara(cmd);
   const entraNaPasta = trechos(fora).some((tr) => { const t = palavras(tr.trim()); return t.length > 1 && NAVEGA.has(t[0].toLowerCase()) && t.slice(1).some((x) => !x.startsWith('-') && citaAgy(x)); });
@@ -449,7 +467,7 @@ export function comandoDoDono(comando, { pastasWt = [], cwdRel = '' } = {}) {
     if (envelope) return `a pasta .agy-sdlc é do hub e do dono: ${envelope[1]} não passa num comando que a cita. Leia com cat, ls, grep, tail ou o HUB.`;
     // Variável na frente do comando (PAGER=, GIT_EXTERNAL_DIFF=, GIT_CONFIG_*...) ou $env:X = muda o que ele executa.
     if (comVariavel(cmd)) return 'a pasta .agy-sdlc é do hub e do dono: variável de ambiente na frente do comando (VAR=..., $env:X=) não passa num comando que a cita.';
-    const estranho = comandosEmPosicao(cmd).find((c) => !leitor(c) && !gitLeitor(c) && !NAVEGA.has(c.nome) && !ehHub(c));
+    const estranho = comandosEmPosicao(lido).find((c) => !leitor(c) && !gitLeitor(c) && !NAVEGA.has(c.nome) && !ehHub(c));
     if (estranho) return `a pasta .agy-sdlc é do hub e do dono: lá só leitores (cat, type, Get-Content, ls, grep, rg, head, tail, jq, wc...) e o HUB; \`${estranho.nome}\` não está na lista.`;
     if (alvos.some((a) => AGY.test(semWorktrees(a, pastasWt)) || ((entraNaPasta || porCaminho === true) && !/^([a-z]:)?[\\/]/i.test(a)) || (SOBE.test(a) && porCaminho !== false))) return 'a pasta .agy-sdlc é do hub e do dono: nada se grava nela por redirecionamento.';
   }
@@ -458,7 +476,7 @@ export function comandoDoDono(comando, { pastasWt = [], cwdRel = '' } = {}) {
   if (citaVisao(fora)) {
     const envelope = ENVELOPES.find(([re]) => re.test(cmd));
     if (envelope) return `VISION.md é do dono: ${envelope[1]} não passa num comando que o cita. Leia com cat, grep ou \`HUB visao\`; ele edita pelo Estúdio (botão Visão).`;
-    const estranho = comandosEmPosicao(cmd).find((c) => !leitor(c) && !gitLeitor(c) && !NAVEGA.has(c.nome) && !ehHub(c));
+    const estranho = comandosEmPosicao(lido).find((c) => !leitor(c) && !gitLeitor(c) && !NAVEGA.has(c.nome) && !ehHub(c));
     if (estranho) return `VISION.md é do dono: num comando que o cita só passam leitores (cat, type, Get-Content, grep, head...), git que lê e o HUB; \`${estranho.nome}\` não está na lista.`;
     if (alvos.some((a) => citaVisao(a))) return 'VISION.md é do dono: nada se grava nele por redirecionamento. Ele edita pelo Estúdio (botão Visão).';
   }

@@ -5,12 +5,12 @@
 import { branchAtual, commitar } from './git.mjs';
 import { PROTEGIDAS } from './ausente.mjs';
 
-/** O caminho (relativo, com /) é planejamento desta demanda? */
+/** O caminho (relativo, com /) é planejamento desta demanda? A SPEC e as tarefas que o hub grava em cada fase (`specs/<slug>--<fase>/`) também são. */
 export function ehPlanejamentoDaDemanda(slug, f) {
   const n = String(f).replace(/\\/g, '/');
   if (n === `intent/${slug}.md`) return true;
-  if (!n.startsWith(`specs/${slug}/`)) return false;
-  const resto = n.slice(`specs/${slug}/`.length);
+  const [, pasta, resto] = /^specs\/([^/]+)\/(.+)$/.exec(n) || [];
+  if (pasta !== slug && !pasta?.startsWith(`${slug}--`)) return false;
   if (resto === 'SPEC.md' || resto === 'orientacao.md') return true;
   if (/^tarefas\/[^/]+\.md$/.test(resto)) return true;
   if (/^stories\/[^/]+\.md$/.test(resto)) return true;

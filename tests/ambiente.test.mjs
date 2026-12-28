@@ -109,7 +109,9 @@ test('sentinela consulta app HTTP real e marca saúde 502 como queda', async () 
 
 test('promptTester instrui usar saude do hub e reportar bloqueio de ambiente', () => {
   const p = promptTester({ slug: 'x', wt: '/w', spec: '/s', url: 'http://localhost', criterios: 'A1', tarefas: [], resultado: '/r', tmp: '/tmp' });
-  assert.match(p, /node "<hub>" saude <slug>/);
+  assert.match(p, /node "[^"\n]+agy-hub\.mjs" saude x\./);
+  const comRepo = promptTester({ slug: 'x', repo: '/a b/proj', wt: '/w', spec: '/s', url: 'http://localhost', criterios: 'A1', tarefas: [], resultado: '/r', tmp: '/tmp' });
+  assert.match(comRepo, /saude x --repo "\/a b\/proj"/, 'a pasta do tester é o worktree: o projeto vai por extenso');
   assert.match(p, /reportar_bloqueio.*ambiente/);
 });
 

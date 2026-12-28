@@ -51,7 +51,7 @@ import { ARQUIVO_ARQUITETURA, atribuirDonos, checarDiff, contextoDoArquiteto, ev
 import { conferirTdd, suiteDeAceite } from './tdd-build.mjs';
 import { estagiosDoEnxame } from './enxame-estagios.mjs';
 import { geradosDe } from './limite-papel.mjs';
-import { gapsDaMae, lerFases } from './enxame.mjs';
+import { gapsDaMae, lerFases, fasesDe } from './enxame.mjs';
 import { barraDoAceite, contestaAceite, devolverAoAceite, estagiosDoAceite, qualidadeDoTeam } from './aceite.mjs';
 
 export { reprovacoesSeguidas } from './convergencia.mjs';
@@ -1087,7 +1087,7 @@ export async function e2e(repo, p, team) {
     const tmp = join(runDirDe(c, run, 'tester'), 'tmp');
     mkdirSync(tmp, { recursive: true });
     const delta = deltaDoE2e(p, team, plano, fase);
-    const montarPrompt = ({ c: cc, runDir, resultado }, notaQueda = '') => promptTester({ slug: p.slug, wt: cc.integracao, spec: cc.spec, url: estudio?.url || url, criterios: criteriosDoPrompt, tarefas, licoes: licoesDaDemanda(repo, p.slug, team), resultado, orientacao, tmp: join(runDir, 'tmp'), notaQueda, delta, conta: conta.ok ? conta : null });
+    const montarPrompt = ({ c: cc, runDir, resultado }, notaQueda = '') => promptTester({ slug: p.slug, repo, wt: cc.integracao, spec: cc.spec, url: estudio?.url || url, criterios: criteriosDoPrompt, tarefas, licoes: licoesDaDemanda(repo, p.slug, team), resultado, orientacao, tmp: join(runDir, 'tmp'), notaQueda, delta, conta: conta.ok ? conta : null });
     let a = await agenteUnico(repo, p, team, 'tester', (o) => montarPrompt(o),
       { run, escrita: [tmp], origens: origensPermitidas([url]), segredos: segredosDoE2e(), arquivoSegredos, aoTerminar: (runDir) => guardarPlaywright(c.integracao, runDir, segredosVarridos()) });
     a = ocultarSegredos(a);
@@ -1228,8 +1228,11 @@ export async function documentar(repo, p, team) {
   if (solto) return { resultado: 'erro', motivo: solto, inicio: agora() };
   encerrarProcessosEm(c.integracao); // sobras de estágio anterior seguram arquivos (EPERM)
   const orientacao = existsSync(c.orientacao) ? readFileSync(c.orientacao, 'utf8') : '';
+  // Demanda com gerente: o aceite, o build e a revisão do gerente ficam nos runs de cada fase.
+  const fases = p.adw === 'enxame' ? fasesDe(repo, p.slug).map((f) => ({ id: f.id, runs: caminhos(repo, f.slug).runs })) : [];
+  const quedas = (cc) => [...quedasDosAgentes(cc.runs), ...fases.flatMap((f) => quedasDosAgentes(f.runs).map((q) => ({ ...q, run: `${f.id}/${q.run}` })))];
   const a = await agenteUnico(repo, p, team, 'document', ({ c: cc, resultado }) =>
-    promptDocument({ slug: p.slug, lentes: lerJsonl(join(repo, '.agy-sdlc', 'eventos.jsonl')).filter((e) => e.tipo === 'revisao_lente' && e.slug === p.slug), quedas: quedasDosAgentes(cc.runs), wt: cc.integracao, spec: cc.spec, base: baseDoDiff(cc.integracao, p.base), runsDir: cc.runs, resultado, orientacao }), { escrita: [join(c.integracao, 'docs')] });
+    promptDocument({ slug: p.slug, lentes: lerJsonl(join(repo, '.agy-sdlc', 'eventos.jsonl')).filter((e) => e.tipo === 'revisao_lente' && e.slug === p.slug), quedas: quedas(cc), fases, wt: cc.integracao, spec: cc.spec, base: baseDoDiff(cc.integracao, p.base), runsDir: cc.runs, resultado, orientacao }), { escrita: [join(c.integracao, 'docs')] });
   if (!a.r) return a;
   gerarCronograma(repo, join(c.integracao, 'docs', 'cronograma.md'));
   // Já revisado: daqui em diante só entra texto e imagem em docs/ (a entrega barra o resto).

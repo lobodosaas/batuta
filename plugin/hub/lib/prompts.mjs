@@ -1,5 +1,7 @@
 // Monta o prompt de cada papel. A persona (sdlc-<papel>) já traz o "como"; aqui vai o "o quê" e o "onde".
+import { fileURLToPath } from 'node:url';
 import { secaoConta } from './e2e-conta.mjs';
+const HUB_CLI = fileURLToPath(new URL('../agy-hub.mjs', import.meta.url));
 const FORMATO = {
   dev: `{ "papel": "dev", "status": "ok" | "bloqueado", "resumo": "o que fez", "bloqueio": "só se bloqueado",
   "arquivos": ["caminhos relativos que criou/alterou"],
@@ -391,7 +393,7 @@ export function secaoRodadaDeCorrecao(delta) {
   return `\n## Rodada de correção\nExecute por inteiro: ${refazer.join(', ')}.\n${relance.length ? `Confira de relance (só se a tela mudou no que eles usam): ${relance.join(', ')}.\n` : ''}Devolva no resultado todos os critérios, também os conferidos de relance.\n`;
 }
 
-export function promptTester({ slug, wt, spec, url, criterios, tarefas, licoes, resultado, orientacao, tmp, notaQueda = '', delta = null, conta = null, semApp = false, comandos = {} }) {
+export function promptTester({ slug, repo = '', wt, spec, url, criterios, tarefas, licoes, resultado, orientacao, tmp, notaQueda = '', delta = null, conta = null, semApp = false, comandos = {} }) {
   if (semApp) return promptTesterSemApp({ slug, wt, spec, criterios, tarefas, licoes, resultado, orientacao, tmp, delta, comandos });
   return `# Teste end-to-end — demanda "${slug}"
 
@@ -404,7 +406,7 @@ ${tarefas.map((t) => `- dev-${t.n}: ${t.resumo}`).join('\n')}
 ## O que fazer
 Use o servidor MCP "playwright" para abrir ${url} e executar CADA critério de aceite pela interface (digitar, clicar, Enter, recarregar, redimensionar). Comece limpando o estado salvo (localStorage/cookies) se o app usar.
 curl e wget são negados pela política; o hub já conferiu o health; use o MCP playwright; uma negação não é bloqueio: tente o caminho permitido.
-- Health do app pelo hub (sem curl): node "<hub>" saude <slug>. Resposta JSON { ok, status, url }.
+- Health do app pelo hub (sem curl): node "${HUB_CLI}" saude ${slug}${repo ? ` --repo "${repo}"` : ''}. Resposta JSON { ok, status, url }.
 - App fora do ar ou ambiente quebrado: chame reportar_bloqueio com tipo "ambiente" e o erro exato.
 Gravação (evidência para o humano): logo depois de abrir a URL, chame browser_start_tracing e browser_start_video; antes de cada critério, browser_video_chapter com o id e o título dele. No fim, ANTES de gravar o resultado, chame browser_stop_tracing e browser_stop_video. Se essas ferramentas não existirem na sessão, siga sem elas e diga isso no "resumo".
 Leia o console do navegador e registre erros.
@@ -464,14 +466,14 @@ export function secaoQuedas(quedas = []) {
   return `\n## Agentes que caíram (registro do hub)\n${lista.length ? lista.join('\n') : '- nenhum agente caiu nesta demanda'}\nEm docs/bugs.md, a causa da queda de cada agente é a que está registrada acima: cite o evento (o tipo e o texto), nunca suponha. A queda vem depois do evento que a explica: uma permissão negada logo antes da queda é a causa a citar ("permissão negada: ..."), não "timeout" nem "instabilidade". Só diga timeout se o evento registrado disser tempo esgotado. Sem evento que explique, escreva "causa não registrada".\n`;
 }
 
-export function promptDocument({ slug, wt, spec, base, runsDir, resultado, orientacao, lentes, quedas }) {
+export function promptDocument({ slug, wt, spec, base, runsDir, resultado, orientacao, lentes, quedas, fases = [] }) {
   return `# Documentação — demanda "${slug}"
 
 Pasta (integração): ${wt}
 SPEC: ${spec}
 Diff: \`git diff ${base}...HEAD\` dentro da pasta.
 Relatórios desta demanda (revisão, e2e, tentativas): ${runsDir} (leia os resultado.json)
-
+${fases.length ? `Relatórios das fases (aceite, build e revisão do gerente de cada uma; na pasta acima não há build):\n${fases.map((f) => `- ${f.id}: ${f.runs}`).join('\n')}\n` : ''}
 ## O que fazer
 Atualize, a partir do diff e dos relatórios (sem inventar nada que não esteja lá):
 - docs/progress.md — uma entrada datada: o que foi entregue nesta demanda, arquivos principais, placar do e2e.
@@ -540,9 +542,9 @@ ${tarefas.map((t) => `- dev-${t.n}: ${t.resumo}`).join('\n')}
 `;
   const comandos = `
 ## Comandos do hub que você pode rodar (lista fechada; nenhum outro)
-- \`node ${hub} gerente ${mae} ${fase} status --repo ${repo}\`: estado dos devs (leitura).
-- \`node ${hub} gerente ${mae} ${fase} cutucar dev-N --repo ${repo}\`: manda o dev parado continuar (até 5 vezes por dev).
-- \`node ${hub} gerente ${mae} ${fase} relancar dev-N --repo ${repo}\`: troca a sessão do dev que travou (até 2 vezes por dev).
+- \`node "${hub}" gerente ${mae} ${fase} status --repo "${repo}"\`: estado dos devs (leitura).
+- \`node "${hub}" gerente ${mae} ${fase} cutucar dev-N --repo "${repo}"\`: manda o dev parado continuar (até 5 vezes por dev).
+- \`node "${hub}" gerente ${mae} ${fase} relancar dev-N --repo "${repo}"\`: troca a sessão do dev que travou (até 2 vezes por dev).
 Você não roda approve, reject, entregar, retomar nem init; não edita o estado do hub (pipeline, revisão); não faz git que muda estado (o hub commita).
 `;
   if (modo === 'vigia') {

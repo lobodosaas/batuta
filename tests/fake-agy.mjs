@@ -152,7 +152,7 @@ async function prompt(sid, texto) {
     s.modo = extrair(texto, /^# Gerente da fase "[^"]+" — modo (\w+)/m);
     s.fase = extrair(texto, /^# Gerente da fase "([^"]+)"/m);
     s.wt = extrair(texto, /^Pasta da fase \(integração[^)]*\): ([^\n]+)/m);
-    const cmd = /`node (.+?) gerente (\S+) (\S+) status --repo (.+?)`/.exec(texto);
+    const cmd = /`node "(.+?)" gerente (\S+) (\S+) status --repo "(.+?)"`/.exec(texto);
     if (cmd) s.hubCmd = { hub: cmd[1], mae: cmd[2], fase: cmd[3], repo: cmd[4] };
     s.conflitos = [...(texto.split('Arquivos em conflito:')[1] || '').matchAll(/^- (.+)$/gm)].map((m) => m[1].trim());
   }

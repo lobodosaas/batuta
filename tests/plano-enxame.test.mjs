@@ -115,7 +115,7 @@ const obra = (n, arq, codigo, chamada, esperado) => ({
 });
 const RUN = { cmd: 'node -e "require(\'http\').createServer((q,s)=>s.end(\'ok\')).listen({port})"', health: 'http://127.0.0.1:{port}/', port: 18797, timeout_s: 20 };
 
-test('hub: do plano enxame à aprovação, com gerente, aceite por fase e todas as caixas fechadas', { timeout: 600000 }, () => {
+test('hub: do plano enxame à entrega, com gerente, aceite por fase e todas as caixas fechadas', { timeout: 600000 }, () => {
   const ids = ['A1', 'A2', 'A3'];
   const t = projetoHub({
     iniciar: false, slug: 'grande',
@@ -152,9 +152,17 @@ test('hub: do plano enxame à aprovação, com gerente, aceite por fase e todas 
   assert.ok(Object.keys(t.fake()).some((k) => k.startsWith('gerente_revisao:')), 'o gerente revisou');
   for (const estagio of ['review', 'e2e', 'document']) { const r = t.hub('stage', 'grande'); assert.equal(r.resultado, 'pass', `${estagio}: ${JSON.stringify(r)}`); }
   assert.deepEqual(pendenciasDoPlano(lerPlano(readFileSync(arq, 'utf8'))), [], 'tarefas, critérios e verify fechados pelo hub');
+  const doc = readFileSync(join(t.repo, 'specs', 'grande', 'runs', 'document-1', 'document', 'prompt.md'), 'utf8');
+  for (const n of [1, 2, 3]) assert.match(doc, new RegExp(`- f${n}: .*specs/grande--f${n}/runs`), 'o build está nos runs da fase');
   const a = t.hub('approve', 'grande');
   assert.equal(a.ok, true, JSON.stringify(a));
   assert.equal(t.p('grande').estado, 'concluido');
+  // Visto no projeto de teste: a SPEC e as tarefas das fases ficavam soltas na base, e a entrega acusava um conflito que não existia.
+  git(t.repo, 'checkout', '-q', 'dev');
+  assert.match(git(t.repo, 'ls-files', '--others', '--exclude-standard'), /specs\/grande--f1\/SPEC\.md/);
+  const d = t.hub('entregar', 'grande');
+  assert.equal(d.ok, true, JSON.stringify(d));
+  assert.match(git(t.repo, 'ls-tree', '-r', '--name-only', 'dev'), /src\/media\.mjs[\s\S]*tests\/aceite\/soma\.aceite\.test\.mjs/);
 });
 
 test('plano que deixa de ser enxame não deixa tarefa de fase para trás', () => {

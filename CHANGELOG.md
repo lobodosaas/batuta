@@ -11,6 +11,7 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões: 
 - **O orquestrador pode usar os MCPs que o dono liberar.** Em `team.json`, `mcp.orquestrador` lista os servidores remotos (por URL) que o orquestrador recebe além do canal do hub, como a memória do projeto e o gerenciador de issues. Vale para Claude Code, Codex e OpenCode. Servidor local, endereço desta máquina e os nomes `batuta` e `navegador` não entram por essa lista. O dono confere o endereço de cada servidor com `mcp --aprovar-orquestrador` e aprova um por um (`mcp --aprovar-orquestrador <nome> --marca <marca>`); se o endereço mudar depois, o servidor sai até nova aprovação.
 
 ### Corrigido
+- **A orientação do orquestrador chega às fases e ao gerente.** A que ele escrevia na demanda-mãe não era lida por ninguém.
 - **O número da caixa de entrada conta só o que espera você.** Sugestões, amostras de entrega e resumos somavam junto, e a bolinha vermelha nunca apagava. Agora ficam no fim da lista, com o título "Opcional".
 - **O gerente e o revisor não reprovam mais o que o hub e a qualidade põem na branch.** A SPEC da fase e o teste de aceite eram lidos como arquivo fora do pedido.
 - **Na fábrica escura e no modo ausente, o plano passa pelo produto e pelo arquiteto.** A instrução ainda mandava escrever a SPEC à mão.

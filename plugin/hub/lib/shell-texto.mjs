@@ -17,8 +17,8 @@ export function semHereDoc(comando) {
     if (!m) return antes + resto;
     antes += resto.slice(0, m.index);
     // `echo "<<E"` não abre here-doc: o que vem depois seria comando de verdade.
-    if (neutralizar(antes) === null || /<<|[()`|$\\]/.test(m[4]) || (m[6] && !m[1])) return cru;
-    if (!SO_GUARDA.test(antes.slice(antes.lastIndexOf('\n') + 1)) || (!m[2] && /`|\$\(/.test(m[5]))) return cru;
+    if (neutralizar(antes) === null || !/^[\w \t./>&;~-]*$/.test(m[4]) || (m[6] && !m[1])) return cru;
+    if (!SO_GUARDA.test(antes.slice(antes.lastIndexOf('\n') + 1)) || (!m[2] && /`|\$\(|\\/.test(m[5]))) return cru;
     antes += m[4]; resto = resto.slice(m.index + m[0].length);
   }
 }

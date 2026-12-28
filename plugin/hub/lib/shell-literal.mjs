@@ -32,6 +32,20 @@ const SEMPRE = [
   /(^|[\s;&|(){}])base64(\s|$)|\|\s*(sudo\s+)?(bash|sh|zsh|dash|ksh|fish|cmd|powershell|pwsh)(\.exe)?(\s|$)|<<<|[<>]\(/i,
 ];
 
+// Programas que tratam o argumento como dado. Fora da lista (um shell, awk, find, env...), o que está entre aspas pode virar comando.
+const DADO = new Set('cat tee sed grep egrep fgrep rg ls head tail wc cut tr sort uniq echo printf jq diff stat test [ true false pwd cd mkdir touch cp mv node nodejs npx npm python python3 git export sleep wait date basename dirname tsc jest vitest'.split(' '));
+/** O comando sem o que está entre aspas simples e sem corpo de arquivo gravado; null quando algum programa dele pode rodar esse texto. */
+function soComandos(cru) {
+  const limpo = neutralizar(semHereDoc(cru), { semDolar: true });
+  if (limpo === null || /system|exec|spawn|popen|subprocess|child_process|alias/i.test(cru)) return null;
+  for (const trecho of limpo.split(/&&|\|\||[;&|\n]/)) {
+    const t = trecho.trim().replace(/^(?:(?:if|then|else|elif|do|while|until|!)\s+)*(?:\w+=\S*\s+)*/, '').split(/\s+/);
+    if (!t[0] || /^(?:fi|done|\w+=\S*)$/.test(t[0])) continue;
+    if (!DADO.has(t[0]) || (/^(?:git|np[mx])$/.test(t[0]) && t.some((x) => /^(?:-c|--call|--config-env)/.test(x.replace(/["']/g, ''))))) return null;
+  }
+  return limpo;
+}
+
 /**
  * Motivo (curto) se o comando do agente monta, por indireção, algo que a política nega: eval, base64 | sh, comando que
  * vem de variável ou substituição, ou variável/crase no mesmo trecho de uma palavra sensível (`G=git; $G push`,
@@ -43,8 +57,7 @@ export function indirecaoDeAgente(comando) {
   for (const re of SEMPRE) if (re.test(cru) || re.test(norm)) return 'eval-ou-base64-ou-pipe-em-shell';
   if (/\bxargs\b/i.test(norm) && SENSIVEL.test(norm.slice(norm.search(/\bxargs\b/i)))) return 'xargs-com-comando-sensivel';
   // O que está entre aspas simples ou no corpo de um arquivo gravado (`cat > a.ts <<'E'`) não é comando nem variável do shell.
-  // Com um shell no comando (`bash -c '…'`), o que está entre aspas é comando: vale o texto cru.
-  const limpo = /\b(?:(?:ba|z|da|k|fi|c|tc)?sh|cmd|powershell|pwsh|su|env\s+-\S*S)\b/i.test(cru) ? null : neutralizar(semHereDoc(cru), { semDolar: true });
+  const limpo = soComandos(cru);
   for (const texto of new Set(limpo === null ? [cru, norm] : [limpo, normalizarShell(limpo)])) {
     for (const trecho of texto.split(/&&|\|\||[;&|\n]/)) {
       const t = trecho.trim().replace(/\$\?/g, '');

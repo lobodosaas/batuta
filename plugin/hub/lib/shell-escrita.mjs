@@ -67,7 +67,7 @@ function desembrulhar(w, nega) {
 }
 
 // Escreve, ou pode escrever, no texto sem os literais entre aspas (usado quando o comando não se deixa ler).
-const PODE_ESCREVER = /(^|[^\d&>])>>?\s*(?!&|\/dev\/null\b|nul\b|\$null\b)[^\s|&;]|(?<![.\w-])(?:Set-Content|Add-Content|Out-File|New-Item|Copy-Item|Move-Item|Remove-Item|Rename-Item|Clear-Content|tee|mv|cp|touch|mkdir|rm|rmdir|del|erase|install|ln|truncate|shred|robocopy|xcopy|dd|sc|ac|ni|ri|mi|cpi|ren|rni|md|rd)\b|\bsed\s+(?:-\w*i|--in-place)|\bperl\s+-\w*i|\b(?:writeFile|appendFile|createWriteStream|copyFile|rename|unlink|rmSync|mkdirSync)\w*\s*\(|(?:^|[\s;&|(`])(?:[^\s;&|()]*[\\/])?(?:rsync|patch)(?:\.exe)?\s|\bgit\b[^|;&\n]*\s(?:apply|am)\b|\bfind\b[^|;&\n]*\s(?:-(?:delete|fprint0?|fprintf|fls)\b|-[^\s]*\{|\{-)/i;
+const PODE_ESCREVER = /(^|[^\d&>])>>?\s*(?!&|\/dev\/null\b|nul\b|\$null\b)[^\s|&;]|(?<![.\w-])(?:Set-Content|Add-Content|Out-File|New-Item|Copy-Item|Move-Item|Remove-Item|Rename-Item|Clear-Content|tee|mv|cp|touch|mkdir|rm|rmdir|del|erase|install|ln|truncate|shred|robocopy|xcopy|dd|sc|ac|ni|ri|mi|cpi|ren|rni|md|rd)\b|\bsed\s+(?:-\w*i|--in-place)|\bperl\s+-\w*i|\b(?:writeFile|appendFile|createWriteStream|copyFile|rename|unlink|rmSync|mkdirSync)\w*\s*\(|(?:^|[\s;&|(`])(?:[^\s;&|()]*[\\/])?(?:rsync|patch)(?:\.exe)?\s|\bgit\b[^|;&\n]*\s(?:apply|am)\b|\bfind\b[^|;&\n]*\s(?:-(?:delete|fprint0?|fprintf|fls)\b|[^\s|;&]*\{(?!\}))/i;
 const semLiterais = (t) => String(t).replace(/"(?:[^"\\]|\\.)*"|'[^']*'/g, '""');
 
 // Heredoc: o corpo é dado (texto de arquivo) e sai antes de ler o comando. Quando quem o recebe é um shell ou interpretador sem
@@ -307,7 +307,7 @@ export function alvosDeEscrita(comando, cwd = process.cwd(), { comCrus = false }
       if (nome === 'unzip') { alvo(valorDa(args, /^-d$/) ?? '.'); return; }
       if (nome === 'expand-archive') { alvo(valorDa(args, /^-destinationpath$/i) ?? '.'); return; }
       if (nome === 'find') {
-        if (args.some((x) => /^-[^\s]*\{|^\{/.test(x))) return nega('chave que pode virar uma ação do find'); // `-{delete,print}`
+        if (args.some((x) => /\{(?!\})/.test(x))) return nega('chave que pode virar uma ação do find'); // `-{delete,print}`
         if (args.includes('-delete')) return nega('find -delete apaga o que casar');
         for (let k = 0; k < args.length; k++) {
           if (/^-(?:exec|execdir|ok|okdir)$/.test(args[k])) { const fim = args.findIndex((a, j) => j > k && (a === '+' || a === ';')); verbo(args.slice(k + 1, fim < 0 ? undefined : fim)); }

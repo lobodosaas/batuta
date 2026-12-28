@@ -66,7 +66,7 @@ export function emPartes(comando, opcoes = {}) {
   if (!cortes.length) return inteiro;
   const partes = []; let ini = 0;
   for (const [a, b] of [...cortes, [cru.length, cru.length]]) { partes.push(cru.slice(ini, a)); ini = b; }
-  const saida = []; let pastas = ''; let bloco = false;
+  const saida = []; let pastas = ''; let bloco = false; let veioDeCd = false;
   for (const [i, parte] of partes.entries()) {
     let texto = parte.trim(); let w;
     for (;;) { // `if a`, `then b`, `do c`: a parte é o comando
@@ -84,10 +84,10 @@ export function emPartes(comando, opcoes = {}) {
     if (CD.has(nome.toLowerCase())) {
       // `a && cd x; b`, `cd x & b`, `if a; then cd x; fi`: pode não ter trocado de pasta. Depois de outro cd, o `&&` é certo.
       const antes = i ? cru.slice(...cortes[i - 1]) : ';'; const depois = i < cortes.length ? cru.slice(...cortes[i]) : ';';
-      if (bloco || antes === '||' || (antes === '&&' && !pastas) || depois === '&' || etapas.length > 1 || resto.length || !pasta || /^-|[<>]/.test(pasta)) return inteiro;
-      pastas += `${texto} && `; saida.push(pastas.slice(0, -4)); continue;
+      if (bloco || antes === '||' || (antes === '&&' && !veioDeCd) || depois === '&' || etapas.length > 1 || resto.length || !pasta || /^-|[<>]/.test(pasta)) return inteiro;
+      pastas += `${texto} && `; saida.push(pastas.slice(0, -4)); veioDeCd = true; continue;
     }
-    saida.push(pastas + texto);
+    saida.push(pastas + texto); veioDeCd = false;
   }
   return saida.length ? saida : inteiro;
 }

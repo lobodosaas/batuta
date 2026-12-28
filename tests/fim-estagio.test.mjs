@@ -594,3 +594,25 @@ test('plano: a mensagem tira o despertador "ver plano <slug>"', async () => {
   await c.ctl.tocar();
   assert.deepEqual(JSON.parse(readFileSync(arq, 'utf8')).map((d) => d.id), ['2']);
 });
+
+// Visto no projeto de teste: com duas demandas em paralelo, o teto de 6 avisos em 10 min deixou as duas paradas por 5 minutos.
+test('fim de estágio não entra no teto de avisos: sete seguidos, sete mensagens', { timeout: 120000 }, async () => {
+  // Antigravity falso: no Codex o envio seguinte espera o rollout, e o teste levaria mais de um minuto. Depois do Enter a caixa volta vazia.
+  const falso = join(mkdtempSync(join(tmpdir(), 'agy-falso-')), 'agy.mjs');
+  writeFileSync(falso, `const caixa = ${JSON.stringify('\n────\n>\n────\n? for shortcuts\n')};
+process.stdout.write(caixa); process.stdin.setRawMode?.(true); process.stdin.resume();
+process.stdin.on('data', (d) => { if (String(d).endsWith('\\r')) process.stdout.write(caixa); });
+setInterval(() => {}, 1000);
+`);
+  const s = await estudioFimE2E({ team: { laco: 'orquestrador', orquestrador: { motor: 'agy' } }, envExtra: { AGY_SDLC_AGY_BIN: `${process.execPath}|${falso}` } });
+  const acordadas = () => s.jsonl('eventos.jsonl').filter((x) => x.tipo === 'orquestrador_acordado_estagio' && x.resultado === 'enviado').length;
+  try {
+    s.e.orq.iniciar();
+    await esperarAte(() => s.e.orq.saidaRecente().includes('? for shortcuts'), 'tela do Antigravity falso');
+    await new Promise((r) => setTimeout(r, 200));
+    for (let n = 1; n <= 7; n++) {
+      appendFileSync(join(s.repo, '.agy-sdlc', 'eventos.jsonl'), JSON.stringify(eventoEstagio()) + '\n');
+      await esperarAte(() => acordadas() === n, `aviso ${n} de 7`, 20000);
+    }
+  } finally { await s.fim(); }
+});

@@ -1,5 +1,7 @@
 // Servidor do Estúdio: página + API + SSE + terminal real do orquestrador (node-pty) por WebSocket.
 // Só escuta em 127.0.0.1 e exige token em tudo (o terminal é um shell: nenhuma página de fora pode usá-lo).
+import { esperarTerminal } from './espera-envio.mjs';
+import { ultimoTurnoDaPonte } from './turno-ponte.mjs';
 import { createServer } from 'node:http';
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { createReadStream, appendFileSync, closeSync, copyFileSync, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
@@ -768,20 +770,13 @@ export async function iniciarEstudio(repo, porta = 4710, { novoToken = false, pa
   }
   /** Espera a TUI do Claude ficar quieta (pronta para digitar) e cola o texto com Enter. */
   async function enviarAoOrq(texto, novo, { soClaude = false } = {}) {
-    const fim = Date.now() + (novo ? 90000 : 60000);
-    let ultimoTam = -1, quietoDesde = Date.now();
-    while (Date.now() < fim) {
-      await new Promise((r) => setTimeout(r, 400));
-      if (orq.buffer.length !== ultimoTam) { ultimoTam = orq.buffer.length; quietoDesde = Date.now(); }
-      else if (Date.now() - quietoDesde > (novo ? 3000 : 800) && (!soClaude || orqEstado.pronto())) break;
-      // Terminal fechado, ou só o shell depois de abrir: não adianta esperar mais.
-      if (soClaude && !orqEstado.vivo()) break;
-    }
+    const porArquivo = () => orq.direto && orq.harness === 'opencode' && !!orq.entradaOc;
+    await esperarTerminal({ tamanho: () => orq.buffer.length, vivo: () => orqEstado.vivo(), pronto: () => orqEstado.pronto(), porArquivo, novo, soClaude });
     // Texto de agente ou de alerta pode trazer ESC e outros controles; um ESC[201~ no meio encerraria a colagem e
     // o resto viraria tecla digitada. Dentro da colagem só passam texto, tab e quebra de linha.
     texto = String(texto).replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, '');
     // OpenCode: a mensagem entra pela API da sessão (a ponte lê a pasta de entrada), não pela tela.
-    if (orq.direto && orq.harness === 'opencode' && orq.entradaOc) {
+    if (porArquivo()) {
       if (!orqEstado.vivo()) throw new Error('o orquestrador fechou antes de receber a mensagem');
       entregarNaEntradaOc(orq.entradaOc, texto);
       return;
@@ -957,7 +952,7 @@ export async function iniciarEstudio(repo, porta = 4710, { novoToken = false, pa
   let acordadasEm = [];
   /** Por que não dá para acordar agora (código de vigia-textos.mjs, rec.<código>), ou null. `ignorarOcupado` (fim de estágio no Codex) só pula o ocupado. */
   function recusaAcordar() {
-    const { ignorarOcupado = false } = arguments[0] || {}; // fora da assinatura: tests/retomada-api-harness.test.mjs:17 lê a função pelo texto `recusaAcordar()`
+    const { ignorarOcupado = false, semTeto = false } = arguments[0] || {}; // fora da assinatura: tests/retomada-api-harness.test.mjs:17 lê a função pelo texto `recusaAcordar()`
     if (orq.trocando) return 'troca';
     if (orq.envioManual) return 'envio';
     const e = orqEstado.estado();
@@ -965,12 +960,12 @@ export async function iniciarEstudio(repo, porta = 4710, { novoToken = false, pa
     if (e.ocupado && !ignorarOcupado) return 'ocupado';
     if (e.pergunta) return 'pergunta';
     acordadasEm = acordadasEm.filter((x) => Date.now() - x < 10 * 60000);
-    return acordadasEm.length >= 6 ? 'teto' : null;
+    return acordadasEm.length >= 6 && !semTeto ? 'teto' : null;
   }
   /** Inicia o orquestrador se preciso e manda o texto com o resumo de estado. Quem chama confere recusaAcordar antes. */
-  async function acordarOrq(texto) {
+  async function acordarOrq(texto, { semTeto = false } = {}) {
     orq.envioManual = true; // a mensagem já leva a instrução: o "continuar" automático não entra
-    acordadasEm.push(Date.now());
+    if (!semTeto) acordadasEm.push(Date.now());
     try {
       const novo = !orqEstado.vivo();
       if (novo && orq.vivo) { pararOrq(); for (let i = 0; i < 25 && orq.vivo; i++) await new Promise((r) => setTimeout(r, 200)); } // só sobrou o shell
@@ -1066,8 +1061,10 @@ export async function iniciarEstudio(repo, porta = 4710, { novoToken = false, pa
   const fimEstagio = criarFimEstagio({
     repo,
     relogio: Date.now,
-    acordar: acordarOrq,
-    recusa: (opcoes) => recusaAcordar(opcoes) || (orqEstado.estado().paradoPeloDono ? 'dono' : null),
+    // Sem o teto de 6 em 10 min, que é contra aviso em círculo: cada fim de estágio é trabalho feito, e o hub já limita as tentativas. Com duas
+    // demandas em paralelo o teto deixava as duas paradas por minutos.
+    acordar: (texto) => acordarOrq(texto, { semTeto: true }),
+    recusa: (opcoes) => recusaAcordar({ ...opcoes, semTeto: true }) || (orqEstado.estado().paradoPeloDono ? 'dono' : null),
     harness: () => orq.harness || 'claude',
     lerRollout: lerRolloutCodexOrq,
     team: () => lerTeam(repo),
@@ -1115,6 +1112,7 @@ export async function iniciarEstudio(repo, porta = 4710, { novoToken = false, pa
   // e o agy mostra "esc to cancel".
   const ocupado = (term) => {
     if (!term?.vivo) return false;
+    if (term === orq && orq.harness === 'opencode' && orq.eventosPonte && ultimoTurnoDaPonte(orq.eventosPonte) === 'fim_turno') return false;
     const t = term.tela(3000).replace(/\x1b\][\s\S]*?(?:\x07|\x1b\\)/g, '').replace(/\x1b\[[0-9;?]*[ -\/]*[@-~]/g, '');
     const trecho = t.slice(-1500);
     if (/esc (?:to )?interrupt|Working \(/i.test(trecho)) return true; // OpenCode: `esc interrupt`

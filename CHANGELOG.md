@@ -11,6 +11,8 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões: 
 - **O orquestrador pode usar os MCPs que o dono liberar.** Em `team.json`, `mcp.orquestrador` lista os servidores remotos (por URL) que o orquestrador recebe além do canal do hub, como a memória do projeto e o gerenciador de issues. Vale para Claude Code, Codex e OpenCode. Servidor local, endereço desta máquina e os nomes `batuta` e `navegador` não entram por essa lista. O dono confere o endereço de cada servidor com `mcp --aprovar-orquestrador` e aprova um por um (`mcp --aprovar-orquestrador <nome> --marca <marca>`); se o endereço mudar depois, o servidor sai até nova aprovação.
 
 ### Corrigido
+- **Demandas em paralelo não ficam mais paradas esperando o orquestrador.** O limite de 6 avisos em 10 minutos também contava o fim de cada estágio.
+- **Mensagem para o OpenCode no comando entra na hora.** O Estúdio esperava 90 segundos a tela dele parar, e ela tem animação. Depois de cada turno, ainda o dava como ocupado por até 1 minuto.
 - **A decisão que o orquestrador anota não trava mais a próxima entrega.** O hub commita `docs/decisions.md` na base ao abrir e ao entregar a demanda.
 - **Demandas em paralelo não brigam mais pelo histórico.** Progresso, decisões, erros e cronograma juntam os dois lados na entrega.
 - **Na entrega por PR, a base local acompanha o GitHub mesmo com arquivo solto na pasta.** Antes ela ficava velha, e a demanda seguinte nascia dela. O arquivo do dono não é tocado.

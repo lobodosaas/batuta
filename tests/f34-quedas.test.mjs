@@ -38,6 +38,14 @@ test('F34: agente que caiu entra com os últimos eventos relevantes; quem termin
   assert.deepEqual(quedasDosAgentes(join(dir, 'nao-existe')), []);
 });
 
+// Visto no projeto de teste: a qualidade gravou no lugar errado, foi negada, corrigiu na mesma conversa e entregou, e docs/bugs.md do
+// projeto registrou "queda do agente qualidade".
+test('F34: negação corrigida na mesma conversa até a entrega não é queda; sem entrega depois, é', () => {
+  const NEGADA = [{ tipo: 'permissao', ferramenta: 'write', alvo: '/x/a.test.mjs', decisao: 'negar', regra: 'fora' }, { tipo: 'sessao_encerrada_por_negacao', ferramenta: 'write', alvo: '/x/a.test.mjs', regra: 'fora' }];
+  const dir = runs({ 'aceite-1/qualidade': [...NEGADA, { tipo: 'entrega', via: 'canal' }], 'aceite-2/qualidade': NEGADA, 'aceite-3/qualidade': [...NEGADA, { tipo: 'relancado', motivo: 'processo morreu' }, { tipo: 'entrega', via: 'canal' }] });
+  assert.deepEqual(quedasDosAgentes(dir).map((x) => x.run), ['aceite-2', 'aceite-3']);
+});
+
 test('F34: sessao_encerrada_por_negacao e alerta de queda contam; alerta comum e passos não', () => {
   assert.equal(eventoRelevante({ tipo: 'passo' }), null);
   assert.equal(eventoRelevante({ tipo: 'permissao', decisao: 'permitir' }), null);

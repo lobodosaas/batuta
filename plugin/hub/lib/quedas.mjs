@@ -33,8 +33,12 @@ export function quedasDosAgentes(runsDir, { maxEventos = 4 } = {}) {
   const subdirs = (d) => { try { return readdirSync(d, { withFileTypes: true }).filter((x) => x.isDirectory()).map((x) => x.name).sort(); } catch { return []; } };
   for (const run of subdirs(runsDir)) {
     for (const agente of subdirs(join(runsDir, run))) {
-      const relevantes = lerJsonl(join(runsDir, run, agente, 'eventos.jsonl')).map(eventoRelevante).filter(Boolean);
-      if (!relevantes.some((e) => e.queda)) continue;
+      const todos = lerJsonl(join(runsDir, run, agente, 'eventos.jsonl'));
+      const relevantes = todos.map(eventoRelevante).filter(Boolean);
+      // Turno interrompido por uma negação e retomado na mesma conversa até a entrega não é queda: iria para docs/bugs.md como defeito.
+      const entregou = todos.findLastIndex((e) => e?.tipo === 'entrega');
+      const caiu = (e, i) => eventoRelevante(e)?.queda && !(e.tipo === 'sessao_encerrada_por_negacao' && i < entregou);
+      if (!todos.some(caiu)) continue;
       const eventos = relevantes.slice(-maxEventos).map(({ t, tipo, texto }) => ({ t, tipo, texto }));
       saida.push({ run, agente, eventos, ultimo: eventos[eventos.length - 1] });
     }

@@ -9,7 +9,8 @@ import { evento, lerTeam } from './pipeline.mjs';
 import { gravarJson } from './util.mjs';
 import { travaOcupada } from './verify-trava.mjs';
 
-const INFRA_PADRAO = { max_retomadas: 3, esperas_min: [2, 5, 15], sentinela_s: 10, max_sondas: 8 };
+const INFRA_PADRAO = { max_retomadas: 3, esperas_min: [2, 5, 15], sentinela_s: 10 };
+const RODA_SUITE = ['build', 'aceite', 'reproduzir'];
 const pipelineDe = (repo, slug) => join(repo, 'specs', slug, 'pipeline.json');
 const gravarPipeline = (repo, slug, p) => gravarJson(pipelineDe(repo, slug), p);
 
@@ -28,7 +29,7 @@ export async function saudeDe(repo, slug, { buscar = fetch } = {}) {
 
 /**
  * A máquina está ocupada com verify: trava de verify viva (outra suíte rodando) ou carga de CPU acima de `carga_max` por
- * núcleo (padrão 1; loadavg, que no Windows é sempre 0). Sonda feita assim mede a carga, não o ambiente: espera sem contar.
+ * núcleo (padrão 1; loadavg, que no Windows é sempre 0). Repetir assim mede a carga, não o ambiente: espera sem contar.
  */
 export function maquinaOcupada(team) {
   if (team.verify?.trava !== false && travaOcupada()) return 'trava de verify ocupada';
@@ -67,11 +68,10 @@ export async function retomarInfra(repo, slug, opts = {}) {
       esperando.push({ slug: atual, proxima: p.infra.proxima });
       continue;
     }
-    // O app só existe durante o e2e (o hub o sobe e o mata), o review nem sobe app e a mãe do enxame (estágio enxame) também
-    // não: sondar o health não diz nada. Falha de ambiente vinda deles retoma o estágio direto e gasta uma retomada. Das outras
-    // (porta, EPERM em build...), sonda, mas só com a máquina livre: com a trava de verify ocupada ou a carga alta, a sonda
-    // espera a próxima vez sem contar.
-    if (p.infra.tipo === 'ambiente' && !['e2e', 'review', 'enxame'].includes(p.infra.estagio)) {
+    // Falha de ambiente repete o estágio, com o teto de retomadas. O app só existe durante o e2e (o hub o sobe e o mata): sondar o health
+    // dele nos outros estágios nunca passava, em projeto com ou sem app, e a demanda esperava até bloquear. Estágio que roda suíte espera
+    // a máquina livre, sem contar: com a trava de verify ocupada ou a carga alta ele falharia pelo mesmo motivo.
+    if (p.infra.tipo === 'ambiente' && RODA_SUITE.includes(p.infra.estagio)) {
       const ocupada = (opts.ocupada || maquinaOcupada)(team);
       if (ocupada) {
         p.infra.proxima = new Date(agora + cfg.esperas_min[0] * 60000).toISOString();
@@ -81,27 +81,8 @@ export async function retomarInfra(repo, slug, opts = {}) {
         esperando.push({ slug: atual, proxima: p.infra.proxima, motivo: ocupada });
         continue;
       }
-      const saude = await (opts.sondar || ((r, s) => saudeDe(r, s)))(repo, atual);
-      if (!saude?.ok) {
-        p.infra.sondas = (Number(p.infra.sondas) || 0) + 1;
-        if (p.infra.sondas > cfg.max_sondas) {
-          p.estado = 'bloqueado';
-          p.motivo = `infra esgotada: ambiente não voltou depois de ${cfg.max_sondas} sondas: ${p.infra.motivo || 'falha de ambiente'}`;
-          p.atualizado = new Date(agora).toISOString();
-          gravarPipeline(repo, atual, p);
-          evento(repo, { slug: atual, tipo: 'estado', estado: 'bloqueado', motivo: p.motivo, infra: true });
-          await alertarRepo(repo, 'infra_esgotada', p.motivo, atual);
-          esgotadas.push(atual);
-          continue;
-        }
-        const indice = Math.min(Math.max(Number(p.infra.tentativas) || 0, 0), cfg.esperas_min.length - 1);
-        p.infra.proxima = new Date(agora + cfg.esperas_min[indice] * 60000).toISOString();
-        p.atualizado = new Date(agora).toISOString();
-        gravarPipeline(repo, atual, p);
-        esperando.push({ slug: atual, proxima: p.infra.proxima });
-        continue;
-      }
     }
+    delete p.infra.espera; // a máquina desocupou: o motivo da espera anterior não vale mais
     const tentativas = (Number(p.infra.tentativas) || 0) + 1;
     p.infra.tentativas = tentativas;
     if (tentativas > cfg.max_retomadas) {

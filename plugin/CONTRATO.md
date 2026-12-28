@@ -60,7 +60,8 @@ docs/cronograma.md     hub: gerado de .agy-sdlc/eventos.jsonl
   "versao": 1,
   "pr_base": "main",
   "verify": { "cmd": "npm test", "timeout_s": 600 },
-  "run": { "cmd": "npx http-server -p {port} .", "health": "http://127.0.0.1:{port}/", "port": 8765, "timeout_s": 60 },
+  "run": { "cmd": "npx http-server -p {port} .", "health": "http://127.0.0.1:{port}/", "port": 8765, "timeout_s": 60 }, // {port}: a de `port` ou a próxima livre, uma por demanda no e2e
+  // "e2e": { "origens": ["https://api.exemplo.com"] }: API externa que o navegador do tester alcança (só o dono grava; https, sem caminho nem curinga)
   "qualidade": { "pasta": "tests/aceite", "cmd": "node --test {arquivos}" },
   "max_paralelo": 3,
   "max_tentativas_build": 3,

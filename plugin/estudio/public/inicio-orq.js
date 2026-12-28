@@ -13,7 +13,7 @@
   }
 
   /** O que a caixa de início mostra e envia a partir de { motor, perfis, atual, esforco, reiniciar }. */
-  function caixaInicio({ motor, perfis, atual, esforco, reiniciar } = {}) {
+  function caixaInicio({ motor, motores, nomeModelo, perfis, atual, esforco, reiniciar } = {}) {
     const m = HARNESS[motor] ? motor : 'claude';
     const claude = m === 'claude';
     const lista = Array.isArray(perfis) ? perfis : [];
@@ -26,17 +26,19 @@
       perfilPrincipal: claude ? (atual || null) : null,
       opcoes: claude ? [{ id: null, rotulo: 'Claude', temChave: true }, ...lista].filter((p) => (p.id || null) !== (atual || null)) : [],
       esforco: esforco || null,
+      nomeModelo: nomeModelo || null,
+      outras: (Array.isArray(motores) ? motores : []).filter((x) => HARNESS[x?.motor] && x.motor !== m), // começar com outra IA, num clique
     };
   }
 
-  /** Rótulo do card de papel; no agy com esforço, tira o sufixo de nível do id do modelo. */
-  function rotuloPapel(motor, modelo, esforco) {
+  /** Rótulo do card de papel; no agy com esforço, tira o sufixo de nível do id do modelo. `nomeDe`: id → nome que a ferramenta mostra. */
+  function rotuloPapel(motor, modelo, esforco, nomeDe = (x) => x) {
     let id = modelo || null;
     if (motor === 'agy' && esforco && id) {
       const m = String(id).match(SUFIXO);
       if (m) id = String(id).slice(0, -m[0].length);
     }
-    return [motor, id, esforco].filter(Boolean).join(' · ');
+    return [motor, id && nomeDe(id), esforco].filter(Boolean).join(' · ');
   }
 
   const emCaixaInicio = (alvo, caixa) => {
@@ -96,10 +98,23 @@
       const filhos = [principal];
       if (dec.mostrarAtual) {
         const perfis = info.perfis || [];
-        const rotuloAtual = dec.perfilPrincipal ? (perfis.find((p) => p.id === dec.perfilPrincipal)?.rotulo || dec.perfilPrincipal) : 'Claude';
+        const rotuloAtual = dec.perfilPrincipal ? (perfis.find((p) => p.id === dec.perfilPrincipal)?.rotulo || dec.perfilPrincipal) : (dec.nomeModelo || 'Claude');
         filhos.push(el('p', 'orq-atual', t('orq.perfilAtual', { perfil: rotuloAtual }) + (info.esforco ? ` · ${t('orq.esforco', { nivel: info.esforco })}` : '')));
       }
-      if (dec.mostrarPerfis) {
+      else if (dec.nomeModelo) filhos.push(el('p', 'orq-atual', t('orq.perfilAtual', { perfil: dec.nomeModelo }) + (dec.esforco ? ` · ${t('orq.esforco', { nivel: dec.esforco })}` : '')));
+      if (dec.outras.length) {
+        const grade = el('div', 'orq-motores');
+        for (const x of dec.outras) {
+          const b = el('button', 'botao orq-motor'); b.type = 'button'; b.dataset && (b.dataset.motor = x.motor);
+          b.append(el('b', '', HARNESS[x.motor]), el('span', '', [x.nomeModelo, x.esforco].filter(Boolean).join(' · ') || t('time.modeloDoHarness')));
+          b.disabled = !x.instalado;
+          b.title = x.instalado ? t('orq.comecarCom', { harness: HARNESS[x.motor] }) : t('orq.naoInstalado', { harness: HARNESS[x.motor] });
+          b.onclick = () => enviar(null, nova.checked, x.motor);
+          grade.append(b);
+        }
+        filhos.push(el('p', 'orq-ou', t('orq.ouCom')), grade);
+      }
+      if (dec.mostrarPerfis && dec.opcoes.length) {
         const outros = el('div', 'orq-perfis');
         for (const p of dec.opcoes) {
           const b = el('button', 'botao pequeno', t('orq.com', { perfil: p.rotulo }));

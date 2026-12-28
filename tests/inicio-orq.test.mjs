@@ -80,6 +80,29 @@ test('REQ-6: rótulo do papel tira o sufixo de nível do agy quando há esforço
   assert.equal(rotuloPapel('OpenCode', 'opencode-go/glm-5.3-flash', 'max'), 'OpenCode · opencode-go/glm-5.3-flash · max');
 });
 
+test('rótulo do papel mostra o nome que a ferramenta dá ao modelo', () => {
+  const { rotuloPapel } = inicio(); const nomes = { 'gemini-4-hydrogen': 'Gemini Hydrogen', 'opencode-go/deepseek-v4.1-flash': 'DeepSeek V4.1 Flash 1214' };
+  const nomeDe = (id) => nomes[id] || id;
+  assert.equal(rotuloPapel('agy', 'gemini-4-hydrogen-medium', 'high', nomeDe), 'agy · Gemini Hydrogen · high');
+  assert.equal(rotuloPapel('OpenCode', 'opencode-go/deepseek-v4.1-flash', null, nomeDe), 'OpenCode · DeepSeek V4.1 Flash 1214');
+  assert.equal(rotuloPapel('Codex', 'modelo-novo', null, nomeDe), 'Codex · modelo-novo', 'sem nome conhecido, o id');
+});
+
+/** DOM mínimo: o bastante para montar a caixa e clicar. */
+const no = (tag, classe, texto) => ({ tag, classe, texto, filhos: [], dataset: {}, append(...f) { this.filhos.push(...f); }, replaceChildren(...f) { this.filhos = f; }, addEventListener() {} });
+const todos = (n) => [n, ...(n.filhos || []).flatMap(todos)];
+
+test('caixa de início: as outras IAs aparecem com o modelo e começam num clique; a não instalada fica desligada', async () => {
+  const caixa = no('div'); const enviados = [];
+  const motores = [['claude', 'Claude Opus 5.6', true], ['codex', 'GPT-6.3-Astra', true], ['agy', 'Gemini Hydrogen (Medium)', false], ['opencode', null, true]].map(([motor, nomeModelo, instalado]) => ({ motor, nomeModelo, esforco: motor === 'codex' ? 'low' : null, instalado }));
+  const c = inicio().criarInicio({ caixa, ptyId: 'orq', doc: { createTextNode: (x) => x }, el: no, t: (k, v) => `${k}${v ? JSON.stringify(v) : ''}`, estaVivo: () => false, enviar: (...a) => enviados.push(a), apiPerfis: async () => ({ motor: 'claude', motores, nomeModelo: 'Claude Opus 5.6', perfis: [], atual: null }) });
+  assert.equal(await c.montar(false), true);
+  const botoes = todos(caixa).filter((n) => n.classe === 'botao orq-motor');
+  assert.deepEqual(botoes.map((b) => [b.dataset.motor, !!b.disabled, b.filhos.map((f) => f.texto).join(' / ')]), [['codex', false, 'Codex / GPT-6.3-Astra · low'], ['agy', true, 'Antigravity / Gemini Hydrogen (Medium)'], ['opencode', false, 'OpenCode / time.modeloDoHarness']]);
+  assert.ok(todos(caixa).some((n) => /perfilAtual.*Claude Opus 5\.6/.test(n.texto || '')), 'o modelo atual pelo nome');
+  botoes[0].onclick(); assert.deepEqual(enviados, [[null, false, 'codex']]);
+});
+
 test('REQ-9: detalhe do inspetor usa {harness} nos três idiomas, com o nome do card', () => {
   const I = idiomas();
   const esperado = {
@@ -132,7 +155,7 @@ test('REQ-5: corpo do papel e caixa de mensagem seguem o idioma sem perder o ras
 });
 
 test('REQ-6: card do papel usa o rótulo puro', () => {
-  assert.match(ler('estudio.js'), /window\.InicioOrq\.rotuloPapel\(n\.motor, n\.modelo, n\.esforco\)/);
+  assert.match(ler('estudio.js'), /window\.InicioOrq\.rotuloPapel\(n\.motor, n\.modelo, n\.esforco, nomeModelo\)/);
 });
 
 test('REQ-8/REQ-10: zoom só corrige o xterm; clique na caixa de início passa intacto e inverte uma vez', () => {

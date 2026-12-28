@@ -186,7 +186,7 @@
         this.inicio = window.InicioOrq.criarInicio({
           caixa: this.botao, ptyId: this.ptyId, doc: document, el, t,
           apiPerfis: () => api('api/orq/perfis'),
-          enviar: (perfil, nova) => this.ws?.readyState === 1 && this.ws.send(JSON.stringify({ tipo: 'iniciar', perfil: perfil || null, nova })),
+          enviar: (perfil, nova, motor) => this.ws?.readyState === 1 && this.ws.send(JSON.stringify({ tipo: 'iniciar', perfil: perfil || null, nova, ...(motor ? { motor } : {}) })),
           estaVivo: () => this.vivo,
         });
       }
@@ -624,12 +624,12 @@
   }
   /** Corpo do card sem conversa aberta: identidade, última entrega e o botão Conversar (produto e arquiteto). */
   function corpoDoPapel(ref, n) {
-    const sig = JSON.stringify([n.motor, n.modelo, n.esforco, n.identidade, n.ultimaEntrega, n.conversa, estado.abrindo === n.id, window.I18N.idioma]);
+    const sig = JSON.stringify([n.motor, n.modelo && nomeModelo(n.modelo), n.esforco, n.identidade, n.ultimaEntrega, n.conversa, estado.abrindo === n.id, window.I18N.idioma]);
     if (ref.sigPapel === sig) return;
     ref.sigPapel = sig;
     const id = n.identidade || { escreve: [], nunca: [] };
     const linhas = [
-      el('div', 'papel-id', window.InicioOrq.rotuloPapel(n.motor, n.modelo, n.esforco)),
+      el('div', 'papel-id', window.InicioOrq.rotuloPapel(n.motor, n.modelo, n.esforco, nomeModelo)),
       el('div', 'papel-lim', `${t('time.escreve')}: ${id.escreve.join(', ') || '—'}`),
       el('div', 'papel-lim', `${t('time.nunca')}: ${id.nunca.join(', ') || '—'}`),
       el('div', 'papel-entrega', n.ultimaEntrega ? `${t('time.entrega')}: ${n.ultimaEntrega.demanda} · ${quandoDe(n.ultimaEntrega.quando)} · ${n.ultimaEntrega.resultado || '—'}${n.ultimaEntrega.motor ? ` · ${n.ultimaEntrega.motor}` : ''}` : t('time.semEntrega')),
@@ -1042,7 +1042,7 @@
   let modelosTroca = null;
   const listarModelosTroca = async () => {
     try { modelosTroca = modelosTroca || (await api('api/time?modelos=1')).disponiveis || {}; } catch (e) { modelosTroca = {}; }
-    $('#troca-modelos').replaceChildren(...(modelosTroca[$('#troca-motor').value] || []).slice(0, 400).map((m) => Object.assign(el('option'), { value: m })));
+    $('#troca-modelos').replaceChildren(...(modelosTroca[$('#troca-motor').value] || []).slice(0, 400).map((m) => Object.assign(el('option', '', nomeModelo(m)), { value: m, label: nomeModelo(m) })));
   };
   // A lista de motores vem do servidor (nada fixo aqui): preenche o seletor de troca assim que a tela abre.
   api('api/time').then((cfg) => { for (const m of cfg.motores) NOMES_MOTOR[m] = cfg.infoMotores?.[m]?.nome || m; preencherMotores(cfg); }).catch(() => {});
@@ -1454,6 +1454,13 @@
   // Painel "Time": motor e modelo por papel (grava no team.json; vale da próxima sessão em diante).
   // Nomes dos motores vêm do servidor (configTime.infoMotores): a lista de motores existe em um lugar só.
   const NOMES_MOTOR = {};
+  // O nome que a própria ferramenta dá a cada modelo ("DeepSeek V4.1 Flash 1214"); o id continua no valor e na dica.
+  let NOMES_MODELO = {};
+  const APELIDOS_CLAUDE = ['opus', 'sonnet', 'haiku', 'fable'];
+  const guardarNomes = (disponiveis) => { if (disponiveis?.nomes) NOMES_MODELO = Object.assign({}, ...Object.values(disponiveis.nomes)); };
+  const nomeModelo = (id) => { const nome = NOMES_MODELO[id]; return !nome ? id : APELIDOS_CLAUDE.includes(id) ? t('time.sempreNovo', { nome }) : nome; };
+  const opcaoModelo = (id) => Object.assign(el('option', '', nomeModelo(id)), { value: id, title: id });
+  api('api/time?modelos=1').then((cfg) => { guardarNomes(cfg.disponiveis); atualizarIniciosOrq(); if (estado.grafo) render(); }).catch(() => {}); // cards e caixa de início trocam o id pelo nome
   // Seletores de motor (reserva, troca no card, teto por motor) com a lista que o servidor mandou.
   const preencherMotores = (cfg) => {
     const opt = (m) => Object.assign(el('option', '', NOMES_MOTOR[m] || m), { value: m });
@@ -1512,15 +1519,17 @@
   // ---------- reserva do orquestrador (outro harness, com modelo próprio) ----------
   let cfgTime = null;
   const motorPrincipalOrq = () => document.querySelector('#time-linhas tr[data-chave="orquestrador"] .time-motor')?.value || '';
+  // O orquestrador do agy não tem coluna de esforço: o nível vai no próprio modelo ("Gemini Hydrogen (Medium)").
+  const modelosDoOrq = (cfg, motor) => (motor === 'agy' && cfg?.disponiveis?.agyCompletos?.length ? cfg.disponiveis.agyCompletos : cfg?.disponiveis?.[motor] || []);
   const preencherReservaOrqModelo = (cfg, manter) => {
     const selMotor = $('#time-reserva-orq-motor');
     const selModelo = $('#time-reserva-orq-modelo');
     if (!selMotor || !selModelo) return;
     const motor = selMotor.value;
     const atual = manter !== undefined ? manter : selModelo.value;
-    const lista = motor ? (cfg?.disponiveis?.[motor] || []) : [];
+    const lista = motor ? modelosDoOrq(cfg, motor) : [];
     const opcoes = motor ? [...new Set([...(atual ? [atual] : []), ...lista])] : [];
-    selModelo.replaceChildren(Object.assign(el('option', '', t('time.modeloDoHarnessReserva')), { value: '' }), ...opcoes.map((m) => Object.assign(el('option', '', m), { value: m })));
+    selModelo.replaceChildren(Object.assign(el('option', '', t('time.modeloDoHarnessReserva')), { value: '' }), ...opcoes.map(opcaoModelo));
     selModelo.disabled = !motor;
     selModelo.value = motor && atual && opcoes.includes(atual) ? atual : '';
   };
@@ -1545,7 +1554,7 @@
     let cfg;
     try { cfg = await api('api/time?modelos=1'); } catch (e) { status.textContent = e.message; return; }
     status.textContent = '';
-    cfgTime = cfg;
+    cfgTime = cfg; guardarNomes(cfg.disponiveis);
     for (const m of cfg.motores) NOMES_MOTOR[m] = cfg.infoMotores?.[m]?.nome || m;
     preencherMotores(cfg);
     const linha = (rotulo, motorAtual, modeloAtual, esforcoAtual, chave, auto = false) => {
@@ -1559,18 +1568,18 @@
       selModelo.setAttribute('aria-label', `${rotulo} · ${t('time.modelo')}`);
       const preencher = (manter) => {
         const motor = selMotor.value;
-        const lista = cfg.disponiveis?.[motor] || [];
+        const lista = chave === 'orquestrador' ? modelosDoOrq(cfg, motor) : cfg.disponiveis?.[motor] || [];
         selModelo.replaceChildren();
-        if (motor === 'auto') { selModelo.append(Object.assign(el('option', '', t('time.modeloAuto', { modelos: Object.entries(cfg.porPapel.reviewer.porMotor || cfg.padrao.modelos).map(([m, x]) => `${NOMES_MOTOR[m] || m}: ${x}`).join(' · ') })), { value: '' })); return; }
+        if (motor === 'auto') { selModelo.append(Object.assign(el('option', '', t('time.modeloAuto', { modelos: Object.entries(cfg.porPapel.reviewer.porMotor || cfg.padrao.modelos).map(([m, x]) => `${NOMES_MOTOR[m] || m}: ${nomeModelo(x)}`).join(' · ') })), { value: '' })); return; }
         if (chave === 'orquestrador') selModelo.append(Object.assign(el('option', '', t('time.modeloDoHarness')), { value: '' }));
-        else if (chave !== 'padrao') selModelo.append(Object.assign(el('option', '', t('time.usarPadrao', { modelo: cfg.padrao.modelos[motor] })), { value: '' }));
+        else if (chave !== 'padrao') selModelo.append(Object.assign(el('option', '', t('time.usarPadrao', { modelo: nomeModelo(cfg.padrao.modelos[motor]) })), { value: '' }));
         const opcoes = [...new Set([...(manter ? [manter] : []), ...(chave === 'padrao' ? [cfg.padrao.modelos[motor]] : []), ...lista])].filter(Boolean);
         // Lista longa (OpenCode tem centenas): agrupa por provedor, o que vem antes da primeira "/".
         const grupos = new Map();
         for (const m of opcoes) { const g = m.includes('/') ? m.split('/')[0] : ''; if (!grupos.has(g)) grupos.set(g, []); grupos.get(g).push(m); }
         for (const [g, ms] of grupos) {
-          const alvo = g && grupos.size > 1 ? Object.assign(el('optgroup'), { label: g }) : selModelo;
-          for (const m of ms) alvo.append(Object.assign(el('option', '', g && grupos.size > 1 ? m.slice(g.length + 1) : m), { value: m }));
+          const alvo = g && grupos.size > 1 ? Object.assign(el('optgroup'), { label: cfg.disponiveis?.provedores?.[g] || g }) : selModelo;
+          for (const m of ms) alvo.append(NOMES_MODELO[m] || !(g && grupos.size > 1) ? opcaoModelo(m) : Object.assign(el('option', '', m.slice(g.length + 1)), { value: m, title: m }));
           if (alvo !== selModelo) selModelo.append(alvo);
         }
         selModelo.value = manter && opcoes.includes(manter) ? manter : (chave === 'padrao' ? cfg.padrao.modelos[motor] : '');

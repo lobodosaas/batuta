@@ -11,6 +11,11 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões: 
 - **O orquestrador pode usar os MCPs que o dono liberar.** Em `team.json`, `mcp.orquestrador` lista os servidores remotos (por URL) que o orquestrador recebe além do canal do hub, como a memória do projeto e o gerenciador de issues. Vale para Claude Code, Codex e OpenCode. Servidor local, endereço desta máquina e os nomes `batuta` e `navegador` não entram por essa lista. O dono confere o endereço de cada servidor com `mcp --aprovar-orquestrador` e aprova um por um (`mcp --aprovar-orquestrador <nome> --marca <marca>`); se o endereço mudar depois, o servidor sai até nova aprovação.
 
 ### Corrigido
+- **Falha de ambiente não prende mais a demanda.** O hub perguntava pela saúde do app antes de repetir o estágio, mas o app só fica de pé no e2e: a espera nunca acabava, até bloquear. Agora repete, até 3 vezes, e só espera a máquina livre quando o estágio roda a suíte.
+- **O gerente consegue acompanhar a fase quando o Batuta ou o projeto fica numa pasta com espaço no nome** (como `Área de trabalho`). O comando dele era negado, e a fase seguia sem ninguém para cutucar dev parado. O comando de saúde do app, do testador, tinha a mesma falha e nem trazia o caminho.
+- **A demanda com gerente é entregue sem conflito falso.** O hub não reconhecia como dele a SPEC e as tarefas que grava para cada fase.
+- **O documentador recebe os registros de cada fase.** Na demanda com gerente ele só via os da demanda-mãe, não achava o build e parava.
+- **O procedimento diz como conduzir uma demanda com gerente**, onde ficam os registros de cada fase e como retomar quando uma para.
 - **A prova do teste de aceite não congela mais o hub.** Ela instala dependências e roda a suíte; com várias fases no mesmo processo, os outros agentes ficavam sem resposta até ela acabar.
 - **`docs/bugs.md` do projeto não registra mais queda que não houve.** Um agente que tinha um comando negado, corrigia e entregava na mesma conversa aparecia como se tivesse caído.
 - **A qualidade recebe a pasta dos testes por extenso.** No OpenCode ela gravava na cópia errada do projeto, era negada e refazia.

@@ -14,6 +14,7 @@ import { arqRubrica } from './rodadas.mjs';
 import { traduzirErroGit } from './erros-git.mjs';
 import { timeDoPainel } from './config-origem.mjs';
 import { evento } from './pipeline.mjs';
+import { atualizarBaseLocal } from './base-local.mjs';
 import { commitarDecisoes, unirHistorico } from './historico-docs.mjs';
 import { ehPlanejamentoDaDemanda } from './planejamento-base.mjs';
 
@@ -310,24 +311,6 @@ function baseLimpa(repo, onde, base, slug, ignorar = new Set()) {
       ? `. O ${TEAM} não é o que o painel do Estúdio gravou (mudou à mão ou fora do painel): o dono confere e commita com ${cmdTeam} (ou salva o time de novo pelo painel)${sujos.length > 1 ? ', resolve os outros arquivos' : ''} e roda entregar de novo`
       : '. O dono commita ou guarda (git stash) e roda entregar de novo';
   throw new Error(`a base ${base} está aberta em ${onde} com alterações não commitadas (${lista}): não faço merge por cima${dica}`);
-}
-
-/** Atualiza a referência local da base depois do merge remoto, sem interferir em alterações do usuário. */
-function atualizarBaseLocal(repo, base) {
-  const aviso = (motivo) => ({ base_local: 'nao_atualizada', aviso_base: motivo.slice(0, 240) });
-  try {
-    git(repo, ['fetch', '-q', 'origin', base]);
-    const linhas = (git(repo, ['worktree', 'list', '--porcelain']) || '').split(/\r?\n/);
-    let wt = null;
-    for (let i = 0; i < linhas.length; i++) if (linhas[i] === `branch refs/heads/${base}`) wt = linhas.slice(0, i).reverse().find((l) => l.startsWith('worktree '))?.slice(9);
-    if (wt) {
-      // Arquivo solto ou editado que o merge não toca fica como está. Se o merge fosse escrever por cima dele, o git recusa e nada muda.
-      git(wt, ['merge', '--ff-only', '-q', `origin/${base}`]);
-    } else {
-      git(repo, ['fetch', '-q', 'origin', `${base}:${base}`]);
-    }
-    return { base_local: 'atualizada' };
-  } catch (e) { return aviso(String(e.stderr || e.message || 'falha ao atualizar a base local').trim()); }
 }
 
 // Saída crua (o patch tem de voltar igual), sem depender da configuração de diff do usuário.

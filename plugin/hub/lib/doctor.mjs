@@ -111,7 +111,7 @@ export function avisoLoginCompartilhado({ arquivo = join(codexHomeDoTime(), 'aut
   };
 }
 
-export function doctor({ fix = false } = {}) {
+export function doctor({ fix = false, repo = process.cwd() } = {}) {
   const itens = [];
   const add = (nome, ok, detalhe, obrigatorio = true, acao = null) => itens.push({ nome, ok, detalhe, obrigatorio, acao });
 
@@ -227,11 +227,11 @@ export function doctor({ fix = false } = {}) {
   add('status line nas sessões do agy', temStatus, temStatus ? 'contexto · modelo · esforço · cota · modo' : (cfg.statusLine && !nossa(cfg.statusLine) ? 'você já tem uma status line própria no agy (mantida)' : /\s/.test(script) ? `caminho com espaço (${script}): configure à mão` : 'ausente'), false, temStatus ? null : 'doctor --fix');
 
   // OpenCode: obrigatório só quando o team.json do projeto põe algum papel nele.
-  const team = lerTeam(raizOuPasta(process.cwd()));
+  const team = lerTeam(raizOuPasta(repo));
 
   // Áreas protegidas da visão que não viraram caminho: a trava não vale para elas e o dono precisa saber.
   {
-    const ign = areasIgnoradasDaVisao(lerVisao(raizOuPasta(process.cwd())));
+    const ign = areasIgnoradasDaVisao(lerVisao(raizOuPasta(repo)));
     if (ign.length) add('Áreas protegidas da visão sem efeito', false, avisoAreasIgnoradas(ign), false, 'escreva cada item como caminho ou glob entre crases (ex.: `src/storage/**`); regra que não é caminho vai na seção Arquitetura');
   }
   // Papel no OpenCode ou OpenCode como motor reserva: aí ele é obrigatório.

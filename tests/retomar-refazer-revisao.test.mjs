@@ -69,6 +69,17 @@ test('descarta os gaps da revisão, devolve ao review sem gastar tentativa e reg
   assert.equal(rev.commit_revisado, null);
 });
 
+test('vale também quando a reprovação foi ao arquiteto: os itens dele são descartados e a demanda volta ao review', () => {
+  const { repo, integ, p } = projeto();
+  const commit = git(integ, 'rev-parse', 'HEAD');
+  const q = transicionar(repo, p, TEAM_PADRAO, { resultado: 'fail', motivo: 'reprovada', inicio: 'a', run: 'review-1', commit_revisado: commit, gaps: [{ dono: 'dev-1', descricao: 'módulo fora do pedido', evidencia: 'docs/arquitetura/arquitetura.json:3' }] });
+  assert.equal(q.estagio, 'arquitetura');
+  const r = refazerRevisao(repo, 'd', { motivo: 'o plano pede o módulo' });
+  assert.deepEqual([r.estagio, r.gaps_descartados, r.tentativa_build], ['review', 1, 1]);
+  const d = lerP(repo, 'd');
+  for (const k of ['gaps_arquitetura', 'gaps_aceite', 'volta_dono', 'so_conferir']) assert.equal(d[k], undefined, k);
+});
+
 test('recusa quando a integração mudou desde a revisão, e nada é descartado', () => {
   const { repo, integ, p } = projeto();
   reprovar(repo, p, integ);

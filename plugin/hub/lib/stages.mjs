@@ -17,6 +17,7 @@ import { ehArtefatoDeE2e } from './sobras.mjs';
 const guardarArtefatosDeE2eLista = (wt) => naoRastreados(wt).filter(ehArtefatoDeE2e);
 import { arquivosDasTarefas, criadosNaRaiz, ehSobraMovivel, guardarArtefatosDeE2e, guardarSobras, naoRastreados } from './sobras.mjs';
 import { encerrarProcessosEm } from './processos.mjs';
+import { donoDoGap, respostasDosPapeis, responderItens } from './dono-do-gap.mjs';
 import { origensPermitidas } from './acp.mjs';
 import { foraDoAlcanceDoAgy } from './mcps.mjs';
 import { execucaoDe, familiaDaFalha, limparForaDoAr, loteDoPapel, marcarForaDoAr, modeloDe, motorDe, motorForaDoAr, motorReserva } from './motores.mjs';
@@ -46,7 +47,7 @@ import { objetoSemSegredos, removerArquivoDeSegredos, varrerSegredos } from './s
 import { comTravaDeVerify, comTravaDeVerifyAsync } from './verify-trava.mjs';
 import { ehPedidoDeLogin, resolverConta } from './e2e-conta.mjs';
 import { execucoesDoTester, MOTIVO_SEM_EXECUCAO } from './evidencia-e2e.mjs';
-import { ARQUIVO_ARQUITETURA, atribuirDonos, checarDiff, contextoDoArquiteto, eventoLeiPulada, lerArquitetura } from './arquitetura-lei.mjs';
+import { ARQUIVO_ARQUITETURA, atribuirDonos, checarDiff, contextoDoArquiteto, eventoLeiPulada } from './arquitetura-lei.mjs';
 import { conferirTdd, suiteDeAceite } from './tdd-build.mjs';
 import { estagiosDoEnxame } from './enxame-estagios.mjs';
 import { geradosDe } from './limite-papel.mjs';
@@ -525,7 +526,9 @@ async function construir(repo, p, team, estadoTarefas) {
   const comGap = new Set(gaps.map((g) => g.dono));
   // Na 1a tentativa (ou gap sem dono certo) todos rodam; depois, só os devs com correção pedida.
   // Jogar fora: reprovações seguidas desde o último recomeço → todos recomeçam do commit inicial da demanda.
-  const refazer = !!p.commit_inicial && team.refazer_apos > 0 && p.adw !== 'enxame' && reprovacoesSeguidas(p) >= team.refazer_apos; // a mãe não recomeça do zero: perderia as fases
+  // Correção que não é do dev (arquitetura, teste de aceite) já feita: o hub confere tudo de novo sem acordar dev nenhum.
+  const soConferir = !!p.so_conferir && !gaps.length;
+  const refazer = !soConferir && !!p.commit_inicial && team.refazer_apos > 0 && p.adw !== 'enxame' && reprovacoesSeguidas(p) >= team.refazer_apos; // a mãe não recomeça do zero: perderia as fases
   let headRefazer;
   if (refazer) {
     const reset = refazerIntegracao(c.integracao, p, p.base);
@@ -535,7 +538,7 @@ async function construir(repo, p, team, estadoTarefas) {
     esquecer(repo, p.slug); // jogar fora: as conversas guardadas (devs e reviewer) levariam a abordagem descartada
     anexarJsonl(join(c.runs, 'eventos-hub.jsonl'), { t: agora(), tipo: 'refazer', tentativa: t, reprovacoes: team.refazer_apos, alvo: reset.alvo, base: reset.base });
   }
-  const rodar = refazer || t === 1 || comGap.has('*') || !tarefas.some((x) => comGap.has(`dev-${x.n}`))
+  const rodar = soConferir ? [] : refazer || t === 1 || comGap.has('*') || !tarefas.some((x) => comGap.has(`dev-${x.n}`))
     ? tarefas : tarefas.filter((x) => comGap.has(`dev-${x.n}`));
 
   marcarTarefas(repo, p, Object.fromEntries(rodar.map((x) => [`dev-${x.n}`, { estado: 'trabalhando', rodada: t }])));
@@ -570,7 +573,7 @@ async function construir(repo, p, team, estadoTarefas) {
       const completo = promptDev({ slug: p.slug, n: tar.n, tentativa: t, wt, spec: c.spec, tarefa: fase === null ? tar.texto : tarefaDaFase(tar.texto, plano, fase, agente), gaps: gapsDoDev, orientacao, refazer, licoes, resultado: resultadoArq, fase: fase === null ? null : { n: fase, itens: itensDaFase(plano, fase).filter((i) => i.tipo === 'tarefa' && i.dono === agente) }, reproducao: congelado });
       return {
         papel: 'dev', nome: agente, cwd: wt, runDir, ptyId: `${p.slug}.${rr}.dev-${tar.n}`,
-        prompt: dec.retomar ? promptCorrecao({ itens: itensDaCorrecao(meus), delta, resultado: resultadoArq, reproducao: congelado }) : completo,
+        prompt: dec.retomar ? promptCorrecao({ itens: itensDaCorrecao(meus), delta, resultado: resultadoArq, reproducao: congelado, orientacao }) : completo,
         ...(dec.retomar ? { retomar: dec.retomar, promptNovo: completo } : {}),
         permissoes: { ...permBase(repo, team), escrita: [wt, runDir], mcp: team.mcp.dev || [] },
         watchdog: team.watchdog, ...modeloDe(team, 'dev'),
@@ -584,6 +587,7 @@ async function construir(repo, p, team, estadoTarefas) {
   // W4c: o dono previsto do arquivo é este dev? Vale o plano (donosDoArquivo) e a tabela "Arquivos e donos" da SPEC.
   let arquivosDaSpecDemanda = null;
   const previstoParaODev = (f, n) => {
+    if (donoDoGap({ arquivo: f }, team.qualidade?.pasta) !== 'dev') return false; // a tabela da SPEC também lista o que é do arquiteto
     if (plano && donosDoArquivo(plano, f).includes(`dev-${n}`)) return true;
     if (arquivosDaSpecDemanda === null) { try { arquivosDaSpecDemanda = arquivosDaSpec(readFileSync(c.spec, 'utf8')); } catch { arquivosDaSpecDemanda = []; } }
     return arquivosDaSpecDemanda.some((a) => cruzam(f, a));
@@ -862,9 +866,9 @@ export async function review(repo, p, team) {
   // item em `itens`; o reviewer confere. Só vale a rodada do build que acabou de entregar.
   const motorConformidade = motorDaLente(team, 0, escolhido, disponiveis);
   const decR = reRevisao ? await decidirRetomada(repo, p.slug, team, 'reviewer', { motor: motorConformidade, cwd: c.integracao, confere: (x) => x.rodada === estadoRev.rodada && x.commit === estadoRev.commit_revisado }) : { retomar: null };
-  const respostasDev = reRevisao && team.sessoes?.retomar !== false
+  const respostasDev = { ...(reRevisao ? respostasDosPapeis(p) : {}), ...(reRevisao && team.sessoes?.retomar !== false
     ? Object.fromEntries(Object.entries(lerSessoes(repo, p.slug)).filter(([dev, x]) => /^dev-\d+$/.test(dev) && x.rodada === p.tentativa_build && Array.isArray(x.itens) && x.itens.length).map(([dev, x]) => [dev, x.itens]))
-    : {};
+    : {}) };
   // A lente de arquitetura recebe a seção Arquitetura da visão (VISION.md do checkout principal, escrito pelo dono).
   const arquitetura = lentes.includes('arquitetura') ? lerVisao(repo)?.secoes?.arquitetura || '' : '';
   // E5/T5: a lente de arquitetura é do papel arquiteto e recebe também o JSON da lei e as ADRs.
@@ -1241,46 +1245,67 @@ export async function documentar(repo, p, team) {
 }
 
 // ---------------------------------------------------------------- arquitetura (E5/T5)
+const MAX_RODADAS_ARQUITETURA = 3;
+/** O que voltou para o arquiteto: `volta`, a revisão devolveu o que já estava gravado (só esses itens); senão, a entrega dele não fechou. */
+export const correcaoDaArquitetura = (slug, gaps, volta) => `${volta ? `Voltou para você o que está em docs/arquitetura/ ou docs/adr/ na branch da demanda "${slug}". Só você escreve ali. Corrija só estes itens:` : '\n## Correções pedidas (resolva todas)'}
+${gaps.map((g, i) => `- ${g.item || `G${i + 1}`}${g.evidencia ? ` (${limparTexto(g.evidencia, 200)})` : ''}: ${limparTexto(g.descricao, 800)}`).join('\n')}${volta ? `
+Mantenha o que a SPEC desta demanda pede e tire o que é de outra. Item que não procede: não mude nada por ele e diga por quê no "resumo", a revisão vai ler. O JSON só muda junto de uma ADR (docs/adr/NNNN-<tema>.md) desta branch: se ela ainda não tem, escreva. Não mexa em código, teste nem em outro documento.` : ''}`;
+
 /**
- * Estágio do arquiteto, antes do build, só em demanda cujo plano declara uma ADR. Ele escreve a ADR e o JSON novo na integração
- * (só docs/arquitetura/** e docs/adr/**); o hub commita só isso. O dono aprovou o plano com a ADR declarada; o build seguinte
- * confere o código contra o JSON novo.
+ * Estágio do arquiteto, antes do build, só em demanda cujo plano declara uma ADR, e de novo quando a revisão devolve o que ele escreveu
+ * (dono-do-gap.mjs). Ele escreve a ADR e o JSON na integração (só docs/arquitetura/** e docs/adr/**); o hub commita só isso. O dono
+ * aprovou o plano com a ADR declarada; o build seguinte confere o código contra o JSON novo.
  */
 export async function arquitetura(repo, p, team) {
   const c = caminhos(repo, p.slug);
+  const correcao = p.gaps_arquitetura || [];
+  const volta = !!p.volta_dono;
   const solto = foraDaBranch(c.integracao, p.branch);
   if (solto) return { resultado: 'erro', motivo: solto, inicio: agora() };
   const orientacao = existsSync(c.orientacao) ? readFileSync(c.orientacao, 'utf8') : '';
+  const daSpec = `A SPEC da demanda "${p.slug}" declara uma ADR: a estrutura do projeto muda. Escreva a ADR (docs/adr/NNNN-<tema>.md: contexto, decisão, alternativa descartada e motivo, consequência) e o docs/arquitetura/arquitetura.json novo, juntos, na pasta de trabalho. Mantenha o schema (modulos, permite, ignorar): dependência fora de "permite" é proibida. Só mude os módulos e as dependências que a SPEC pede. Não escreva código nem teste. Liste a ADR em "adrs" e os arquivos em "arquivos".`;
   const a = await agenteUnico(repo, p, team, 'arquiteto', ({ c: cc, resultado }) => promptTecnico('arquiteto', {
     wt: cc.integracao, resultado, orientacao,
     contexto: [cc.spec, 'VISION.md (seção Arquitetura e Princípios)', 'docs/arquitetura/arquitetura.json', 'docs/adr/'],
-    tarefa: `A SPEC da demanda "${p.slug}" declara uma ADR: a estrutura do projeto muda. Escreva a ADR (docs/adr/NNNN-<tema>.md: contexto, decisão, alternativa descartada e motivo, consequência) e o docs/arquitetura/arquitetura.json novo, juntos, na pasta de trabalho. Mantenha o schema (modulos, permite, ignorar): dependência fora de "permite" é proibida. Só mude os módulos e as dependências que a SPEC pede. Não escreva código nem teste. Liste a ADR em "adrs" e os arquivos em "arquivos".`,
+    tarefa: `${volta ? '' : daSpec}${correcao.length ? correcaoDaArquitetura(p.slug, correcao, volta) : ''}`,
   }), { escrita: [join(c.integracao, 'docs', 'arquitetura'), join(c.integracao, 'docs', 'adr')] });
   if (!a.r) return a;
   const doArq = (f) => /^docs\/(arquitetura|adr)\//.test(String(f).replace(/\\/g, '/'));
-  const cm = commitar(c.integracao, `docs(${p.slug}): ADR e arquitetura`, { permitidos: doArq });
+  const cm = commitar(c.integracao, `docs(${p.slug}): ADR e arquitetura`, { permitidos: doArq }); // na correção também: commitDoDono (plano.mjs) acha o arquiteto por este texto
   const adrs = (Array.isArray(a.r.adrs) ? a.r.adrs : []).map((x) => String(x).replace(/\\/g, '/')).filter((x) => /^docs\/adr\/.+\.md$/.test(x) && existsSync(join(c.integracao, x)));
-  const erro = (m) => ({ resultado: 'erro', motivo: `arquiteto bloqueado: ${m}`, inicio: a.inicio, run: a.run });
-  if (cm.alheios?.length) return erro(`escreveu fora de docs/arquitetura e docs/adr (${cm.alheios.slice(0, 5).join(', ')}); só o arquiteto escreve ali e só ali neste estágio`);
-  if (!adrs.length) return erro('sem ADR: a arquitetura só muda por decisão (liste a ADR em "adrs", em docs/adr/*.md)');
-  const lido = existsSync(join(c.integracao, ARQUIVO_ARQUITETURA)) ? lerArquitetura(readFileSync(join(c.integracao, ARQUIVO_ARQUITETURA), 'utf8')) : { ok: false, erro: 'o arquivo não existe' };
-  if (!lido.ok) return erro(`${ARQUIVO_ARQUITETURA} inválido: ${lido.erro}`);
-  return { resultado: 'pass', motivo: `ADR ${adrs.join(', ')} e ${ARQUIVO_ARQUITETURA} gravados${cm.hash ? '' : ' (nada novo a commitar)'}`, inicio: a.inicio, run: a.run };
+  const fecho = { inicio: a.inicio, run: a.run };
+  const bloqueado = (m) => ({ resultado: 'erro', motivo: `arquiteto bloqueado: ${m}`, ...fecho });
+  if (cm.alheios?.length) return bloqueado(`escreveu fora de docs/arquitetura e docs/adr (${cm.alheios.slice(0, 5).join(', ')}); só o arquiteto escreve ali e só ali neste estágio`);
+  // O hub confere a entrega aqui: o que falta volta ao arquiteto na hora, em vez de aparecer no build, onde o dev não pode corrigir.
+  const faltas = [];
+  if (!volta && !adrs.length) faltas.push({ descricao: 'sem ADR: a arquitetura só muda por decisão. Escreva-a em docs/adr/*.md e liste-a em "adrs".' });
+  if (!existsSync(join(c.integracao, ARQUIVO_ARQUITETURA))) faltas.push({ descricao: `${ARQUIVO_ARQUITETURA} não existe: grave-o.` });
+  else faltas.push(...(checarDiff(c.integracao, p.base).gaps || []).filter((g) => donoDoGap(g) === 'arquiteto'));
+  if (faltas.length) {
+    const motivo = faltas.map((g) => g.descricao).join('; ');
+    const antes = falhasSeguidas(p, 'arquitetura');
+    if (antes.length >= MAX_RODADAS_ARQUITETURA - 1) return bloqueado(`a arquitetura não fechou em ${MAX_RODADAS_ARQUITETURA} rodadas: ${[...antes, motivo].map((m, i) => `${i + 1}) ${m}`).join('; ')}`);
+    p.gaps_arquitetura = [...faltas.map((g) => ({ ...g, dono: 'arquiteto', origem: 'hub' })), ...correcao.filter((g) => g.item)];
+    return { resultado: 'fail', motivo: `arquiteto: ${motivo}`, gaps: p.gaps_arquitetura, ...fecho };
+  }
+  if (!volta) return { resultado: 'pass', motivo: `ADR ${adrs.join(', ')} e ${ARQUIVO_ARQUITETURA} gravados${cm.hash ? '' : ' (nada novo a commitar)'}`, ...fecho };
+  responderItens(p, 'arquiteto', correcao, { arquivos: cm.hash ? cm.arquivos : [], resumo: a.r.resumo });
+  return { resultado: 'pass', motivo: `arquitetura corrigida (${correcao.length} item(ns))${cm.hash ? `: ${cm.arquivos.join(', ')}` : ': nada mudou nos arquivos'}`, ...fecho };
 }
 
-// ---------------------------------------------------------------- reproduzir (F7)
-const ehBug = (p) => /^bug(-|$)/.test(p.adw || '');
-
-/** Reproduções seguidas sem prova, contadas no histórico (um erro ou um pass zera: retomar começa limpo). */
-function reproducoesSemProva(p) {
+/** Reprovações seguidas de um estágio que repete com o mesmo papel, contadas no histórico (um erro ou um pass zera: retomar começa limpo). */
+function falhasSeguidas(p, estagio) {
   const falhas = [];
   for (let i = (p.historico || []).length - 1; i >= 0; i--) {
     const h = p.historico[i];
-    if (h.estagio !== 'reproduzir' || h.resultado !== 'fail') break;
+    if (h.estagio !== estagio || h.resultado !== 'fail') break;
     falhas.unshift(h.motivo || 'sem motivo');
   }
   return falhas;
 }
+
+// ---------------------------------------------------------------- reproduzir (F7)
+const ehBug = (p) => /^bug(-|$)/.test(p.adw || '');
 
 /**
  * Estágio dos bugs: o dev escreve o teste que falha pelo motivo do bug e o reporta (reportar_reproducao); o HUB roda o
@@ -1302,7 +1327,7 @@ export async function reproduzir(repo, p, team) {
   const prep = await prepararWorktree(repo, wt, team);
   if (!prep.ok) return { resultado: 'erro', motivo: `infra: ${prep.erro}`, inicio };
   encerrarProcessosEm(wt); // sobra de tentativa anterior segurando arquivos
-  const anteriores = reproducoesSemProva(p);
+  const anteriores = falhasSeguidas(p, 'reproduzir');
   const gaps = p.gaps_reproducao || [];
   // Volta do build (o dev contestou o teste congelado): a prova nova roda contra a base da primeira, de antes da correção.
   // Na integração de agora, já corrigida, o teste novo passaria e não provaria nada.

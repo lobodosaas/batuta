@@ -68,6 +68,16 @@ export function validarArquitetura(obj) {
   return { ok: erros.length === 0, erros };
 }
 
+/**
+ * Módulos presos a arquivos (nenhum caminho com curinga), quando são a maioria. Mudar este JSON pede ADR e o OK do dono: com um módulo
+ * por arquivo, toda função ou tela nova vira mudança de arquitetura e a fábrica para nela. Só a fundação cobra; arquivo antigo segue valendo.
+ */
+export function modulosPorArquivo(arquitetura) {
+  const modulos = Array.isArray(arquitetura?.modulos) ? arquitetura.modulos : [];
+  const presos = modulos.filter((m) => (m.caminhos || []).every((g) => !/[*?{[]/.test(g))).map((m) => m.id);
+  return presos.length >= 3 && presos.length * 2 > modulos.length ? presos : [];
+}
+
 /** Lê e valida o arquivo do projeto: { ok, erros, arquitetura?, existe }. */
 export function lerArquitetura(repo) {
   const arq = arqArquitetura(repo);

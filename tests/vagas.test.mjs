@@ -3,13 +3,14 @@ import './home-temp.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { agentesEmUso, categoriaDe, PRIORIDADE, proximaVaga } from '../plugin/hub/lib/vagas.mjs';
 import { abrirDemanda, abrirNoFilho, executar, hashDoPlano, lerLaco, marcarNaoAbre, passo, statusDoWorktree } from '../plugin/hub/lib/laco.mjs';
 import { arquivosDaSpec, cruzam, itensDaCelula, pausar, sobreposicao } from '../plugin/hub/lib/freios.mjs';
 import { projetoHub } from './projeto-hub.mjs';
+import { hashDoConteudo } from '../plugin/hub/lib/plano.mjs';
 import { lerTeam, TEAM_PADRAO } from '../plugin/hub/lib/pipeline.mjs';
 
 process.env.AGY_SDLC_TESTE = '1'; // libera AGY_SDLC_HUB_BIN (hub falso) neste processo e nos filhos
@@ -382,4 +383,22 @@ test('AGY_SDLC_HUB_BIN só vale em teste (AGY_SDLC_TESTE=1 ou NODE_ENV=test)', a
   process.env.AGY_SDLC_HUB_BIN = hubFalso(tmp, {}); const antes = process.env.AGY_SDLC_TESTE; delete process.env.AGY_SDLC_TESTE;
   try { await abrirNoFilho(repo, 'b', 'T'); } finally { delete process.env.AGY_SDLC_HUB_BIN; process.env.AGY_SDLC_TESTE = antes; }
   assert.equal(existsSync(join(tmp, 'chamadas.txt')), false, 'o hub falso foi ignorado');
+});
+
+// O init de função nova exige a conferência do arquiteto. Recusado uma vez, o laço marcava "não abre" até o plano mudar, e a
+// conferência não muda o plano: a demanda nunca abriria.
+test('laço: função nova espera a conferência do arquiteto e abre assim que ela é feita', async () => {
+  const repo = par(['a/x.js'], ['b/z.js']);
+  mkdirSync(join(repo, 'docs', 'arquitetura'), { recursive: true });
+  writeFileSync(join(repo, 'docs', 'arquitetura', 'arquitetura.json'), JSON.stringify({ schema: 1, modulos: [{ id: 'b', caminhos: ['b/**'] }], permite: [] }));
+  mkdirSync(join(repo, 'docs', 'planos', 'b'), { recursive: true });
+  const html = '<div class="phase" data-status="approved">plano</div>';
+  writeFileSync(join(repo, 'docs', 'planos', 'b', 'plano.html'), html);
+  assert.deepEqual(abrem(repo), [], 'sem conferência o laço nem tenta');
+  const tmp = mkdtempSync(join(tmpdir(), 'agy-hf-'));
+  process.env.AGY_SDLC_HUB_BIN = hubFalso(tmp, { initCodigo: 1, initErro: 'o arquiteto ainda não conferiu este plano contra a arquitetura do projeto' });
+  try { await abrirNoFilho(repo, 'b', 'T'); } finally { delete process.env.AGY_SDLC_HUB_BIN; }
+  assert.deepEqual(lerLaco(repo).naoAbre, {}, 'a recusa passa sem o plano mudar');
+  appendFileSync(join(repo, '.agy-sdlc', 'eventos.jsonl'), `${JSON.stringify({ tipo: 'plano_conferido', slug: 'b', ok: true, plano: hashDoConteudo(html) })}\n`);
+  assert.deepEqual(abrem(repo), ['b']);
 });

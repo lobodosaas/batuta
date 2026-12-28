@@ -2,12 +2,15 @@
 import './home-temp.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { conferirPlanoRodando, errosDoArquivoDeStories, faltaConferencia, rodarStoriesProduto } from '../plugin/hub/lib/plano-papeis.mjs';
 import { decidir } from '../plugin/hub/lib/policy.mjs';
 import { lerJsonl } from '../plugin/hub/lib/util.mjs';
+import { validarObjeto } from '../plugin/hub/lib/resultado.mjs';
+import { PROVAS } from '../plugin/hub/lib/stories.mjs';
 
 const STORIES_OK = '# Stories\n\n## S1 — Cadastrar\n- A1 [prova: teste] enviar nome -> pessoa criada\n- A2 [prova: tela] abrir a lista -> pessoa aparece\n';
 const arquivoStories = (repo) => join(repo, 'specs', 'cad', 'stories', 'stories.md');
@@ -153,4 +156,52 @@ test('init: função nova só abre com este plano conferido pelo arquiteto', asy
   writeFileSync(join(repo, 'docs', 'planos', 'cad', 'plano.html'), plano('src/b.mjs'));
   assert.match(faltaConferencia(repo, 'cad', 'feature'), /mudou depois/);
   assert.equal(faltaConferencia(repoCom(), 'cad', 'feature'), null, 'projeto sem arquitetura.json segue como era');
+});
+
+test('conferência: marca de aprovação não pede outra; sem veredito, ou com o plano trocado no meio, não aprova', async () => {
+  const repo = repoCom({ arquitetura: true });
+  const arq = join(repo, 'docs', 'planos', 'cad', 'plano.html');
+  const aprova = () => ({ ok: true, resultado: { status: 'ok', veredito: 'aprovado', gaps: [], resumo: 'r' } });
+  await conferirPlanoRodando(repo, {}, 'cad', falso(aprova));
+  writeFileSync(arq, plano().replace('data-status="draft"', 'data-status="approved"'));
+  assert.equal(faltaConferencia(repo, 'cad', 'feature'), null, 'o dono aprovou as fases: é o mesmo plano');
+  const mudo = await conferirPlanoRodando(repo, {}, 'cad', falso(() => ({ ok: true, resultado: { status: 'ok', resumo: 'parece bom' } })));
+  assert.equal(mudo.ok, false); assert.match(mudo.erro, /não deu veredito/);
+  assert.match(faltaConferencia(repo, 'cad', 'feature'), /não aprovou/);
+  const trocado = await conferirPlanoRodando(repo, {}, 'cad', falso(() => { writeFileSync(arq, plano('src/outro.mjs')); return aprova(); }));
+  assert.equal(trocado.ok, false); assert.match(trocado.erro, /mudou enquanto/);
+});
+
+test('projeto com arquitetura: função nova sem plano.html não abre', () => {
+  const repo = repoCom({ arquitetura: true });
+  assert.match(faltaConferencia(repo, 'outra', 'feature'), /falta o plano .*docs\/planos\/outra\/plano\.html/);
+  assert.equal(faltaConferencia(repo, 'outra', 'bug'), null);
+});
+
+// O prompt do produto e o plano aceitam `regressao`; o arquivo de stories e a entrega recusavam.
+test('stories: critério de preservação (regressao) é uma forma de prova válida', () => {
+  const s = '## S1 — x\n- A1 [prova: teste] a -> b\n- A2 [prova: regressao] os defaults continuam iguais\n- A3 [prova: regressão] idem\n';
+  assert.deepEqual(errosDoArquivoDeStories(s), []);
+  assert.match(errosDoArquivoDeStories('- A1 [prova: olho] a -> b')[0], /teste, tela, regressao/);
+  const r = (prova) => validarObjeto({ papel: 'produto', status: 'ok', arquivos: [], stories: [{ id: 'S1', aceite: [{ id: 'A1', criterio: 'c', prova }] }] }, 'produto');
+  for (const p of PROVAS) assert.equal(r(p).ok, true, p);
+  assert.match(r('olho').motivo, /prova do aceite deve ser teste, tela, regressao/);
+});
+
+test('o arquiteto sabe o que não é mudança de estrutura, e que o teste de aceite não é do plano', async () => {
+  const { chamadas, executar } = falso(() => ({ ok: false, erro: 'x' }));
+  await conferirPlanoRodando(repoCom({ arquitetura: true }), {}, 'cad', { executar });
+  assert.match(chamadas[0].prompt, /mais uma função, tela, rota ou componente\), não é mudança de estrutura/);
+  assert.match(chamadas[0].prompt, /testes de aceite são do papel qualidade/);
+});
+
+test('plano --rodar respeita a parada geral do dono', () => {
+  const repo = repoCom({ arquitetura: true });
+  execFileSync('git', ['init', '-q'], { cwd: repo, windowsHide: true });
+  writeFileSync(join(repo, '.agy-sdlc', 'parada.json'), JSON.stringify({ desde: new Date().toISOString(), modo: 'imediata', motivo: 'teste' }));
+  const hub = join(import.meta.dirname, '..', 'plugin', 'hub', 'agy-hub.mjs');
+  for (const acao of ['stories', 'conferir']) {
+    const r = spawnSync(process.execPath, [hub, 'plano', acao, 'cad', '--rodar', '--repo', repo], { cwd: repo, encoding: 'utf8', windowsHide: true, timeout: 30000 });
+    assert.match(r.stdout, /"ok":false.*parada geral/, `${acao}: ${r.stdout}${r.stderr}`);
+  }
 });

@@ -155,7 +155,7 @@ async function prompt(sid, texto) {
     if (cmd) s.hubCmd = { hub: cmd[1], mae: cmd[2], fase: cmd[3], repo: cmd[4] };
     s.conflitos = [...(texto.split('Arquivos em conflito:')[1] || '').matchAll(/^- (.+)$/gm)].map((m) => m[1].trim());
   }
-  else if (/^# (Produto|Arquiteto|Qualidade)\b/m.test(texto)) papel = extrair(texto, /^# (Produto|Arquiteto|Qualidade)\b/m).toLowerCase(); // T2: papéis de decisão
+  else if (/^# (Produto|Arquiteto|Qualidade)\b/m.test(texto)) { papel = extrair(texto, /^# (Produto|Arquiteto|Qualidade)\b/m).toLowerCase(); s.wt = extrair(texto, /^Pasta de trabalho: ([^\n]+)/m); } // T2: papéis de decisão
   else if (/^# Batedor/m.test(texto)) { papel = 'batedor'; s.area = extrair(texto, /^# Batedor \(área: ([^)]+)\)/m); contar(`batedor:${s.area}`); }
   s.papel = papel;
   gravarHist(sid, s);
@@ -237,6 +237,8 @@ async function prompt(sid, texto) {
     if (c && !c.sem_chamar && servidorBatuta) await entregarPeloCanal(sid, servidorBatuta, 'reportar_reproducao', cenario, null, { teste: c.teste ?? c.arquivo, comando: c.comando });
   }
   if (papel === 'gerente') await comportamentoDoGerente(sid, s);
+  // Papel de decisão que grava o arquivo dele: cenario.escrever = { arquiteto: [{ arquivo, conteudo }, ...] }, um por vez (a última vale para as seguintes).
+  if (cenario.escrever?.[papel] && s.wt) { const l = cenario.escrever[papel]; const a = l[contar(`escrever:${papel}`) - 1] ?? l.at(-1); if (a) { mkdirSync(dirname(join(s.wt, a.arquivo)), { recursive: true }); writeFileSync(join(s.wt, a.arquivo), a.conteudo); } }
   if (cenario.demora_lente_ms?.[s.lente]) await new Promise((r) => setTimeout(r, cenario.demora_lente_ms[s.lente]));
   if (cenario.demora_dev_ms && papel === 'dev' && /^# Tarefa de dev/m.test(texto)) await new Promise((r) => setTimeout(r, cenario.demora_dev_ms));
   const pular = (papel === 'reviewer' && cenario.sem_resultado_reviewer && (cenario.sem_resultado_tudo || !/Falta o resultado/.test(texto))) || (['tester', 'dev'].includes(papel) && s.mudo) || (papel === 'reviewer' && s.lente && s.mudo) || (papel === 'dev' && cenario.mudo_dev);

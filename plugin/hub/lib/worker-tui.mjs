@@ -298,6 +298,8 @@ async function rodarSessaoTui(o, estudio, info) {
       return 'novo';
     }
   };
+  /** Um menu aberto (confiança da pasta, pergunta): Enter ali confirmaria a opção marcada. */
+  const telaDeMenu = (t) => !!harness && [TELA[motor].confianca, TELA[motor].pergunta].some((re) => re.test(String(t || '').slice(-1500)));
   const colar = async (texto) => {
     await api('/api/pty/escrever', { id: ptyId, dados: `\x1b[200~${texto}\x1b[201~` });
     await dormir(700);
@@ -345,7 +347,7 @@ async function rodarSessaoTui(o, estudio, info) {
     gravarJson(arqReabrir(h.cfg), { motor, cwd, env: h.env, args: sessao.sessionId ? h.args(true, sessao.sessionId) : null }, { privado: true });
     const fim = Date.now() + (wd.abrir_s || 90) * 1000;
     let confiou = 0;
-    let caixaDesde = 0; let acenou = false;
+    let caixaDesde = 0; let acenou = false; let enterEm = 0; let enters = 0;
     while (Date.now() < fim) {
       const t = await tela();
       if (!t.vivo && t.fim) throw new Error(`a TUI do ${INFO_MOTORES[motor].nome} saiu ao abrir (código ${t.codigo})`);
@@ -358,6 +360,13 @@ async function rodarSessaoTui(o, estudio, info) {
           acenou = true;
           await api('/api/pty/escrever', { id: ptyId, dados: `\x1b[200~${ACENO}\x1b[201~` }).catch(() => {});
           await dormir(700);
+          await api('/api/pty/escrever', { id: ptyId, dados: '\r' }).catch(() => {});
+          enterEm = Date.now();
+        } else if (acenou && inicios().length === antes && enters < 8 && Date.now() - enterEm > 4000 && !telaDeMenu(t.tela)) {
+          // O SessionStart vem assim que o aceno entra. Sem ele, o Enter chegou com o Codex ainda desenhando a abertura e se perdeu:
+          // o texto fica na caixa. Só o Enter de novo; texto que nem na caixa está volta inteiro.
+          enters++; enterEm = Date.now();
+          if (!String(t.tela || '').replace(/\s+/g, '').includes(ACENO.replace(/\s+/g, ''))) { await api('/api/pty/escrever', { id: ptyId, dados: `\x1b[200~${ACENO}\x1b[201~` }).catch(() => {}); await dormir(700); }
           await api('/api/pty/escrever', { id: ptyId, dados: '\r' }).catch(() => {});
         }
       }
@@ -453,6 +462,8 @@ async function rodarSessaoTui(o, estudio, info) {
     for (let i = 0; i < 20; i++) {
       await dormir(1000);
       if (transcript().filter((s) => s.type === 'USER_INPUT').length > antes) { anexarJsonl(eventos, { tipo: 'passo', ferramenta: 'prompt', titulo: rotulo, status: 'completed' }); return true; }
+      // Claude Code e Codex avisam na hora que a mensagem entra: cinco segundos sem aviso é Enter perdido.
+      if (harness && i % 5 === 4 && i < 19 && !telaDeMenu((await tela()).tela)) await api('/api/pty/escrever', { id: ptyId, dados: '\r' }).catch(() => {});
     }
     if (!(await pedidoAberto())) await api('/api/pty/escrever', { id: ptyId, dados: '\r' }).catch(() => {}); // Enter de novo, caso o colar tenha ficado na caixa; com pedido de permissão aberto ele aprovaria o comando
     return false;

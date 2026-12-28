@@ -115,7 +115,7 @@ function analisarAreas(visao) {
   const ignoradas = [];
   for (const bruta of String(visao?.secoes?.protegidas || '').split('\n')) {
     const linha = bruta.replace(/^\s*(?:[-*+]|\d+[.)])\s+/, '').trim();
-    if (!linha || /^nenhuma\b/i.test(linha)) continue; // "nenhuma por enquanto": o projeto não protege nada
+    if (!linha || /^nenhuma(?:\s+(?:por\s+(?:enquanto|ora)|no\s+momento|ainda))?\s*[.;]?$/i.test(linha)) continue; // a linha inteira: o projeto não protege nada
     const tema = temaDe(linha.replace(/`/g, ''));
     if (tema) { areas.push(...TEMAS[tema]); continue; }
     const crases = [...linha.matchAll(/`([^`]+)`/g)].map((m) => m[1].trim());

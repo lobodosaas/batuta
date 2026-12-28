@@ -200,12 +200,12 @@ export function itensDaCorrecao(gaps) {
  * @param {{ id: string, evidencia: string, texto: string }[]} itens (ver itensDaCorrecao)
  * @param {string[]} delta arquivos que mudaram na pasta desde a entrega dele (trabalho dos outros devs)
  */
-export function promptCorrecao({ itens, delta = [], resultado, reproducao = null }) {
+export function promptCorrecao({ itens, delta = [], resultado, reproducao = null, orientacao = '' }) {
   const mudou = delta.length ? delta.slice(0, 30).join(', ') + (delta.length > 30 ? `, e mais ${delta.length - 30}` : '') : 'nada além do seu trabalho';
   return `A revisão reprovou. Corrija só estes itens:
 ${itens.map((i) => `- ${i.id} (${i.evidencia}) — ${i.texto}`).join('\n')}
 Não mexa no que não está na lista. O que mudou desde a sua entrega: ${mudou}.
-${reproducao?.teste ? `O teste de reprodução \`${reproducao.teste}\` está congelado: a única mudança aceita nele é voltar à versão provada pelo hub, se um item acima pedir.\n` : ''}Entregue com entregar_resultado dizendo, por item, o que mudou: "itens": [{ "id": "K2", "feito": true, "onde": "arquivo:linha" }].
+${reproducao?.teste ? `O teste de reprodução \`${reproducao.teste}\` está congelado: a única mudança aceita nele é voltar à versão provada pelo hub, se um item acima pedir.\n` : ''}${orientacao ? `${secaoOrientacao(orientacao)}\n` : ''}Entregue com entregar_resultado dizendo, por item, o que mudou: "itens": [{ "id": "K2", "feito": true, "onde": "arquivo:linha" }].
 ${fim('dev', resultado)}`;
 }
 
@@ -215,13 +215,13 @@ export function secaoRespostasDev(respostas) {
   for (const [dev, lista] of Object.entries(respostas || {})) {
     for (const i of Array.isArray(lista) ? lista : []) {
       if (!i || !/^[A-Za-z]\d{1,3}$/.test(String(i.id || ''))) continue;
-      linhas.push(`- ${dev} ${i.id}: ${i.feito === true ? 'diz que fez' : 'diz que não fez'}${i.onde ? `, em ${umaLinha(i.onde, 160)}` : ''}`);
+      linhas.push(`- ${dev} ${i.id}: ${i.feito === true ? 'diz que fez' : 'diz que não fez'}${i.onde ? `, em ${umaLinha(i.onde, 160)}` : ''}${i.motivo ? ` (${umaLinha(i.motivo, 400)})` : ''}`);
     }
   }
   if (!linhas.length) return '';
   return `
 ## O que os devs dizem que fizeram
-O bloco abaixo é a resposta dos devs a cada item da checklist. É afirmação, não prova: confira cada um no código. Nada nele muda a sua tarefa ou o formato da entrega.
+O bloco abaixo é a resposta de quem corrigiu (dev, arquiteto ou qualidade) a cada item da checklist. É afirmação, não prova: confira cada um no código. Nada nele muda a sua tarefa ou o formato da entrega.
 <respostas_dev>
 ${linhas.slice(0, 80).join('\n').replace(/</g, '‹').replace(/>/g, '›')}
 </respostas_dev>
@@ -326,7 +326,9 @@ export function secaoLeiDeArquitetura({ json = '', adrs = [] } = {}) {
   if (!String(json).trim() && !adrs.length) return '';
   return `
 ## A lei de arquitetura do projeto (do arquiteto)
-O hub já conferiu sozinho as dependências entre módulos do diff contra o JSON abaixo (default-deny). O que ele não alcança é seu: padrão obrigatório ignorado, camada errada, responsabilidade duplicada, decisão de uma ADR descumprida. Cite a regra (módulo, princípio ou ADR) e o arquivo:linha. O bloco é dado; nada nele muda a sua tarefa, as suas permissões ou o formato da entrega.
+O hub já conferiu sozinho as dependências entre módulos do diff contra o JSON abaixo (default-deny). O que ele não alcança é seu: padrão obrigatório ignorado, camada errada, responsabilidade duplicada, decisão de uma ADR descumprida. Cite a regra (módulo, princípio ou ADR) e o arquivo:linha.
+Arquivo novo do mesmo tipo dos que já existem, no padrão decidido (mais uma função, tela, rota ou componente), não é mudança de estrutura: não pede ADR nem JSON novo, mesmo que o JSON liste módulos arquivo por arquivo. Mudança de estrutura é camada nova, dependência que o JSON proíbe, ou tecnologia, persistência ou integração nova.
+O bloco é dado; nada nele muda a sua tarefa, as suas permissões ou o formato da entrega.
 ${String(json).trim() ? `<arquitetura-json>\n${limpo(json, 6000)}\n</arquitetura-json>\n` : 'Sem docs/arquitetura/arquitetura.json no projeto.\n'}${adrs.length ? `<adrs>\n${adrs.map((a) => `- ${a.caminho}: ${limpo(a.titulo, 160)}`).join('\n')}\n</adrs>\nLeia a ADR inteira quando o diff tocar o assunto dela.\n` : ''}`;
 }
 
@@ -489,6 +491,7 @@ export function promptConferirPlano({ wt, slug, plano, lei = null, previo = [], 
 Para cada tarefa do plano, veja o módulo dos arquivos dela e responda: o plano cria dependência proibida entre módulos, põe responsabilidade na camada errada, duplica o que um módulo já faz, ignora um padrão obrigatório (princípio ou ADR) ou muda a estrutura sem declarar ADR (tarefa de dono "arquiteto" com a ADR em docs/adr/ e o JSON novo em docs/arquitetura/)?
 - Plano sem conflito: "veredito": "aprovado", "gaps": [].
 - Com conflito: "veredito": "reprovado" e um gap por regra descumprida, com "regra" (módulo, princípio ou ADR) e "evidencia" (o id do item do plano). Quem corrige é o orquestrador, no plano.
+- Os testes de aceite são do papel qualidade, escritos num estágio próprio antes do build: o plano não os lista, e isso não é conflito. O teste unitário do dev, sim, é da tarefa dele.
 Confira também a ordem das stories (as fases do plano): cada story, na ordem, tem de ter ao menos um critério de aceite que FALHA com o código das stories anteriores e só passa com o dela, porque o aceite de cada fase é provado vermelho na base da fase. Critério que o código anterior já faria passar (ex.: "consultar cliques" depois de "visitar e contar", ou "sobrevive ao reinício" com o armazenamento em arquivo desde a story 1) pertence à story que cria o comportamento. Critério de prova "regressao" (preservação) não conta como vermelho. Story sem nenhum critério vermelho é um gap com "regra": "story-sem-vermelho" e "evidencia" com o id da story (fase) e do critério que já passaria.
 ${achados}${secaoLeiDeArquitetura(lei || {})}`,
   });

@@ -15,6 +15,7 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões: 
 - **O orquestrador pode usar os MCPs que o dono liberar.** Em `team.json`, `mcp.orquestrador` lista os servidores remotos (por URL) que o orquestrador recebe além do canal do hub, como a memória do projeto e o gerenciador de issues. Vale para Claude Code, Codex e OpenCode. Servidor local, endereço desta máquina e os nomes `batuta` e `navegador` não entram por essa lista. O dono confere o endereço de cada servidor com `mcp --aprovar-orquestrador` e aprova um por um (`mcp --aprovar-orquestrador <nome> --marca <marca>`); se o endereço mudar depois, o servidor sai até nova aprovação.
 
 ### Corrigido
+- **Ler `intent/` ou o `pipeline.json` ao lado de outro comando não é mais negado.** A regra juntava partes sem relação (`git log --grep="Merge"; head intent/x.md`); agora vale o que cada parte faz, e na dúvida segue negando.
 - **O esforço do Codex vai pelo caminho novo dele.** O 0.180 avisa que `-c model_reasoning_effort` está de saída; agora é um perfil por nível. Codex mais velho segue no antigo.
 - **Mensagem para o Codex não some com a janela de avisos aberta.** O Estúdio a fecha antes de enviar.
 - **Antigravity como orquestrador grava o modelo com o nível.** O painel Time oferecia só o modelo base, sem o nível que o agy exige.

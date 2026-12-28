@@ -96,7 +96,7 @@ export function comandosEmPosicao(comando, fundo = 0) {
 
 // Na .agy-sdlc fora dos worktrees vale uma lista de permitidos: só leitores, navegação e o próprio hub.
 // Sem less e more (abrem shell e editor por dentro). rg só sem --pre/--pre-glob (rodam um programa em cada arquivo).
-const LEITORES = new Set('cat type get-content gc ls dir get-childitem gci grep rg findstr select-string sls head tail jq wc echo convertfrom-json true :'.split(' '));
+const LEITORES = new Set('cat type get-content gc ls dir get-childitem gci grep rg findstr select-string sls head tail jq wc cut echo convertfrom-json true :'.split(' '));
 // true e : são inofensivos só como comando simples, sem argumento nem redirecionamento.
 const INERTES = new Set(['true', ':']);
 const leitor = (c) => (LEITORES.has(c.nome) && !(INERTES.has(c.nome) && c.t.length > 1) && !(c.nome === 'rg' && c.t.some((x) => /^--pre(-glob)?(=|$)/i.test(x))));
@@ -342,6 +342,34 @@ export function normalizarRota(comando) {
 }
 
 /**
+ * O comando com os separadores de dentro das aspas trocados por espaço, ou null quando não dá para saber onde cada parte termina: aspas abertas,
+ * barra invertida e aspas curvas (cada shell lê de um jeito), comentário, subshell, `$` fora de aspas simples (leva valor de uma parte para outra).
+ */
+function semSeparadorCitado(comando) {
+  let saida = ''; let aspa = '';
+  for (let i = 0; i < comando.length; i++) {
+    const c = comando[i];
+    if (/[\u2018-\u201f`]/.test(c) || (aspa !== "'" && c === '$') || (aspa === '"' && c === '\\' && comando[i + 1] === '"')) return null;
+    if (aspa) { if (c === aspa) aspa = ''; saida += /[;&|(){}<>\n]/.test(c) ? ' ' : c; continue; }
+    if (/[\\#(){}@]/.test(c)) return null;
+    if (c === '"' || c === "'") aspa = c;
+    saida += c;
+  }
+  return aspa ? null : saida;
+}
+/**
+ * Comando composto em que só leitores tocam no que `cita` reconhece, e o resto roda à parte (`git log --grep="Merge"; head intent/x.md`)?
+ * Cada parte vai até `;`, `&`, `&&`, `||` ou quebra de linha; o cano fica dentro dela. Na dúvida, false: vale a regra do comando inteiro.
+ */
+function leituraSeparada(comando, cita) {
+  const limpo = semSeparadorCitado(comando)?.replace(/\d*>&\d+/g, ' ').replace(/\d*>>?\s*\/dev\/null(?=\s|[;&|]|$)/g, ' ');
+  if (!limpo || /[<>]/.test(limpo) || comVariavel(limpo) || verbosEmComando(limpo).length || ENVELOPES.some(([re]) => re.test(comando))) return false;
+  const partes = limpo.split(/&&|\|\||[;&\n]/).filter((p) => p.trim());
+  const citam = partes.filter((p) => cita(p) || cita(p.replace(/["'+\s]/g, '')));
+  return citam.length > 0 && citam.every((p) => comandosEmPosicao(p).every((c) => leitor(c) || gitLeitor(c)));
+}
+
+/**
  * Motivo para negar o comando ao orquestrador, ou null.
  */
 export function comandoDoDono(comando, { pastasWt = [], cwdRel = '' } = {}) {
@@ -372,7 +400,7 @@ export function comandoDoDono(comando, { pastasWt = [], cwdRel = '' } = {}) {
   if (ARQ_HUB_SPECS.test(cmd) || ARQ_HUB_SPECS.test(cmd.replace(/["'`+\s]/g, ''))) {
     const envelope = ENVELOPES.find(([re]) => re.test(cmd));
     const estranho = comandosEmPosicao(cmd).find((c) => !leitor(c) && !gitLeitor(c) && !NAVEGA.has(c.nome) && !ehHub(c));
-    if (envelope || estranho || alvos.some((a) => ARQ_HUB_SPECS.test(a)) || comVariavel(cmd)) return 'pipeline.json, revisao.json e rubrica-revisao.md são do hub (estado da demanda, checklist e teto da revisão): pelo shell, só se leem (cat, type, Get-Content, jq).';
+    if ((envelope || estranho || alvos.some((a) => ARQ_HUB_SPECS.test(a)) || comVariavel(cmd)) && !leituraSeparada(cmd, (p) => ARQ_HUB_SPECS.test(p))) return 'pipeline.json, revisao.json e rubrica-revisao.md são do hub (estado da demanda, checklist e teto da revisão): pelo shell, só se leem (cat, type, Get-Content, jq).';
   }
   const pastaSpecs = pastaDaDemanda(cmd);
   if (pastaSpecs) return pastaSpecs;
@@ -439,7 +467,7 @@ export function comandoDoDono(comando, { pastasWt = [], cwdRel = '' } = {}) {
   // Entrar na pasta: o destino do cd, com os `..` resolvidos, é intent/ ou algo abaixo dela (`cd intent/..` volta à raiz).
   const ENTRA = [...cmd.matchAll(/(?:^|[;&|(\s])(?:cd|pushd|set-location|sl|chdir)\s+["']?([^\s;&|"')]+)/gi)].some((m) => /^intent(\/|$)/i.test(normalizar(m[1])));
   if (ENTRA) return 'intent/ não se edita pelo shell (nem entrando na pasta): use Edit/Write. Intent com Origem/Sugestão só o dono aprova (Estúdio → Batedor → Aprovar).';
-  if (INTENT.test(fora) && (INLINE.test(cmd) || /\[[\w.]+\]::/.test(cmd) || /\bgit\b[^;&|\n]*\b(apply|am|merge)\b/i.test(cmd))) {
+  if (INTENT.test(fora) && !leituraSeparada(cmd, (p) => INTENT.test(` ${p}`)) && (INLINE.test(cmd) || /\[[\w.]+\]::/.test(cmd) || /\bgit\b[^;&|\n]*\b(apply|am|merge)\b/i.test(cmd))) {
     return 'intent/ não se grava pelo shell (código inline, [Tipo]::, git apply/am/merge): use Edit/Write. Intent com Origem/Sugestão só o dono aprova (Estúdio → Batedor → Aprovar).';
   }
   if (INTENT.test(fora) && (verbos.length || alvos.some((a) => INTENT.test(` ${a}`)) || ENVELOPES.some(([re, nome]) => /-i|reescreve/.test(nome) && re.test(cmd)))) {

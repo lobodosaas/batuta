@@ -98,7 +98,7 @@ function codigoJs(codigo, alvo) {
   let lidas = 0;
   for (const m of codigo.matchAll(new RegExp(`\\b(?:${ESCRITAS_JS})\\s*\\(\\s*(['"\`])((?:(?!\\1)[^\\\\$])*)\\1`, 'g'))) { alvo(m[2]); lidas++; }
   if (todas > lidas) return 'o código escreve arquivo com o caminho montado';
-  if (/\b(?:child_process|spawn|spawnSync|exec|execSync|execFile|execFileSync|fork|eval|Function)\b|\bimport\s*\(/.test(codigo)) return 'o código chama processo, eval ou import dinâmico';
+  if (/\b(?:child_process|spawn|spawnSync|exec|execSync|execFile|execFileSync|fork|eval|Function)\b|\bimport\s*\((?!\s*(['"])\.{1,2}\/[\w./-]+\1\s*\))/.test(codigo)) return 'o código chama processo, eval ou import dinâmico';
   if (/\b(?:openSync|open)\s*\(/.test(codigo) && /['"`](?:w|a|wx|ax|r\+|w\+|a\+)['"`]/.test(codigo)) return 'o código abre arquivo para escrita';
   return null;
 }

@@ -406,7 +406,8 @@ export async function executarNoMotor(repo, team, o) {
   return rodarAgente(o);
 }
 // qualidadePasta (E5/T7): a política nega escrita nela a quem não é o papel qualidade; o caminho vem do team.json do projeto.
-const permBase = (repo, team) => ({ leitura: [repo], rede: team.rede_permitida, docker: team.docker === true, gerados: geradosDe(team), ...(qualidadeDoTeam(team) ? { qualidadePasta: qualidadeDoTeam(team).pasta } : {}) });
+// O worktree do agente pode ficar ao lado do projeto (team.wt_dir): quem só lê, como o reviewer, também precisa abrir o código que está nele.
+const permBase = (repo, team) => ({ leitura: [repo, raizWorktrees(repo)], rede: team.rede_permitida, docker: team.docker === true, gerados: geradosDe(team), ...(qualidadeDoTeam(team) ? { qualidadePasta: qualidadeDoTeam(team).pasta } : {}) });
 
 // Falhas de infraestrutura que valem repetir o mesmo agente numa sessão nova: ele terminou sem resultado.json
 // válido, caiu além do teto, travou, não retomou ou nem abriu. Fora daqui: api do modelo (já tem reserva e

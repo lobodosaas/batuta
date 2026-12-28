@@ -3,6 +3,7 @@
 // Barreira sobre o texto, não sandbox: script e código inline (`node -e`, `python -c`) e valor que só o shell sabe seguem passando.
 import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { saidaDoHarness } from './shell-texto.mjs';
 import { dentro } from './util.mjs';
 
 const LEITORES = new Set(['cat', 'head', 'tail', 'less', 'more', 'nl', 'tac', 'sed', 'awk', 'grep', 'egrep', 'fgrep', 'rg', 'jq', 'cut', 'sort', 'diff', 'xxd', 'od', 'strings', 'base64', 'cp', 'tar', 'zip', 'rsync', 'bat',
@@ -32,7 +33,7 @@ function procurar(comando, ctx) {
     if (!p || /^[a-z][\w+.-]*:\/\//i.test(p) || /[$`]/.test(p)) return null; // URL, ou valor que só o shell sabe
     if (!/[\\/]|^\.\.$/.test(p) && livre(base)) return null; // nome solto é arquivo da pasta atual
     const abs = resolve(base, p);
-    if (livre(abs)) return null;
+    if (livre(abs) || saidaDoHarness(abs, ctx.agente, casa)) return null;
     if (dentro(abs, temp)) return abs.slice(resolve(temp).length + 1).includes('/') ? abs : null; // arquivo solto na pasta temporária (log do próprio agente) passa
     return dentro(abs, casa) || (varre && dentro(casa, abs)) ? abs : null;
   };
@@ -85,5 +86,5 @@ function procurar(comando, ctx) {
 
 /** Primeiro caminho que o comando lê fora de `areas`, ou null. Só olha a casa do usuário e a pasta temporária: `/usr`, `/etc` seguem livres. */
 export function leituraFora(cmd, { areas = [], cwd = process.cwd(), casa = homedir(), temp = tmpdir() } = {}) {
-  return procurar(cmd, { livres: [...areas, cwd, join(casa, '.npm', '_logs')].filter(Boolean), base: cwd, casa, temp, vars: new Map(), fundo: 0 });
+  return procurar(cmd, { livres: [...areas, cwd, join(casa, '.npm', '_logs')].filter(Boolean), base: cwd, agente: cwd, casa, temp, vars: new Map(), fundo: 0 });
 }

@@ -2,6 +2,9 @@
 // (hooks/dono.mjs para o orquestrador, policy.mjs para os agentes) confere também esta forma, porque aspas e barra no
 // meio da palavra (`git pu""sh`, `--con'f'irmado`, `r\m`) não mudam o que o shell executa.
 
+import { neutralizar } from '../../hooks/partes.mjs';
+import { semHereDoc } from './shell-texto.mjs';
+
 /**
  * Continuação de linha some, aspas somem e a barra invertida antes de letra some. Aspas que agrupavam palavras também
  * somem: o texto fica mais estrito (casa mais), nunca menos. Não resolve variável, substituição nem eval: isso quem
@@ -39,7 +42,9 @@ export function indirecaoDeAgente(comando) {
   const norm = normalizarShell(cru);
   for (const re of SEMPRE) if (re.test(cru) || re.test(norm)) return 'eval-ou-base64-ou-pipe-em-shell';
   if (/\bxargs\b/i.test(norm) && SENSIVEL.test(norm.slice(norm.search(/\bxargs\b/i)))) return 'xargs-com-comando-sensivel';
-  for (const texto of new Set([cru, norm])) {
+  // O que está entre aspas simples ou no corpo de um arquivo gravado (`cat > a.ts <<'E'`) não é comando nem variável do shell.
+  const limpo = neutralizar(semHereDoc(cru), { semDolar: true });
+  for (const texto of new Set(limpo === null ? [cru, norm] : [limpo, normalizarShell(limpo)])) {
     for (const trecho of texto.split(/&&|\|\||[;&|\n]/)) {
       const t = trecho.trim().replace(/\$\?/g, '');
       if (!/[$`]/.test(t)) continue;

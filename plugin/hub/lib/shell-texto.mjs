@@ -5,7 +5,7 @@ import { emPartes, neutralizar } from '../../hooks/partes.mjs';
 import { NOME_ESPECIAL } from './shell-destinos.mjs';
 
 // Delimitador que é uma palavra inteira (`<<E-x` e `<<E"x"` têm outro nome), fechado como o bash fecha: sozinho na linha, com tab na frente só em `<<-`.
-const HEREDOC = /<<(-?)[ \t]*(["']?)([A-Za-z_]\w*)\2(?=[ \t\n;&<>])([^\n]*)\n((?:[\s\S]*?\n)?)(\t*)\3(?=\n|$)/;
+const HEREDOC = /<<(-?)[ \t]*(["']?)([A-Za-z_]\w*)\2(?=[ \t\n;&<>])([^\n]*)\n((?:[\s\S]*?\n)??)(\t*)\3(?=\n|$)/;
 /** Só `cat` e `tee` recebem o corpo como dado. Um shell, `python3 -` ou `node` o rodam: nele a regra tem que olhar. */
 const SO_GUARDA = /(?:^|[;&]|\b(?:then|do|else)\b)\s*(?:cat|tee)(?:\s[^|;&]*)?$/;
 

@@ -2,7 +2,7 @@
 // Só escuta em 127.0.0.1 e exige token em tudo (o terminal é um shell: nenhuma página de fora pode usá-lo).
 import { catalogoOpencode, modelosDoClaude, nomesDoAgy, nomesDoCodex, nomesDosApelidos } from './catalogo-modelos.mjs';
 import { motoresDeInicio, nomeDoModelo, orquestradorCom, teamDoDono } from './inicio-motores.mjs';
-import { esperarTerminal } from './espera-envio.mjs';
+import { avisosDoCodexAbertos, esperarTerminal } from './espera-envio.mjs';
 import { ultimoTurnoDaPonte } from './turno-ponte.mjs';
 import { createServer } from 'node:http';
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
@@ -791,6 +791,7 @@ export async function iniciarEstudio(repo, porta = 4710, { novoToken = false, pa
     // Sem a tela do Claude pronta (saiu e sobrou o shell, ainda abrindo, pergunta aberta), colar rodaria o texto como comando
     // ou escolheria pelo dono.
     if (soClaude && !orqEstado.pronto()) throw new Error(loginNaTela(saidaDaSessaoAtual(orq), orq.harness) ? LOGIN_CODEX_VENCIDO : 'o orquestrador não está pronto no terminal (pergunta aberta ou ainda abrindo)');
+    if (orq.harness === 'codex' && avisosDoCodexAbertos(orq.tela())) { orq.escrever('\x1b'); await new Promise((r) => setTimeout(r, 600)); }
     orq.escrever(`\x1b[200~${texto}\x1b[201~`);
     // Texto longo demora a entrar na caixa: Enter cedo demais fica perdido e a mensagem não sai.
     // Envia o Enter e confere; se o começo do texto continua na caixa de digitação, envia de novo.

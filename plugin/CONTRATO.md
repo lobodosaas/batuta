@@ -101,7 +101,7 @@ docs/cronograma.md     hub: gerado de .agy-sdlc/eventos.jsonl
 - **agy, ACP:** o nível entra no id (`gemini-4-hydrogen` + `high` → `session/set_model gemini-4-hydrogen-high`), conferido contra `models.availableModels`. As reservas também recebem o nível.
 - **agy, TUI:** `--model <base> --effort <nível>`. O agy recusa um id com sufixo junto de `--effort`.
 - **OpenCode, ACP:** depois do `set_model`, `session/set_config_option { configId: "effort" }` com um dos níveis que a opção `effort` oferece para aquele modelo. Modelo sem a opção roda sem esforço.
-- **Claude Code, TUI:** `--model <modelo> --effort <nível>` (níveis `low|medium|high|xhigh|max`). **Codex, TUI:** `-m <modelo> -c model_reasoning_effort=<nível>` (`minimal|low|medium|high|xhigh|max|ultra`).
+- **Claude Code, TUI:** `--model <modelo> --effort <nível>` (níveis `low|medium|high|xhigh|max`). **Codex, TUI:** `-m <modelo> -p batuta-<nível>` (perfil em `<CODEX_HOME>/batuta-<nível>.config.toml`; num Codex sem perfil em arquivo, `-c model_reasoning_effort=<nível>`) (`minimal|low|medium|high|xhigh|max|ultra`).
 - A sessão grava `sessao.json → esforco` (o aplicado) e o evento `{ tipo: "esforco", pedido, aplicado, niveis }`.
 
 `execucao`: como cada motor roda. Texto (`auto|tui|acp`) vale para todos; objeto `{ "padrao": "auto", "agy": "tui", "claude": "acp", "codex": "auto" }` escolhe por motor (o painel Time grava o objeto). Sem nada, `auto` = terminal real no card quando o Estúdio está no ar, senão ACP. `tui` sem o Estúdio para com erro de configuração. OpenCode roda sempre em ACP. O gerente da fase do enxame roda na TUI em Claude Code e Codex (a ponte aplica a lista fechada de comandos do hub e a regra de escrita dele) e em ACP no agy.

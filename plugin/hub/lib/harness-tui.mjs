@@ -10,6 +10,7 @@ import { dentro, gravarJson, lerJson } from './util.mjs';
 import { ajustarEsforco } from './motores.mjs';
 import { envRemovidoDoAdaptador, prepararCodexHome } from './adaptadores.mjs';
 import { CAPACIDADES, harnessesCom } from './capacidades.mjs';
+import { argsDoEsforco, gravarPerfisDeEsforco, temPerfilEmArquivo } from './codex-esforco.mjs';
 
 export const HARNESS_TUI = harnessesCom('tui_ponte');
 /** Níveis do `--effort` do Claude Code e do `model_reasoning_effort` do Codex. */
@@ -56,7 +57,11 @@ export function binDoHarness(motor) {
 export function envDoHarness(motor) {
   const base = { ...envRemovidoDoAdaptador(false) };
   if (motor === 'claude') return { ...base, CLAUDE_CODE_DISABLE_CLAUDE_MDS: '1', CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1', DISABLE_AUTOUPDATER: '1', CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY: '1' };
-  if (motor === 'codex') return { ...base, CODEX_HOME: prepararCodexHome().pasta };
+  if (motor === 'codex') {
+    const { pasta } = prepararCodexHome();
+    gravarPerfisDeEsforco(pasta); // só a TUI usa: no ACP o esforço vai pelo protocolo
+    return { ...base, CODEX_HOME: pasta };
+  }
   return base;
 }
 
@@ -111,7 +116,7 @@ export function argsClaude({ sessionId, retomar = false, settings, mcp, modelo =
 }
 
 /** Codex: config do run inteira por -c (nada gravado no CODEX_HOME do time); hooks da ponte; pasta do projeto untrusted. */
-export function argsCodex({ sessionId = null, retomar = false, cwd, escrita = [], modelo = null, esforco = null, mcps = {}, hooks, semMcp = false, confianca = 'untrusted', plataforma = process.platform, projetos = null, excluirTmp = false, sandbox = 'workspace-write' }) {
+export function argsCodex({ perfilEsforco = false, sessionId = null, retomar = false, cwd, escrita = [], modelo = null, esforco = null, mcps = {}, hooks, semMcp = false, confianca = 'untrusted', plataforma = process.platform, projetos = null, excluirTmp = false, sandbox = 'workspace-write' }) {
   const c = (k, v) => ['-c', `${k}=${toml(v)}`];
   // O approval_policy=never do Codex recusa ferramenta MCP sem readOnlyHint quando o modo é auto (padrão); approve por servidor
   // deixa quem decide ser a política do hub (a ponte) e o próprio canal. O Claude não recebe esta chave.
@@ -120,7 +125,7 @@ export function argsCodex({ sessionId = null, retomar = false, cwd, escrita = []
     ...(retomar && sessionId ? ['resume', sessionId] : []),
     '--dangerously-bypass-hook-trust',
     ...(modelo ? ['-m', modelo] : []),
-    ...(esforco ? c('model_reasoning_effort', esforco) : []),
+    ...argsDoEsforco(esforco, perfilEsforco),
     ...c('sandbox_mode', sandbox),
     ...c('approval_policy', 'never'),
     // Sem o menu "Update available" na abertura (a TUI pararia esperando escolha e o Estúdio veria "pergunta aberta").
@@ -167,7 +172,8 @@ export function prepararHarness(o) {
     args = (retomar, sessionId) => [...argsClaude({ sessionId, retomar, settings, mcp, modelo: o.modelo, esforco, nome: o.nome, settingSources: o.settingSources ?? '' }), ...(o.argsExtra || [])];
   } else {
     const escrita = [o.runDir, ...((o.permissoes?.escrita) || [])];
-    args = (retomar, sessionId) => [...argsCodex({ sessionId, retomar, cwd: o.cwd, escrita, modelo: o.modelo, esforco, mcps, hooks: hooksDaPonte('codex', comandoPonte(undefined, undefined, arqPonte)), semMcp: o.semMcp === true, ...(o.confianca ? { confianca: o.confianca } : {}), ...(o.plataforma ? { plataforma: o.plataforma } : {}), ...(o.projetos ? { projetos: o.projetos } : {}), ...(o.excluirTmp ? { excluirTmp: true } : {}), ...(o.sandbox ? { sandbox: o.sandbox } : {}) }), ...(o.argsExtra || [])];
+    const porPerfil = !!esforco && temPerfilEmArquivo(binDoHarness('codex'));
+    args = (retomar, sessionId) => [...argsCodex({ perfilEsforco: porPerfil, sessionId, retomar, cwd: o.cwd, escrita, modelo: o.modelo, esforco, mcps, hooks: hooksDaPonte('codex', comandoPonte(undefined, undefined, arqPonte)), semMcp: o.semMcp === true, ...(o.confianca ? { confianca: o.confianca } : {}), ...(o.plataforma ? { plataforma: o.plataforma } : {}), ...(o.projetos ? { projetos: o.projetos } : {}), ...(o.excluirTmp ? { excluirTmp: true } : {}), ...(o.sandbox ? { sandbox: o.sandbox } : {}) }), ...(o.argsExtra || [])];
   }
   return { cfg, arqPonte, eventos, esforco, args, env: { npm_config_yes: 'true', BATUTA_PONTE: arqPonte } };
 }

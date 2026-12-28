@@ -1,4 +1,14 @@
-// Quanto esperar antes de mandar uma mensagem ao terminal do orquestrador.
+// Quanto esperar antes de mandar uma mensagem ao terminal do orquestrador, e o que tirar da frente dela.
+
+/**
+ * A janela de avisos do Codex (F2) está aberta? Com ela na frente, o texto colado some sem erro. Vale o que foi desenhado por último: ela ou o
+ * rodapé da caixa de digitação.
+ */
+export function avisosDoCodexAbertos(tela) {
+  const s = String(tela || '').replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, '').replace(/\x1b\[[0-9;?<>=]*[ -/]*[@-~]/g, '').replace(/\s+/g, '').toLowerCase();
+  const janela = Math.max(s.lastIndexOf('keep&next'), s.lastIndexOf('dismiss&close'));
+  return janela >= 0 && janela > s.lastIndexOf('?forshortcuts');
+}
 
 /**
  * Espera o terminal poder receber a mensagem: a tela quieta (e, com `soClaude`, reconhecida como pronta) ou, quando a mensagem vai por

@@ -24,7 +24,7 @@ Confira a variável de ambiente `AGY_SDLC_DENTRO_ESTUDIO`.
 - **Chegou um `[agy-sdlc · alerta …]` no meio do estágio:** trate na hora, pela seção "Alertas do time" da persona (`HUB controle`, `HUB parar` + `HUB retomar`). Não espere o estágio acabar para agir num agente bloqueado ou travado.
 - **`aguardando_aprovacao`:** siga o procedimento `aprovar`. O gate confere os critérios da SPEC, o verify, segredos e a rubrica do reviewer (`specs/<slug>/rubrica-revisao.md`); não rode revisão de código extra por cima do review do hub.
   - Passou: grave `specs/<slug>/aprovacao.md` e rode `HUB approve <slug> --rubrica specs/<slug>/aprovacao.md`.
-  - Não passou: grave os gaps num JSON `[{ "dono": "dev-N", "descricao": "...", "evidencia": "arquivo:linha" }]` e rode `HUB reject <slug> --gaps <arq>`.
+  - Não passou: grave os gaps num JSON `[{ "dono": "dev-N", "descricao": "...", "evidencia": "arquivo:linha" }]` e rode `HUB reject <slug> --gaps <arq>`. Problema em `docs/arquitetura/`, em ADR ou na suíte de aceite tem `"dono": "arquiteto"` ou `"qualidade"`: o hub manda a quem escreve ali, não ao dev.
 - **`bloqueado` / `esgotado`:**
   1. Diagnostique pelo `motivo_estado` e pelos `specs/<slug>/runs/<estagio>-<n>/*/` (`eventos.jsonl`, `resultado.json`, `prompt.md`).
   2. Corrija o que é seu: SPEC ou tarefa dentro do intent, `orientacao.md`, `team.json`.

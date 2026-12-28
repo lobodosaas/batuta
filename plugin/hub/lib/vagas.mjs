@@ -56,6 +56,7 @@ export function agentesDoEstagio(repo, d, team) {
   // E4: o estágio enxame usa o que ele mesmo registra (gerentes e devs das fases em curso); ainda sem registro, 1 (o pedido de início).
   if (cat === 'enxame') return Number.isInteger(d.enxame_uso?.total) ? d.enxame_uso.total : 1;
   if (cat !== 'build' && cat !== 'correcao') return 1;
+  if (d.so_conferir) return 1; // a correção não era do dev: o build só confere
   let devs = tarefasDe(repo, d.slug);
   if (cat === 'correcao') {
     const donos = new Set((d.gaps_pendentes || []).map((g) => g?.dono));

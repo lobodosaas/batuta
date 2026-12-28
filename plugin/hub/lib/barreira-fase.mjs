@@ -15,7 +15,7 @@ import { arquivosDeFaseFutura } from './fases.mjs';
 
 /** Commit em que a fase começou: o do aceite desta fase, senão o em que ela abriu, senão o inicial da demanda. */
 export function inicioDaFase(p, fase) {
-  if (p.aceite?.commit && String(p.aceite.chave) === String(fase ?? 'unica')) return p.aceite.commit;
+  if (p.aceite?.commit && String(p.aceite.chave) === String(fase ?? 'unica')) return p.aceite.piso || p.aceite.commit;
   return p.commit_fase || p.commit_inicial || null;
 }
 

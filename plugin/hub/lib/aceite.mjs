@@ -10,6 +10,7 @@ import { basename, dirname, join } from 'node:path';
 import { commitar, foraDaBranch, git, head } from './git.mjs';
 import { agora, gravarJson, lerJson } from './util.mjs';
 import { arqPipeline, evento, MAX_VOLTAS_ACEITE } from './pipeline.mjs';
+import { responderItens } from './dono-do-gap.mjs';
 import { promptTecnico } from './prompts.mjs';
 import { provaDoAceite } from './stories.mjs';
 import { cauda, caminhoDoTeste, envDoTeste, removerWorktree } from './reproducao.mjs';
@@ -406,8 +407,11 @@ export function estagiosDoAceite(d) {
       if (faltam.length) return semProva('o produto não confirmou o motivo do vermelho', [{ dono: 'qualidade', descricao: `O comando de aceite usa um executor que o hub não lê (${prova.confirmar.executor}); o produto precisa confirmar, com o trecho da saída, que cada teste falha por asserção. Sem confirmação para: ${faltam.join(', ')}. Deixe a falha de asserção explícita e visível na saída (mensagem da asserção).`, origem: 'produto' }], ap.run);
     }
 
+    // Teste corrigido com o código do dev já integrado: o piso continua antes desse código, enquanto nenhuma revisão o aprovou.
+    const piso = anterior && !p.aprovados?.review ? anterior.piso || anterior.commit : head(c.integracao);
     // Prova feita: o commit com os testes é o piso do "jogar fora" (convergencia.alvoDoRefazer) e o build confere esses mesmos arquivos.
-    p.aceite = { chave, fase, base, pasta: q.pasta, ...(prova.confirmar ? { vermelho_confirmado_por: 'produto' } : {}), arquivos, testes: todosTestes, ...(regressao.length ? { regressao } : {}), comando: q.cmd, shas: Object.fromEntries(arquivos.map((a) => [a, shaDe(c.integracao, a)])), commit: head(c.integracao), run: aq.run };
+    p.aceite = { chave, fase, base, pasta: q.pasta, ...(prova.confirmar ? { vermelho_confirmado_por: 'produto' } : {}), arquivos, testes: todosTestes, ...(regressao.length ? { regressao } : {}), comando: q.cmd, shas: Object.fromEntries(arquivos.map((a) => [a, shaDe(c.integracao, a)])), commit: head(c.integracao), piso, run: aq.run };
+    responderItens(p, 'qualidade', gaps, { arquivos: cm.arquivos, resumo: aq.r.resumo });
     // W1: os aceites de cada story ficam guardados; o verify do dev da story N roda os das stories 1..N-1 junto com o dela.
     p.aceites_fases = { ...(p.aceites_fases || {}), [chave]: { arquivos: todosTestes } };
     delete p.gaps_aceite; delete p.bloqueio_tipo; delete p.aceite_pend;

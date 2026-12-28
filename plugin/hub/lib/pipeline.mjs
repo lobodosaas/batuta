@@ -15,6 +15,7 @@ import { maxFalhasConfig } from './falha-config.mjs';
 import { alertarRepo } from './alertas.mjs';
 import { tipoDaFalha } from './ambiente.mjs';
 import { ehEscura } from './autonomia.mjs';
+import { desviarAoDono, proximoDaVolta } from './dono-do-gap.mjs';
 import { limparVolta, marcarVolta, registrarResultado, seguirNaVolta, TESTE_GLOBS } from './rota.mjs';
 
 /** Vezes que o dev pode devolver o teste de aceite ao papel qualidade (reportar_bloqueio) antes de a demanda bloquear (E5/T7). */
@@ -253,6 +254,7 @@ export function transicionar(repo, p, team, r) {
     const ultima = ultimaFase(plano, fase);
     let prox = p.estagios[i + 1];
     if (estagio === 'enxame' && prox === 'build') prox = p.estagios[i + 2]; // as fases já fizeram o build; ele só volta depois de uma reprovação
+    if (p.volta_dono && ['arquitetura', 'aceite'].includes(estagio)) prox = proximoDaVolta(p); // correção pedida pela revisão a quem escreve o arquivo
     if (fase !== null && !ultima && prox === 'document') prox = p.estagios[i + 2];
     // Volta seletiva (F6): depois de uma correção só repete o estágio que ela pode ter mudado; sem prova de que não mudou, repete.
     if (team.volta_seletiva !== false && p.origem_volta && ['review', 'e2e'].includes(estagio)) {
@@ -266,11 +268,12 @@ export function transicionar(repo, p, team, r) {
     } else if (!prox) { p.estado = 'concluido'; p.estagio = 'fim'; }
     else { p.estagio = prox; p.estado = prox === 'aprovar' ? 'aguardando_aprovacao' : 'rodando'; }
     if (estagio !== 'build') p.ultimos_gaps = null;
+    if (estagio === 'arquitetura') delete p.gaps_arquitetura;
     if (estagio === 'build') { p.gaps_pendentes = []; if (r.verify_ok) p.verify_ok = r.verify_ok; else delete p.verify_ok; }
     if (p.estado !== 'bloqueado') delete p.motivo;
-  } else if ((estagio === 'reproduzir' || estagio === 'aceite') && r.resultado === 'fail') {
+  } else if (['reproduzir', 'aceite', 'arquitetura'].includes(estagio) && r.resultado === 'fail') {
     // F7: sem a prova do hub o dev refaz a reprodução; não gasta tentativa de build (o estágio conta as suas e bloqueia na 3ª).
-    // E5/T7: o mesmo para o aceite, que volta ao papel qualidade (o estágio conta as rodadas).
+    // E5/T7: o mesmo para o aceite, que volta ao papel qualidade, e para a arquitetura, que volta ao arquiteto (o estágio conta as rodadas).
     p.estagio = estagio; p.estado = 'rodando';
     delete p.motivo;
   } else if (r.voltar_aceite && p.estagios.includes('aceite')) {
@@ -342,6 +345,13 @@ export function transicionar(repo, p, team, r) {
   }
   if (r.resultado === 'fail' && p.estagio === 'build' && estagio !== 'build') marcarVolta(p, estagio);
   if (antesRev && r.resultado === 'fail' && p.estagio === 'build' && p.estado === 'rodando' && r.commit_revisado) p.revisao_reprovada = { ...antesRev, commit: r.commit_revisado, run: r.run || null };
+  if (estagio === 'build') delete p.so_conferir;
+  if (r.resultado === 'fail' && ['build', 'review', 'e2e', 'aprovar'].includes(estagio) && p.estagio === 'build' && p.estado === 'rodando') {
+    // No build, teste de aceite que falha é do código: só o que é do arquiteto (JSON inválido ou sem ADR) sai da mão do dev.
+    const desvio = desviarAoDono(p, estagio === 'build' ? null : team.qualidade?.pasta || null);
+    if (desvio && !p.gaps_pendentes.length) p.historico.at(-1).desviada = true;
+    if (desvio) evento(repo, { slug: p.slug, tipo: 'volta_ao_dono', de: estagio, para: desvio, arquitetura: p.gaps_arquitetura?.length || 0, aceite: (p.gaps_aceite?.length || 0) + (p.volta_dono?.aceite?.length || 0), dev: p.gaps_pendentes.length });
+  }
   if (p.estado !== 'rodando' && p.estado !== 'aguardando_aprovacao') evento(repo, { slug: p.slug, tipo: 'estado', estado: p.estado, motivo: p.motivo || '', ...(r.pedido_conta ? { pedido_conta: true } : {}) });
   salvar(repo, p);
   return p;

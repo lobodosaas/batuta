@@ -18,7 +18,8 @@ import { placarDe } from './tdd-build.mjs';
 import { comandoQueNaoRoda, resultadoDeConfig } from './falha-config.mjs';
 import { conferirVermelhoPorTeste } from './aceite-tap.mjs';
 import { classificarVermelho, trechoConfere } from './aceite-motivo.mjs';
-import { prepararWorktreeSync, sujosDoPreparo } from './worktrees.mjs';
+import { sujosDoPreparo } from './worktrees.mjs';
+import { provarVermelhoFora } from './aceite-prova.mjs';
 
 /** ADW que ganham o estágio `aceite` (quando o team.json tem `qualidade`). */
 export const ADW_COM_ACEITE = ['feature', 'enxame'];
@@ -55,10 +56,13 @@ export function avisosDeQualidade(team) {
   return [{ nome: 'qualidade: aceite desligado', ok: false, obrigatorio: false, detalhe: `team.json: ${motivo}. Sem isso o estágio aceite é pulado.`, acao: 'edite .agy-sdlc/team.json → qualidade: { "pasta": "tests/aceite", "cmd": "node --test \\"tests/aceite/*.test.mjs\\"" }' }];
 }
 
-/** Estágios antes do build que o init acrescenta: `arquitetura` (plano com ADR) e `aceite` (feature/enxame com qualidade). */
-export function estagiosAntesDoBuild(adw, comAdr, team) {
+/**
+ * Estágios antes do build que o init acrescenta: `arquitetura` (plano com ADR) e `aceite` (feature/enxame com qualidade). `porFase`: enxame
+ * com plano, em que cada fase escreve o aceite dela; na mãe, o teste vermelho de uma fase reprovaria o verify da outra.
+ */
+export function estagiosAntesDoBuild(adw, comAdr, team, { porFase = false } = {}) {
   const comAceite = ADW_COM_ACEITE.includes(adw) && !!qualidadeDoTeam(team);
-  return { antes: [...(comAdr ? ['arquitetura'] : []), ...(comAceite ? ['aceite'] : [])], comAceite, pulado: ADW_COM_ACEITE.includes(adw) && !comAceite };
+  return { antes: [...(comAdr ? ['arquitetura'] : []), ...(comAceite && !porFase ? ['aceite'] : [])], comAceite, pulado: ADW_COM_ACEITE.includes(adw) && !comAceite };
 }
 
 /**
@@ -114,14 +118,14 @@ const limpa = (t) =>String(t ?? '').replace(/\s+/g, ' ').replace(/</g, '‹').re
 export const ehRegressao = (arquivo) => /regress(ao|ão)/i.test(basename(String(arquivo)));
 
 /** Pedido ao papel qualidade: a story, a pasta, o comando e o que o hub vai provar. `gaps`: o que voltou da rodada anterior. */
-export function tarefaDeQualidade({ slug, q, story, spec, arquivosAntes = [], gaps = [], baseVazia = false }) {
+export function tarefaDeQualidade({ slug, q, story, spec, wt = '', arquivosAntes = [], gaps = [], baseVazia = false }) {
   const crit = story.criterios.length ? story.criterios.map((c) => `- ${c.id}${c.regressao ? ' [regressão]' : ''} — ${limpa(c.texto)}`).join('\n') : '- (o plano não lista critérios com id: derive-os da SPEC, "Critérios de aceite")';
   const temRegressao = story.criterios.some((c) => c.regressao);
   return `Escreva os testes de aceite da story${story.fase !== null ? ` da fase ${story.fase}` : ''} da demanda "${slug}", ANTES de o dev construir. Não escreva código do produto.
 Critérios da story (um ou mais testes por critério; cite o id do critério no nome do teste):
 ${crit}
 SPEC: ${spec}
-Onde escrever: só em ${q.pasta}/ (suíte central do projeto). O nome do arquivo de teste contém "test", "spec" ou "aceite". O comando da suíte é: ${q.cmd}${q.cmd.includes('{arquivos}') ? ' ({arquivos} vira a lista dos testes da story)' : ''}.
+Onde escrever: só em ${wt ? `${String(wt).replace(/\\/g, '/')}/` : ''}${q.pasta}/ (suíte central do projeto, na sua pasta de trabalho; a mesma pasta fora dela é negada). O nome do arquivo de teste contém "test", "spec" ou "aceite". O comando da suíte é: ${q.cmd}${q.cmd.includes('{arquivos}') ? ' ({arquivos} vira a lista dos testes da story)' : ''}.
 O hub vai rodar esse comando num worktree limpo do commit da base, só com os seus testes novos aplicados, e exigir que FALHE citando o arquivo de cada teste novo. Teste que já nasce verde reprova o estágio; reescreva até falhar pelo motivo certo (a funcionalidade não existe ainda).${temRegressao ? `
 Critério marcado [regressão] é de preservação ("o que já existe continua igual"): ele já passa na base por definição. Escreva o teste dele num arquivo cujo nome contém "regressao" (ex.: ${q.pasta}/preservacao.regressao.test.mjs), separado dos testes que nascem vermelhos. O hub exige que esse arquivo PASSE na base (se falhar, o critério está errado e volta a você) e continue verde no fim do build. Os demais critérios seguem a regra acima.` : ''} Depois o papel produto lê cada teste contra o critério. O dev não pode alterar o que você escrever: quando o teste estiver errado, ele devolve a você.
 Precisa de código novo para o teste existir (helper ou fixture do produto)? Peça ao dev: reportar_bloqueio com tipo "spec". Critério ambíguo: reportar_bloqueio com tipo "spec" e o id.${baseVazia ? `\n${AVISO_BASE_VAZIA}` : ''}${arquivosAntes.length ? `\nTestes já escritos para esta story (corrija-os, não recomece): ${arquivosAntes.join(', ')}` : ''}${gaps.length ? `\n## Correções pedidas (resolva TODAS)\n${gaps.map((g, i) => `${i + 1}. [${g.origem || 'hub'}] ${limpa(g.descricao)}${g.evidencia ? ` (evidência: ${limpa(g.evidencia)})` : ''}`).join('\n')}` : ''}
@@ -354,7 +358,7 @@ export function estagiosDoAceite(d) {
     const aq = await d.agenteUnico(repo, p, team, 'qualidade', ({ c: cc, resultado }) => promptTecnico('qualidade', {
       wt: cc.integracao, resultado, orientacao,
       contexto: [cc.spec, 'VISION.md (seção Barra de qualidade)', q.pasta],
-      tarefa: tarefaDeQualidade({ slug: p.slug, q, story, spec: cc.spec, arquivosAntes: anterior?.arquivos || rascunho?.arquivos || [], gaps, baseVazia }),
+      tarefa: tarefaDeQualidade({ slug: p.slug, q, story, spec: cc.spec, wt: cc.integracao, arquivosAntes: anterior?.arquivos || rascunho?.arquivos || [], gaps, baseVazia }),
     }), { escrita: [pastaAbs] });
     if (!aq.r) return doAgente(aq, 'qualidade');
 
@@ -374,7 +378,7 @@ export function estagiosDoAceite(d) {
 
     p.aceite_pend = { chave, base, arquivos };
     // O hub prova o vermelho: nada que o agente declara vale como prova.
-    const prova = provarVermelho({ repo, base, wt: c.integracao, arquivos, testes, regressao, q, baseVazia, preparar: (dir) => prepararWorktreeSync(repo, dir, team) });
+    const prova = await provarVermelhoFora({ repo, base, wt: c.integracao, arquivos, testes, regressao, q, baseVazia, team });
     evento(repo, { slug: p.slug, tipo: 'aceite_vermelho', ok: prova.ok, fase: chave, arquivos: testes, ...(regressao.length ? { regressao } : {}), base, ...(baseVazia ? { base_vazia: true } : {}), ...(prova.motivo ? { motivo: prova.motivo } : {}) });
     if (prova.confirmar) evento(repo, { slug: p.slug, tipo: 'aceite_vermelho_a_confirmar', fase: chave, executor: prova.confirmar.executor, arquivos: testes, motivo: prova.confirmar.motivo });
     if (!prova.ok && prova.tipo_vermelho) evento(repo, { slug: p.slug, tipo: 'aceite_falso_vermelho', fase: chave, vermelho: prova.tipo_vermelho, arquivos: testes });

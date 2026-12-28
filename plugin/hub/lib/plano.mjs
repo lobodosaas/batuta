@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path';
 import { git } from './git.mjs';
 import { mascarar } from './mascarar.mjs';
 import { evidenciaDe } from './rodadas.mjs';
+import { errosDoEnxame, fasesDoPlano, secaoFases, TAREFA_DA_MAE } from './plano-enxame.mjs';
 import { errosDeStories, secaoStories } from './stories.mjs';
 import { anexarJsonl, gravarJson, lerJson } from './util.mjs';
 import { raizWorktrees } from './worktrees.mjs';
@@ -103,7 +104,9 @@ export function lerPlano(html) {
       if (item.id) ids.add(item.id);
     }
     const h2 = /<h2\b[^>]*>([\s\S]*?)<\/h2\s*>/i.exec(m[2])?.[1] || '';
-    fases.push({ n: Number(at['data-fase']) || at['data-fase'] || '', status: at['data-status'] || '', story: at['data-story'] || '', titulo: semTags(h2), itens });
+    const depende = [...new Set(String(at['data-depende'] || '').split(/[\s,;]+/).filter(Boolean).map(Number))];
+    if (depende.some((d) => !Number.isInteger(d))) erros.push(`fase ${at['data-fase'] || '?'} com data-depende que não é número de fase`);
+    fases.push({ n: Number(at['data-fase']) || at['data-fase'] || '', ...(depende.length ? { depende } : {}), status: at['data-status'] || '', story: at['data-story'] || '', titulo: semTags(h2), itens });
   }
   if (!fases.length) erros.push('plano sem fases');
   else if (!fases.some((fase) => fase.itens.length)) erros.push('plano sem itens');
@@ -126,7 +129,8 @@ export function hashDoPlano(html) {
 }
 
 /** Hash do que o arquiteto julga: o do plano sem a marca de aprovação das fases (`data-status`), que o procedimento põe depois da conferência. */
-export const hashDoConteudo = (html) => hashDoPlano(String(html || '').replace(/(\bdata-status\s*=\s*)(?:"[^"]*"|'[^']*')/gi, '$1""'));
+// Só os valores conhecidos: outro texto ali fica no hash (o leitor do plano leria uma tarefa escondida entre as aspas).
+export const hashDoConteudo = (html) => hashDoPlano(String(html || '').replace(/(\bdata-status\s*=\s*)(?:"(?:draft|approved)?"|'(?:draft|approved)?')/gi, '$1""'));
 
 const todosItens = (plano) => (plano?.fases || []).flatMap((f) => f.itens || []);
 export function pendenciasDoPlano(plano) {
@@ -151,6 +155,9 @@ export function gerarDoPlano(plano, hash) {
   if (plano.erros?.length) throw new Error(`plano inválido: ${plano.erros.join('; ')}`);
   const errosStories = errosDeStories(plano);
   if (errosStories.length) throw new Error(`plano inválido: ${errosStories.join('; ')}`);
+  const enxame = plano.tipoDemanda === 'enxame';
+  const errosEnxame = enxame ? errosDoEnxame(plano) : [];
+  if (errosEnxame.length) throw new Error(`plano inválido: ${errosEnxame.join('; ')}`);
   const tarefasPlano = itensPorTipo(plano, 'tarefa');
   const donos = [...new Set(tarefasPlano.map((t) => t.dono).filter((d) => /^dev-\d+$/.test(d)))].sort((a, b) => Number(a.slice(4)) - Number(b.slice(4)));
   const linha = `<!-- gerado de docs/planos/${plano.slug}/plano.html em ${hash}; não edite -->`;
@@ -171,10 +178,11 @@ export function gerarDoPlano(plano, hash) {
     '## Não fazer', bloco(naoFazer) || '- Nenhum item especificado.', '',
     '## Critérios de aceite', ...itensPorTipo(plano, 'aceite').map((i) => `- ${i.id} ${i.texto}`), '',
     ...secaoStories(plano),
+    ...(enxame ? secaoFases(plano) : []),
     '## Verify', ...itensPorTipo(plano, 'validacao').map((i) => `- ${i.id} (${i.por || 'verify'}): ${i.texto}`), '',
   ].join('\n');
-  const tarefas = Object.fromEntries(donos.map((dono) => {
-    const itens = tarefasPlano.filter((t) => t.dono === dono);
+  const tarefasDe = (lista) => Object.fromEntries(donos.filter((dono) => lista.some((t) => t.dono === dono)).map((dono) => {
+    const itens = lista.filter((t) => t.dono === dono);
     const listaArquivos = [...new Set(itens.flatMap((t) => t.arquivos))];
     return [dono, [
       linha,
@@ -184,7 +192,9 @@ export function gerarDoPlano(plano, hash) {
       '', 'Pronto quando: os itens atribuídos estão implementados e o verify passa.', '',
     ].join('\n')];
   }));
-  return { spec, tarefas };
+  if (!enxame) return { spec, tarefas: tarefasDe(tarefasPlano) };
+  // Enxame: a tarefa de cada dev é da fase dele; a da mãe é só a correção final.
+  return { spec, tarefas: { 'dev-1': `${linha}\n${TAREFA_DA_MAE}` }, fases: Object.fromEntries(fasesDoPlano(plano).map((f) => [f.id, tarefasDe(f.tarefas)])) };
 }
 
 // ---------------------------------------------------------------- marcas do hub (F5b)

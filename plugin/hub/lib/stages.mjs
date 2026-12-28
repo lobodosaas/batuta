@@ -1412,6 +1412,8 @@ function barraDoTipo(repo, p, team, c, run, inicio, detalhes) {
 }
 
 // E4 enxame: o estágio da mãe (`enxame`) e o da fase (`gerente`) recebem de cá o que é daqui (enxame-estagios.mjs não importa este arquivo).
-const { aceite } = estagiosDoAceite({ caminhos, agenteUnico, planoEFase });
-const { enxame, gerente } = estagiosDoEnxame({ caminhos, build, agenteUnico, executar, novoRun, lerTarefas, permBase, rodarVerify: rodarVerifyAsync, eventoVerify, arquivosMudados, falhaDeCarga });
+// Fase do enxame: o plano é o da mãe e a story, a da fase. Só o aceite lê por aqui; no build a fase segue só com as tarefas dela.
+const storyDoAceite = (repo, p) => (p.adw === 'fase' && p.fase_plano ? { plano: planoDaDemanda(repo, p.fase_de), fase: p.fase_plano } : planoEFase(repo, p));
+const { aceite } = estagiosDoAceite({ caminhos, agenteUnico, planoEFase: storyDoAceite });
+const { enxame, gerente } = estagiosDoEnxame({ caminhos, arquitetura, aceite, build, agenteUnico, executar, novoRun, lerTarefas, permBase, rodarVerify: rodarVerifyAsync, eventoVerify, arquivosMudados, falhaDeCarga });
 export const ESTAGIOS = { reproduzir, arquitetura, aceite, build, review, e2e, document: documentar, enxame, gerente };

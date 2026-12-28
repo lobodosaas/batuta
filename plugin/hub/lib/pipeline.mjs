@@ -269,7 +269,7 @@ export function transicionar(repo, p, team, r) {
     else { p.estagio = prox; p.estado = prox === 'aprovar' ? 'aguardando_aprovacao' : 'rodando'; }
     if (estagio !== 'build') p.ultimos_gaps = null;
     if (estagio === 'arquitetura') delete p.gaps_arquitetura;
-    if (estagio === 'build') { p.gaps_pendentes = []; if (r.verify_ok) p.verify_ok = r.verify_ok; else delete p.verify_ok; }
+    if (['build', 'enxame'].includes(estagio)) { p.gaps_pendentes = []; if (r.verify_ok) p.verify_ok = r.verify_ok; else delete p.verify_ok; }
     if (p.estado !== 'bloqueado') delete p.motivo;
   } else if (['reproduzir', 'aceite', 'arquitetura'].includes(estagio) && r.resultado === 'fail') {
     // F7: sem a prova do hub o dev refaz a reprodução; não gasta tentativa de build (o estágio conta as suas e bloqueia na 3ª).
@@ -346,7 +346,7 @@ export function transicionar(repo, p, team, r) {
   if (r.resultado === 'fail' && p.estagio === 'build' && estagio !== 'build') marcarVolta(p, estagio);
   if (antesRev && r.resultado === 'fail' && p.estagio === 'build' && p.estado === 'rodando' && r.commit_revisado) p.revisao_reprovada = { ...antesRev, commit: r.commit_revisado, run: r.run || null };
   if (estagio === 'build') delete p.so_conferir;
-  if (r.resultado === 'fail' && ['build', 'review', 'e2e', 'aprovar'].includes(estagio) && p.estagio === 'build' && p.estado === 'rodando') {
+  if (r.resultado === 'fail' && ['build', 'review', 'gerente', 'e2e', 'aprovar'].includes(estagio) && p.estagio === 'build' && p.estado === 'rodando') {
     // No build, teste de aceite que falha é do código: só o que é do arquiteto (JSON inválido ou sem ADR) sai da mão do dev.
     const desvio = desviarAoDono(p, estagio === 'build' ? null : team.qualidade?.pasta || null);
     if (desvio && !p.gaps_pendentes.length) p.historico.at(-1).desviada = true;

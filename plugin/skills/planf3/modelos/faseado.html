@@ -16,7 +16,7 @@
   <header>
     <h1>{{TITULO}}</h1>
     <details><summary>Metadados</summary><p>created: {{DATA}} · modified: {{DATA}} · commits: · agent: · session: · referências:</p></details>
-    <p data-tipo-demanda="{{TIPO}}">Tipo: {{TIPO}} (feature, bug, docs ou hotfix) · Tela: {{TELA}} (sim ou não; só vale para bug)</p>
+    <p data-tipo-demanda="{{TIPO}}">Tipo: {{TIPO}} (feature, bug, docs, hotfix ou enxame) · Tela: {{TELA}} (sim ou não; só vale para bug)</p>
   </header>
   <main>
     <section id="objetivo"><h2>Objetivo</h2><p>{{OBJETIVO}}</p></section>
@@ -33,6 +33,7 @@
         <li data-id="V1" data-tipo="validacao" data-por="verify"><code class="status">[]</code><span class="evid" data-run="{{RUN_VERIFY_1}}">{{EVIDENCIA_VERIFY_1}}</span><code>{{COMANDO_VERIFY}}</code> — {{O_QUE_PROVA}}</li>
       </ul>
     </div>
+    <!-- Tipo enxame: as fases andam ao mesmo tempo, cada uma com um gerente. Fase que usa o que outra entrega leva data-depende="1" na div. -->
     <div class="phase" data-fase="2" data-status="draft">
       <h2>Fase 2 — {{FASE_2}}</h2>
       <ul>

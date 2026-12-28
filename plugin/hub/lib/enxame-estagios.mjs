@@ -8,7 +8,11 @@ import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { agora, gravarJson, lerJson } from './util.mjs';
-import { arqPipeline, criarPipeline, evento, lerPipeline, transicionar } from './pipeline.mjs';
+import { ADW, arqPipeline, criarPipeline, evento, lerPipeline, transicionar } from './pipeline.mjs';
+import { qualidadeDoTeam, storyDaFase } from './aceite.mjs';
+import { planoDaDemanda } from './fases.mjs';
+import { marcasDoVerify } from './plano.mjs';
+import { numeroDaFase } from './plano-enxame.mjs';
 import { commitar, garantirWorktree, git, head, integrar } from './git.mjs';
 import { prepararWorktree, sujosDoPreparo } from './worktrees.mjs';
 import { modeloDe } from './motores.mjs';
@@ -55,8 +59,13 @@ export function estagiosDoEnxame(d) {
     const cF = caminhos(repo, slug);
     const cM = caminhos(repo, mae);
     const tarefas = tarefasDaFase(repo, mae, f.id);
+    // Fase que veio do plano da mãe: a story dela tem critérios próprios, e o aceite é escrito e provado aqui, antes do build da fase.
+    const plano = planoDaDemanda(repo, mae);
+    const nPlano = numeroDaFase(plano, f.id);
+    const criterios = nPlano === null ? [] : storyDaFase(plano, nPlano).criterios;
+    const comAceite = criterios.length > 0 && !!qualidadeDoTeam(team);
     mkdirSync(cF.tarefasDir, { recursive: true });
-    const escopo = `\n\n## Escopo desta fase\nFase \`${f.id}\` da demanda-mãe \`${mae}\` (SPEC acima). Só vale para esta fase o que está nos arquivos abaixo; o resto da SPEC é contexto.\n- Arquivos da fase: ${f.arquivos.join(', ')}\n${f.compartilhados.length ? `- Compartilhados com outras fases (conflito possível; o gerente resolve): ${f.compartilhados.join(', ')}\n` : ''}${f.depende_de.length ? `- Depende de (já integradas em feat/${mae}): ${f.depende_de.join(', ')}\n` : ''}- Devs: ${tarefas.map((t) => `dev-${t.n}`).join(', ')}\n`;
+    const escopo = `\n\n## Escopo desta fase\nFase \`${f.id}\` da demanda-mãe \`${mae}\` (SPEC acima). Só vale para esta fase o que está nos arquivos abaixo; o resto da SPEC é contexto.\n- Arquivos da fase: ${f.arquivos.join(', ')}\n${criterios.length ? `- Critérios da fase: ${criterios.map((k) => k.id).join(', ')}\n` : ''}${f.compartilhados.length ? `- Compartilhados com outras fases (conflito possível; o gerente resolve): ${f.compartilhados.join(', ')}\n` : ''}${f.depende_de.length ? `- Depende de (já integradas em feat/${mae}): ${f.depende_de.join(', ')}\n` : ''}- Devs: ${tarefas.map((t) => `dev-${t.n}`).join(', ')}\n`;
     writeFileSync(cF.spec, lerTexto(cM.spec) + escopo);
     for (const t of tarefas) writeFileSync(join(cF.tarefasDir, `dev-${t.n}.md`), t.texto);
     garantirWorktree(repo, cF.integracao, `feat/${slug}`, `feat/${mae}`);
@@ -68,7 +77,7 @@ export function estagiosDoEnxame(d) {
     cpSync(cF.tarefasDir, join(dest, 'tarefas'), { recursive: true });
     // Só a SPEC e as tarefas: o preparo pode ter mexido em arquivo rastreado (config de ferramenta, lock) e isso não é da fase.
     commitar(cF.integracao, `docs(${slug}): SPEC e tarefas da fase`, { permitidos: (f) => f.replace(/\\/g, '/').startsWith(`specs/${slug}/`) });
-    const p = criarPipeline(repo, slug, 'fase', `feat/${mae}`, { fase_de: mae, fase_id: f.id, depende_de: f.depende_de, commit_inicial: head(cF.integracao), enxame_lote: custo?.lote || 1 });
+    const p = criarPipeline(repo, slug, 'fase', `feat/${mae}`, { fase_de: mae, fase_id: f.id, depende_de: f.depende_de, commit_inicial: head(cF.integracao), enxame_lote: custo?.lote || 1, ...(nPlano !== null ? { fase_plano: nPlano } : {}), ...(comAceite ? { estagios: ['aceite', ...ADW.fase], estagio: 'aceite' } : {}) });
     evento(repo, { slug: mae, tipo: 'fase_enxame', fase_id: f.id, estado: 'aberta', devs: tarefas.length });
     return p;
   }
@@ -213,6 +222,7 @@ export function estagiosDoEnxame(d) {
             return { ok: false, motivo: `infra: verify da mãe com a fase ${f.id} falhou duas vezes com sinais de carga só em testes que nenhuma fase tocou; log: ${v.log || log}` };
           }
         }
+        if (v.status === 'pass') ctx.verificado = { duracao_s: v.duracao_s ?? 0 };
         if (v.status !== 'pass') {
           if (antes) git(cM.integracao, ['reset', '--hard', '-q', antes]);
           else return { ok: false, motivo: `verify da mãe ${v.status} com a fase ${f.id} e não há ponto seguro para desfazer o merge (outra fase entrou depois): confira feat/${mae}` };
@@ -228,6 +238,7 @@ export function estagiosDoEnxame(d) {
         }
       }
       marcarFase(repo, ps.slug, { integrada_em: agora(), commit_integrado: head(cM.integracao), merge_antes: undefined });
+      if (ctx.verificado) ctx.verificado.commit = head(cM.integracao);
       evento(repo, { slug: mae, tipo: 'fase_enxame', fase_id: f.id, estado: 'integrada' });
       return { ok: true };
     }
@@ -253,7 +264,7 @@ export function estagiosDoEnxame(d) {
     if (ps.integrada_em) return { ok: true };
     if (['bloqueado', 'esgotado', 'aguardando_infra'].includes(ps.estado)) ps = reabrirFase(repo, ps);
     const teamFase = { ...team, max_paralelo: ps.enxame_lote || cfg.devs_por_fase };
-    const execs = { build: d.build, gerente };
+    const execs = { arquitetura: d.arquitetura, aceite: d.aceite, build: d.build, gerente }; // os dois primeiros também recebem o que o gerente devolve a eles (dono-do-gap.mjs)
     while (true) {
       ps = lerPipeline(repo, slug);
       if (ps.estado === 'concluido') {
@@ -275,6 +286,28 @@ export function estagiosDoEnxame(d) {
       ps = transicionar(repo, ps, team, r);
       if (vig) { parar.v = true; await pararVigia(ctx, f, slug, vig); }
     }
+  }
+
+  /**
+   * O verify da mãe com todas as fases dentro: fecha as caixas de verify do plano e, com a árvore limpa, vale para a revisão e a entrega
+   * (`verify_ok`, como no build). Processo que reiniciou com as fases já dentro não o tem na memória: com plano, roda de novo.
+   */
+  async function fecharVerify(ctx, p, c) {
+    const { repo, team, mae } = ctx;
+    const plano = planoDaDemanda(repo, mae);
+    if (!team.verify?.cmd) return {};
+    const commit = head(c.integracao);
+    let v = ctx.verificado?.commit === commit ? ctx.verificado : null;
+    if (!v && !plano) return {};
+    if (!v) {
+      const log = join(c.runs, 'integracao-fases', 'verify.log');
+      v = await d.rodarVerify(c.integracao, team.verify, log);
+      d.eventoVerify(repo, mae, 'enxame', v, { onde: 'mae', commit });
+      if (v.status !== 'pass') return { erro: `bloqueado: verify da mãe ${v.status} com todas as fases dentro; log: ${v.log || log}` };
+    }
+    if (plano) marcasDoVerify(repo, p, { plano, fase: null, cmd: team.verify.cmd, log: `specs/${mae}/runs`, run: 'enxame' });
+    const sujo = (git(c.integracao, ['status', '--porcelain'], { permitirFalha: true }) ?? 'x').split(/\r?\n/).some((l) => l.trim() && !/docs\/planos\/[^/]+\/plano\.html$/.test(l));
+    return sujo ? {} : { verify_ok: { commit, arvore: git(c.integracao, ['rev-parse', 'HEAD^{tree}']), quando: agora(), duracao_s: v.duracao_s ?? 0, estagio: 'enxame' } };
   }
 
   // ------------------------------------------------------------ estágio enxame (a mãe)
@@ -338,7 +371,9 @@ export function estagiosDoEnxame(d) {
     }
     await Promise.allSettled([...rodando.values()]);
     if (falhas.length) return { resultado: 'erro', motivo: `bloqueado: fase(s) parada(s) no enxame: ${falhas.map((x) => `${x.id} (${x.motivo})`).join('; ')}`, inicio };
-    return { resultado: 'pass', motivo: `${fases.length} fases integradas em feat/${mae}: ${fases.map((f) => f.id).join(', ')}`, inicio };
+    const fim = await fecharVerify(ctx, p, c);
+    if (fim.erro) return { resultado: 'erro', motivo: fim.erro, inicio };
+    return { resultado: 'pass', motivo: `${fases.length} fases integradas em feat/${mae}: ${fases.map((f) => f.id).join(', ')}`, ...(fim.verify_ok ? { verify_ok: fim.verify_ok } : {}), inicio };
   }
 
   return { enxame, gerente, abrirFase };

@@ -90,6 +90,7 @@ export function comandosEmPosicao(comando, fundo = 0) {
       }
       break;
     }
+    if (!t.length && xargs) out.push({ nome: 'xargs', t: ['xargs'], xargs }); // `xargs env`: o programa vem de fora do comando
     if (!t.length) continue;
     const nome = t[0].replace(/^.*[\\/]/, '').replace(/\.(exe|cmd|bat)$/i, '').toLowerCase();
     out.push({ nome, t, xargs });
@@ -122,7 +123,7 @@ const GIT_LE = new Set(['diff', 'log', 'show', 'status', 'grep']);
 function gitLeitor(c) {
   if (c.nome !== 'git' || c.xargs || !doSistema(c)) return false;
   const t = c.t.map(semAspas);
-  if (t.some((x) => /^-c/.test(x) || /^--(conf|exec|out|ext|textc|op)/i.test(x) || /^-[a-z]*O/i.test(x) && /O/.test(x))) return false;
+  if (t.some((x) => /^-c/.test(x) || /^--(conf|exec|out|ext|textc|op)/i.test(x) || /^-[^-]*O/.test(x))) return false;
   for (let i = 1; i < t.length; i++) {
     const x = t[i];
     if (x === '-C' || x === '--git-dir' || x === '--work-tree') { i++; continue; }
@@ -143,6 +144,7 @@ const ATRIBUI_HUB = /(^|[\s;&|(){}])\$?HUB\s*=|\b(Set-Variable|sv|New-Variable|n
 const ENVELOPES = [
   [/\b(bash|sh|zsh|dash|ksh|fish|cmd|powershell|pwsh)(\.exe)?\b[^;&|\n]*\s(-c|-command|-encodedcommand|-e|\/c|\/k)\b/i, 'execução por envelope (-c, /c, -Command)'],
   [/\b(iex|invoke-expression|start-process|saps|invoke-command|icm)\b/i, 'execução indireta (iex, Start-Process)'],
+  [/\\["']/, 'barra invertida antes de aspas'], // cada shell fecha a aspa num lugar
   [/`/, 'crase'], [/\$\(/, 'substituição $(...)'], [/\[[\w.]+\]::/, 'chamada .NET [Tipo]::'],
   [/\bfind\b[^;&|\n]*\s-(delete|exec|execdir|ok|okdir|fprint\w*)\b/i, 'find com -delete/-exec'],
   [/\b(perl|sed|ruby)\b[^;&|\n]*\s-[a-z]*i/i, 'edição no lugar (-i)'],

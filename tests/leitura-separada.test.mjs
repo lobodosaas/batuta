@@ -43,6 +43,8 @@ test('o que grava, ou o que não dá para provar que só lê, segue negado', () 
     "grep 'a|b' .agy-sdlc/team.json | node -e \"1\"", "jq '{a}' .agy-sdlc/team.json; ./x.sh", "jq '{a}' .agy-sdlc/team.json |& ./x.sh", "grep 'a' VISION.md; python3 -c \"1\"", "grep 'a .agy-sdlc/team.json; ./x.sh",
     // Pedaços colados são uma palavra só; pelo xargs, a opção vem de fora; programa do projeto com nome de git; opção curta junta e longa abreviada.
     "sed -n '1p'';w .agy-sdlc/team.json' a.md VISION.md", "sed -n '1p'\";e ./x.sh\" .agy-sdlc/team.json", "echo '-i' | xargs sed -n 1p .agy-sdlc/team.json", "echo '--pre=./x.sh' | xargs rg a .agy-sdlc/team.json", "echo '--output=VISION.md' | xargs git diff",
+    'git grep -1O./x.sh a VISION.md', 'git grep -n1O./x.sh a VISION.md', "echo './x.sh .agy-sdlc/team.json' | xargs env", "echo './x.sh .agy-sdlc/team.json' | xargs nohup", "echo './x.sh .agy-sdlc/team.json' | xargs -n1 nice",
+    'grep "a\\" .agy-sdlc/team.json; ./x.sh "', 'cat .agy-sdlc/team.json \\"; ./x.sh \\"', 'grep \\" VISION.md | ./x.sh; echo \\"', "rg \\' --pre=./x.sh \\' .agy-sdlc/team.json",
     './git status VISION.md', 'docs/git diff .agy-sdlc/team.json', '/bin/../tmp/cat VISION.md', '/usr/bin/../../tmp/git diff VISION.md', 'git grep -nO./x.sh a VISION.md', 'git grep --open-files-in-pag=./x.sh a VISION.md', 'git grep --op=./x.sh a VISION.md',
     'ls .agy-sdlc/team.json | xargs -I cat ./x.sh cat', 'ls .agy-sdlc/team.json | xargs -I cat node -e "1" cat', 'echo .agy-sdlc/team.json |\nxargs -I cat node -e "1" cat', 'docs/cat .agy-sdlc/team.json', './grep a VISION.md',
   ]) assert.notEqual(comandoDoDono(c), null, c);

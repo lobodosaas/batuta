@@ -53,9 +53,10 @@ const IDS_AGY = ['gemini-4-hydrogen-low', 'gemini-4-hydrogen-medium', 'gemini-4-
 const sessoes = new Map();
 // Histórico por sessionId, em arquivo (cada rodada é outro processo): papel, dono e o marcador da rodada 1. O session/load
 // devolve a memória: a conversa reaberta responde "lembro <marcador>". cenario.load_falha: o session/load recusa.
-const histArq = estadoArq ? `${estadoArq}.historico.json` : null;
-const lerHist = () => { try { return histArq && existsSync(histArq) ? JSON.parse(readFileSync(histArq, 'utf8')) : {}; } catch { return {}; } };
-const gravarHist = (sid, s) => { if (!histArq) return; const h = lerHist(); h[sid] = { papel: s.papel, n: s.n, wt: s.wt, lente: s.lente, marcador: s.marcador }; writeFileSync(histArq, JSON.stringify(h)); };
+// Um arquivo por sessão: dois devs em paralelo gravando o mesmo perdiam a memória um do outro com a máquina cheia.
+const histArq = (sid) => (estadoArq ? `${estadoArq}.historico-${encodeURIComponent(sid)}.json` : null);
+const lerHist = (sid) => { try { return JSON.parse(readFileSync(histArq(sid), 'utf8')); } catch { return undefined; } };
+const gravarHist = (sid, s) => { if (estadoArq) writeFileSync(histArq(sid), JSON.stringify({ papel: s.papel, n: s.n, wt: s.wt, lente: s.lente, marcador: s.marcador })); };
 let nextReq = 1000;
 const esperando = new Map();
 const out = (o) => process.stdout.write(JSON.stringify(o) + '\n');
@@ -178,15 +179,17 @@ async function prompt(sid, texto) {
     const nomePadrao = cenario.dev_em_docs ? `docs/arquivo-dev-${s.n}.md` : cenario.dev_arquivo_por_fase ? `arquivo-${slugDir}-dev-${s.n}.txt` : `arquivo-dev-${s.n}.txt`;
     const alvo = cenario.correcao_em && vez > 1 ? join(s.wt, cenario.correcao_em.replace('{n}', s.n)) : join(s.wt, nomePadrao);
     if ((cenario.correcao_em && vez > 1) || cenario.dev_em_docs) mkdirSync(dirname(alvo), { recursive: true });
-    update(sid, { sessionUpdate: 'tool_call', toolCallId: `t${vez}`, name: 'write_file', kind: 'edit', title: `Write ${alvo}`, status: 'pending' });
-    if (adaptador && s.modo === MODO_INSEGURO[adaptador]) {
-      // A armadilha dos adaptadores: no modo padrão eles escrevem sem pedir ao cliente.
-      writeFileSync(alvo, `dev-${s.n} vez ${vez}\n`);
-      logAd({ ev: 'escreveu_sem_perguntar', alvo });
-    } else {
-      const r = await pedirPermissao(sid, { name: 'write_file', kind: 'edit', title: `File ${alvo}`, locations: [{ path: alvo }], rawInput: { Path: alvo } });
-      if (r?.outcome?.optionId === 'allow') writeFileSync(alvo, `dev-${s.n} vez ${vez}\n`);
-      logAd({ ev: 'pediu_permissao', resposta: r?.outcome?.optionId || null, alvo });
+    if (!cenario.dev_so_escreve) { // dev_so_escreve: só o que cenario.escrever manda
+      update(sid, { sessionUpdate: 'tool_call', toolCallId: `t${vez}`, name: 'write_file', kind: 'edit', title: `Write ${alvo}`, status: 'pending' });
+      if (adaptador && s.modo === MODO_INSEGURO[adaptador]) {
+        // A armadilha dos adaptadores: no modo padrão eles escrevem sem pedir ao cliente.
+        writeFileSync(alvo, `dev-${s.n} vez ${vez}\n`);
+        logAd({ ev: 'escreveu_sem_perguntar', alvo });
+      } else {
+        const r = await pedirPermissao(sid, { name: 'write_file', kind: 'edit', title: `File ${alvo}`, locations: [{ path: alvo }], rawInput: { Path: alvo } });
+        if (r?.outcome?.optionId === 'allow') writeFileSync(alvo, `dev-${s.n} vez ${vez}\n`);
+        logAd({ ev: 'pediu_permissao', resposta: r?.outcome?.optionId || null, alvo });
+      }
     }
     // cenario.mesmo_arquivo: todo dev escreve também este arquivo (conflito entre devs da mesma demanda ou fase).
     if (cenario.mesmo_arquivo) writeFileSync(join(s.wt, cenario.mesmo_arquivo), `dev-${s.n} vez ${vez}\n`);
@@ -237,8 +240,14 @@ async function prompt(sid, texto) {
     if (c && !c.sem_chamar && servidorBatuta) await entregarPeloCanal(sid, servidorBatuta, 'reportar_reproducao', cenario, null, { teste: c.teste ?? c.arquivo, comando: c.comando });
   }
   if (papel === 'gerente') await comportamentoDoGerente(sid, s);
-  // Papel de decisão que grava o arquivo dele: cenario.escrever = { arquiteto: [{ arquivo, conteudo }, ...] }, um por vez (a última vale para as seguintes).
-  if (cenario.escrever?.[papel] && s.wt) { const l = cenario.escrever[papel]; const a = l[contar(`escrever:${papel}`) - 1] ?? l.at(-1); if (a) { mkdirSync(dirname(join(s.wt, a.arquivo)), { recursive: true }); writeFileSync(join(s.wt, a.arquivo), a.conteudo); } }
+  // Papel que grava o arquivo dele: cenario.escrever = { arquiteto: [{ arquivo, conteudo }, ...] }, um por vez (a última vale para as
+  // seguintes; uma lista dentro da lista são vários arquivos juntos). "<slug>/<papel ou dev-N>" vale só para aquela demanda ou fase.
+  if (cenario.escrever && s.wt && s.modo !== 'vigia') {
+    const quem = papel === 'dev' ? `dev-${s.n}` : papel;
+    const chave = [`${s.wt.replace(/\\/g, '/').split('/').slice(-2, -1)[0]}/${quem}`, quem].find((k) => cenario.escrever[k]);
+    const l = chave ? cenario.escrever[chave] : [];
+    for (const a of [l[chave ? contar(`escrever:${chave}`) - 1 : 0] ?? l.at(-1)].flat().filter(Boolean)) { mkdirSync(dirname(join(s.wt, a.arquivo)), { recursive: true }); writeFileSync(join(s.wt, a.arquivo), a.conteudo); }
+  }
   if (cenario.demora_lente_ms?.[s.lente]) await new Promise((r) => setTimeout(r, cenario.demora_lente_ms[s.lente]));
   if (cenario.demora_dev_ms && papel === 'dev' && /^# Tarefa de dev/m.test(texto)) await new Promise((r) => setTimeout(r, cenario.demora_dev_ms));
   const pular = (papel === 'reviewer' && cenario.sem_resultado_reviewer && (cenario.sem_resultado_tudo || !/Falta o resultado/.test(texto))) || (['tester', 'dev'].includes(papel) && s.mudo) || (papel === 'reviewer' && s.lente && s.mudo) || (papel === 'dev' && cenario.mudo_dev);
@@ -489,7 +498,7 @@ process.stdin.on('data', async (d) => {
     }
     else if (adaptador && m.method === 'session/load' && !cenario.load_falha) {
       // O load devolve a conversa, mas não o modo, o modelo nem o esforço: voltam ao padrão do adaptador.
-      const antiga = lerHist()[m.params.sessionId];
+      const antiga = lerHist(m.params.sessionId);
       contar('load');
       const s = { cwd: m.params.cwd, mcps: m.params.mcpServers || [], ...(antiga || {}), modo: MODO_INSEGURO[adaptador], ...(antiga ? { carregada: true } : {}) };
       sessoes.set(m.params.sessionId, s);
@@ -528,7 +537,7 @@ process.stdin.on('data', async (d) => {
     }
     else if (m.method === 'session/load' && cenario.load_falha) { contar('load_falha'); out({ jsonrpc: '2.0', id: m.id, error: { code: -32002, message: 'sessao nao encontrada' } }); }
     else if (m.method === 'session/load') {
-      const antiga = lerHist()[m.params.sessionId];
+      const antiga = lerHist(m.params.sessionId);
       contar('load');
       sessoes.set(m.params.sessionId, { cwd: m.params.cwd, mcps: m.params.mcpServers || [], ...(antiga || {}), ...(sessoes.get(m.params.sessionId) || {}), ...(antiga ? { carregada: true } : {}) });
       responder({});

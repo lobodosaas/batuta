@@ -3,6 +3,7 @@ import './home-temp.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { git } from './projeto-hub.mjs';
 import { projetoEnxame } from './projeto-enxame.mjs';
@@ -41,7 +42,7 @@ test('A9: duas fases (uma depende da outra) viram a mãe pronta para o review: g
 });
 
 test('A10: conflito entre fases é resolvido pelo gerente; verify da mãe que falha volta ao gerente e desfaz o merge', { timeout: 900000 }, () => {
-  const contagem = join(process.env.TEMP || process.env.TMPDIR || '.', `agy-enxame-verify-${process.pid}.txt`);
+  const contagem = join(tmpdir(), `agy-enxame-verify-${process.pid}.txt`);
   writeFileSync(contagem, '');
   const verify = `import { appendFileSync, readFileSync } from 'node:fs';\nif (process.cwd().replace(/\\\\/g, '/').endsWith('/grande/integracao')) {\n  appendFileSync(${JSON.stringify(contagem)}, 'x');\n  if (readFileSync(${JSON.stringify(contagem)}, 'utf8').length === 1) { console.log('not ok 1 - teste da mae\\n  ---\\n  error: esperava 1, veio 2\\n  ...'); process.exit(1); }\n}\n`;
   const t = projetoEnxame({

@@ -51,6 +51,8 @@ docs/cronograma.md     hub: gerado de .agy-sdlc/eventos.jsonl
 
 **Plano HTML (`docs/planos/<slug>/plano.html`).** O `data-arquivos` de cada tarefa lista os caminhos separados por espaço ou vírgula (também valem quebra de linha e ponto e vírgula). No review com `pass` e verify ok, tarefa cujos arquivos nenhum commit do dono tocou não recebe `[x]`, e o hub grava o evento `marca_erro` com o `id` da tarefa e o motivo `nenhum commit de <dono> tocou <arquivos>: confira data-arquivos no plano`. A tarefa de `data-dono="arquiteto"` é marcada pelo commit `docs(<slug>): ADR e arquitetura` do estágio `arquitetura`, procurado desde o início da demanda.
 
+**Plano com gerente (`hub/lib/plano-enxame.mjs`).** `data-tipo-demanda="enxame"` faz o `plano gerar` escrever na SPEC a seção `## Fases` (`f1`, `f2`... na ordem do plano; `data-depende="N"` na `div.phase` vira "Depende de"; arquivo que duas fases listam vai em "Compartilhados") e `specs/<slug>/fases/<id>/tarefas/dev-N.md`; o `init` abre a demanda-mãe como `enxame`. Com plano, o aceite é de cada fase: o pipeline dela é `aceite → build → gerente` (`fase_plano` guarda o número da story), e a mãe não tem o estágio. A mãe não anda fase a fase (`faseAtual` devolve null): revisão, e2e e aprovação valem para o plano inteiro, e o verify da mãe com todas as fases dentro fecha as caixas de verify e vira `verify_ok`. Em plano `feature` cujas fases andariam juntas, o `plano gerar` devolve `sugestao`.
+
 ## `team.json`
 
 ```json

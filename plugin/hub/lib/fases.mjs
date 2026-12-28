@@ -15,8 +15,9 @@ export function planoDaDemanda(repo, slug) {
 
 const numeros = (plano) => (plano?.fases || []).map((f) => f.n);
 
-/** Número da fase em curso (`p.fase`, padrão a primeira); null quando a demanda não tem fases (sem plano ou plano de uma fase). */
+/** Número da fase em curso (`p.fase`, padrão a primeira); null quando a demanda não tem fases (sem plano ou plano de uma fase) ou elas andam juntas (enxame). */
 export function faseAtual(p, plano) {
+  if (p?.adw === 'enxame') return null;
   const ns = numeros(plano);
   if (ns.length < 2) return null;
   return ns.includes(p?.fase) ? p.fase : ns[0];

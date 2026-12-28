@@ -19,6 +19,8 @@ import { conferirPlano, contextoDoArquiteto } from './lib/arquitetura-lei.mjs';
 import { estagiosAntesDoBuild } from './lib/aceite.mjs';
 import { errosDeStories } from './lib/stories.mjs';
 import { promptConferirPlano, promptStoriesProduto } from './lib/prompts.mjs';
+import { sugestaoDeEnxame, TAREFA_DA_MAE } from './lib/plano-enxame.mjs';
+import { maxAgentes } from './lib/vagas.mjs';
 import { gerarDoPlano, hashDoPlano, lerPlano, MSG_PLANO_ALTERADO, planoAlteradoForaDoHub, planoAprovadoComHash, registrarHashDoPlano } from './lib/plano.mjs';
 import { faseAtual, pendenciasAteAFase, planoDaDemanda } from './lib/fases.mjs';
 import { ESTAGIOS, caminhos, eventoVerify, lerTarefas, rodarVerify } from './lib/stages.mjs';
@@ -232,12 +234,23 @@ const comandos = {
         writeFileSync(join(tarefasDir, `${dev}.md`), texto, 'utf8');
         arquivos.push(`specs/${slug}/tarefas/${dev}.md`);
       }
+      // Enxame: as tarefas de cada fase; plano que deixou de ser enxame, ou perdeu uma fase, não deixa as antigas para trás.
+      const fasesDir = join(specDir, 'fases');
+      for (const id of existsSync(fasesDir) ? readdirSync(fasesDir) : []) {
+        const antigas = join(fasesDir, id, 'tarefas');
+        for (const nome of existsSync(antigas) ? readdirSync(antigas) : []) if (!gerado.fases?.[id]?.[nome.replace(/\.md$/, '')] && readFileSync(join(antigas, nome), 'utf8').startsWith('<!-- gerado de docs/planos/')) unlinkSync(join(antigas, nome));
+      }
+      for (const [id, tarefas] of Object.entries(gerado.fases || {})) {
+        mkdirSync(join(fasesDir, id, 'tarefas'), { recursive: true });
+        for (const [dev, texto] of Object.entries(tarefas)) { writeFileSync(join(fasesDir, id, 'tarefas', `${dev}.md`), texto, 'utf8'); arquivos.push(`specs/${slug}/fases/${id}/tarefas/${dev}.md`); }
+      }
+      const sugestao = sugestaoDeEnxame(plano, maxAgentes(lerTeam(repo)));
       registrarHashDoPlano(repo, slug); // o dono aceitou o conteúdo atual: as marcas seguintes partem dele
       // W4f (LB10): aviso cedo; quem recusa é o init (antes do build). Mesmo ADW que o init usa: --adw, senão o Tipo: do intent.
       const intentArq = join(repo, 'intent', `${slug}.md`);
       const { faltaQualidadeParaAceite } = await import('./lib/aceite.mjs');
       const avisoConfig = faltaQualidadeParaAceite(plano, flags.adw || adwDoIntent(existsSync(intentArq) ? readFileSync(intentArq, 'utf8') : ''), lerTeam(repo));
-      return saida({ ok: true, slug, hash, arquivos, ...(avisoConfig ? { aviso_config: avisoConfig } : {}) });
+      return saida({ ok: true, slug, hash, arquivos, ...(avisoConfig ? { aviso_config: avisoConfig } : {}), ...(sugestao ? { sugestao } : {}) });
     }
     const caminho = caminhoPlano(slug);
     saida({ ok: true, slug, caminho, absoluto: join(repo, ...caminho.split('/')) });
@@ -276,7 +289,7 @@ const comandos = {
       // A volta do review final da mãe precisa de um dev: a tarefa dele é só a correção.
       if (!lerTarefas(repo, slug).length) {
         (await import('node:fs')).mkdirSync(c.tarefasDir, { recursive: true }); // mkdirSync de init é local e vem depois
-        writeFileSync(join(c.tarefasDir, 'dev-1.md'), `# dev-1: correção final da demanda-mãe\n\nO hub chama este dev só quando a revisão final da demanda-mãe (depois de todas as fases entrarem) reprova. Corrija o que os gaps apontam, no código que as fases entregaram.\n`);
+        writeFileSync(join(c.tarefasDir, 'dev-1.md'), TAREFA_DA_MAE);
       }
     } else if (adw === 'enxame') throw new Error('adw enxame pede a seção "## Fases" com 2 ou mais fases na SPEC');
     const tarefas = lerTarefas(repo, slug);
@@ -332,12 +345,12 @@ const comandos = {
     const { seguimentoDe, SERIE_ALERTA, textoSerie } = await import('./lib/serie.mjs');
     const seg = seguimentoDe(repo, slug, team);
     const hashPlano = registrarHashDoPlano(repo, slug); // ponto de partida: o que mudar no plano depois disso sem passar pelo hub é recusado
-    const fase1 = faseAtual({}, planoDaDemanda(repo, slug));
+    const fase1 = faseAtual({ adw }, planoDaDemanda(repo, slug));
     // E5/T5: plano que declara uma ADR ganha o estágio do arquiteto antes de tudo (ele escreve a ADR e o JSON novo; o dev nunca).
     const planoInit = planoDaDemanda(repo, slug);
     const comAdr = !!planoInit && conferirPlano(planoInit).declaraAdr;
     // E5/T7: feature e enxame com `qualidade` no team.json ganham o aceite (testes provados vermelhos) antes do build; sem ela, só um evento.
-    const { antes: antesDoBuild, pulado: aceitePulado } = estagiosAntesDoBuild(adw, comAdr, team);
+    const { antes: antesDoBuild, pulado: aceitePulado } = estagiosAntesDoBuild(adw, comAdr, team, { porFase: adw === 'enxame' && !!planoInit });
     const p = criarPipeline(repo, slug, adw, base, { ...(antesDoBuild.length ? { estagios: [...antesDoBuild, ...ADW[adw]], estagio: antesDoBuild[0] } : {}), commit_inicial: git(c.integracao, ['rev-parse', 'HEAD'], { permitirFalha: true })?.trim() || null, ...(fase1 !== null ? { fase: fase1, fases_fechadas: [] } : {}), ...(hashPlano ? { plano_hash: hashPlano } : {}), ...(origemExterna(repo, slug) ? { origem_externa: true } : {}), ...(seg ? { seguimento_de: seg.de, serie: seg.serie } : {}) });
     if (aceitePulado) evento(repo, { slug, tipo: 'aceite_pulado', motivo: 'sem qualidade.pasta e qualidade.cmd no team.json: o aceite executável antes do build não roda' });
     const emSerie = seg && seg.serie >= SERIE_ALERTA;

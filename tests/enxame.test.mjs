@@ -119,6 +119,11 @@ test('A4: política do gerente: só os 3 comandos do hub, da própria fase', () 
     assert.equal(d.decisao, 'permitir', `${ok}: ${d.regra}`);
   }
   assert.equal(sh(`node "${HUBP}" gerente grande f1 status`).decisao, 'permitir');
+  // Visto no projeto de teste: o hub fica em "Área de trabalho", e a vigia não conseguia nem consultar a fase.
+  const ESPACO = '/home/x/Área de trabalho/batuta/plugin/hub/agy-hub.mjs'; const PROJ = '/home/x/Área de trabalho/app';
+  const g = { gerente: { mae: 'grande', fase: 'f1', repo: PROJ } };
+  for (const ok of [`node "${ESPACO}" gerente grande f1 status --repo "${PROJ}"`, `node '${ESPACO}' gerente grande f1 cutucar dev-1 --repo '${PROJ}'`, `node ${ESPACO.replaceAll(' ', '\\ ')} gerente grande f1 status --repo ${PROJ.replaceAll(' ', '\\ ')}`]) assert.equal(sh(ok, g).decisao, 'permitir', ok);
+  for (const ruim of [`node ${ESPACO} gerente grande f1 status`, `node "${ESPACO}" gerente grande f2 status --repo "${PROJ}"`, `node "${ESPACO}" gerente grande f1 status --repo "/home/x/Área de trabalho/outro"`, `node "$(rm -rf x) agy-hub.mjs" gerente grande f1 status`, `node "/x; rm -rf y; agy-hub.mjs" gerente grande f1 status`, `node "${ESPACO}" gerente grande f1 status --repo "${PROJ}"; rm x`]) assert.equal(sh(ruim, g).decisao, 'negar', ruim);
   for (const ruim of [
     'gerente grande f2 status', 'gerente outra f1 status', 'gerente grande f1 cutucar dev-1; rm -rf x', 'gerente grande f1 cutucar dev-1 && node x.mjs', 'gerente grande f1 cutucar',
     'gerente grande f1 reset dev-1', 'approve grande', 'reject grande --gaps x', 'entregar grande', 'retomar grande --dono', 'init grande', 'stage grande--f1', 'gerente grande f1 status > x.txt',

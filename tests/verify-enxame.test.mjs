@@ -1,5 +1,5 @@
 // Segundo teste real do enxame: verify pesado sob a trava, verify afetado na fase, gap de verify com log e linhas de falha,
-// falha com sinais de carga em teste alheio é infra (re-roda sozinho) e as sondas esperam a trava.
+// falha com sinais de carga em teste alheio é infra (re-roda sozinho) e a repetição por ambiente espera a trava.
 import './home-temp.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -196,37 +196,31 @@ test('enxame: o verify da integração da fase usa verify.pastas; a mãe roda a 
   assert.ok(t.eventos().some((e) => e.tipo === 'verify' && e.slug === 'grande--a' && e.onde === 'integracao' && e.modo === 'afetado'));
 });
 
-// ------------------------------------------------------------ sondas
+// ------------------------------------------------------------ repetição por ambiente
 function projetoInfra(infra) {
   const repo = mkdtempSync(join(tmpdir(), 'agy-venx-infra-'));
   mkdirSync(join(repo, '.agy-sdlc'), { recursive: true });
   mkdirSync(join(repo, 'specs', 'demo'), { recursive: true });
-  writeFileSync(join(repo, '.agy-sdlc', 'team.json'), JSON.stringify({ run: { health: 'http://127.0.0.1:{port}/health', port: 43128 }, infra: { max_retomadas: 3, esperas_min: [2, 5, 15], max_sondas: 1 } }));
+  writeFileSync(join(repo, '.agy-sdlc', 'team.json'), JSON.stringify({ run: { health: 'http://127.0.0.1:{port}/health', port: 43128 }, infra: { max_retomadas: 3, esperas_min: [2, 5, 15] } }));
   writeFileSync(join(repo, 'specs', 'demo', 'pipeline.json'), JSON.stringify({ slug: 'demo', estado: 'aguardando_infra', estagio: infra.estagio, infra }));
   return repo;
 }
 const lerP = (repo) => JSON.parse(readFileSync(join(repo, 'specs', 'demo', 'pipeline.json'), 'utf8'));
 
-test('sondas de ambiente esperam a trava de verify (ou a carga) sair antes de contar', async () => {
-  const repo = projetoInfra({ tipo: 'ambiente', motivo: 'x', estagio: 'build', tentativas: 0, sondas: 1, proxima: new Date(0).toISOString() });
-  let sondou = 0;
-  const r = await retomarInfra(repo, 'demo', { agora: 1000, ocupada: () => true, sondar: async () => { sondou++; return { ok: false }; }, stage() {} });
+test('ambiente no build espera a trava de verify (ou a carga) sair, sem contar; quem não roda suíte não espera', async () => {
+  const repo = projetoInfra({ tipo: 'ambiente', motivo: 'x', estagio: 'build', tentativas: 3, proxima: new Date(0).toISOString() });
+  const r = await retomarInfra(repo, 'demo', { agora: 1000, ocupada: () => true, stage() {} });
   assert.deepEqual(r.esgotadas, []);
-  assert.equal(sondou, 0, 'com a trava ocupada nem sonda');
   const p = lerP(repo);
   assert.equal(p.estado, 'aguardando_infra');
-  assert.equal(p.infra.sondas, 1, 'a espera pela trava não conta como sonda');
+  assert.equal(p.infra.tentativas, 3, 'a espera pela trava não conta');
   assert.ok(Date.parse(p.infra.proxima) > 1000);
-  const r2 = await retomarInfra(repo, 'demo', { agora: Date.parse(p.infra.proxima) + 1, ocupada: () => false, sondar: async () => ({ ok: false }), stage() {} });
-  assert.deepEqual(r2.esgotadas, ['demo'], 'livre, a sonda volta a contar');
-});
-
-test('mãe do enxame (o app não sobe nesse estágio) retoma direto, sem sondar o health', async () => {
-  const repo = projetoInfra({ tipo: 'ambiente', motivo: 'x', estagio: 'enxame', tentativas: 0, proxima: new Date(0).toISOString() });
-  const chamadas = [];
-  const r = await retomarInfra(repo, 'demo', { agora: 1000, ocupada: () => false, sondar: async () => { throw new Error('não devia sondar'); }, stage: (...a) => chamadas.push(a) });
-  assert.deepEqual(r.retomadas, ['demo']);
-  assert.equal(chamadas.length, 1);
+  const r2 = await retomarInfra(repo, 'demo', { agora: Date.parse(p.infra.proxima) + 1, ocupada: () => false, stage() {} });
+  assert.deepEqual(r2.esgotadas, ['demo'], 'livre, volta a contar');
+  for (const estagio of ['document', 'review', 'e2e', 'enxame', 'gerente', 'arquitetura']) {
+    const outro = projetoInfra({ tipo: 'ambiente', motivo: 'x', estagio, tentativas: 0, proxima: new Date(0).toISOString() });
+    assert.deepEqual((await retomarInfra(outro, 'demo', { agora: 1000, ocupada: () => true, stage() {} })).retomadas, ['demo'], estagio);
+  }
 });
 
 test('enxame: verify da mãe com sinal de carga só em teste que nenhuma fase tocou re-roda sozinho, sem ir ao gerente', { timeout: 900000 }, () => {

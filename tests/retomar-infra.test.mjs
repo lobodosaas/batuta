@@ -34,13 +34,16 @@ test('retomarInfra respeita proxima e retoma quando vence', async () => {
   assert.equal(chamadas.length, 1);
 });
 
-test('retomarInfra avança espera de ambiente sem gastar retomada quando health falha', async () => {
-  const repo = projeto({ tipo: 'ambiente', motivo: 'health', estagio: 'build', tentativas: 1, proxima: new Date(0).toISOString() });
-  const resultado = await retomarInfra(repo, 'demo', { agora: 0, ocupada: () => null, sondar: async () => ({ ok: false, status: 502 }), stage() {} });
-  const p = JSON.parse(readFileSync(join(repo, 'specs', 'demo', 'pipeline.json'), 'utf8'));
-  assert.deepEqual(resultado.esperando.map((x) => x.slug), ['demo']);
-  assert.equal(p.infra.tentativas, 1);
-  assert.equal(p.infra.proxima, new Date(5 * 60000).toISOString());
+// Visto no projeto de teste (biblioteca, sem app): o documentador parou por ambiente, e o hub ficou perguntando pela saúde de um app que
+// não existe. Com app é igual: ele só fica de pé no e2e.
+test('ambiente repete o estágio sem perguntar pelo app, em projeto com e sem run', async () => {
+  for (const run of [undefined, { health: 'http://127.0.0.1:{port}/', port: 43129 }]) for (const estagio of ['document', 'build', 'aceite', 'arquitetura', 'gerente', 'reproduzir']) {
+    const repo = projeto({ tipo: 'ambiente', motivo: 'x', estagio, tentativas: 1, proxima: new Date(0).toISOString() });
+    writeFileSync(join(repo, '.agy-sdlc', 'team.json'), JSON.stringify({ run }));
+    const r = await retomarInfra(repo, 'demo', { agora: 0, ocupada: () => null, stage() {} });
+    assert.deepEqual(r.retomadas, ['demo'], estagio);
+    assert.equal(JSON.parse(readFileSync(join(repo, 'specs', 'demo', 'pipeline.json'), 'utf8')).infra.tentativas, 2);
+  }
 });
 
 test('a quarta retomada bloqueia, alerta e saude reporta o health', async () => {
@@ -154,46 +157,26 @@ test('G2: health fora de localhost é recusado sem fazer requisição, e redirec
   assert.equal(dentro.ok, true);
 });
 
-test('G1: ambiente vindo do e2e retoma o estágio sem sondar e gasta retomada até esgotar', async () => {
+test('G1: ambiente vindo do e2e retoma o estágio e gasta retomada até esgotar', async () => {
   const repo = projeto({ tipo: 'ambiente', motivo: 'e2e: app em falha durante o tester', estagio: 'e2e', tentativas: 0, proxima: new Date(0).toISOString() });
-  const sondas = [];
-  const sondar = async () => { sondas.push(1); return { ok: false, status: 502 }; };
   const lerP = () => JSON.parse(readFileSync(join(repo, 'specs', 'demo', 'pipeline.json'), 'utf8'));
   for (let n = 1; n <= 3; n++) {
-    const r = await retomarInfra(repo, 'demo', { agora: n, sondar, stage() {} });
+    const r = await retomarInfra(repo, 'demo', { agora: n, stage() {} });
     assert.deepEqual(r.retomadas, ['demo'], `volta ${n}`);
     assert.equal(lerP().infra.tentativas, n);
     const p = lerP(); p.estado = 'aguardando_infra'; p.infra.proxima = new Date(0).toISOString(); writeFileSync(join(repo, 'specs', 'demo', 'pipeline.json'), JSON.stringify(p));
   }
-  const fim = await retomarInfra(repo, 'demo', { agora: 4, sondar, stage() {} });
+  const fim = await retomarInfra(repo, 'demo', { agora: 4, stage() {} });
   assert.deepEqual(fim.esgotadas, ['demo']);
   assert.equal(lerP().estado, 'bloqueado'); assert.match(lerP().motivo, /infra esgotada/);
-  assert.equal(sondas.length, 0, 'não sonda o health de um app que só existe no e2e');
 });
 
-test('G1: ambiente fora do e2e com health sempre falho esgota por sondas, bloqueia e alerta', async () => {
-  const repo = projeto({ tipo: 'ambiente', motivo: 'EADDRINUSE', estagio: 'build', tentativas: 0, proxima: new Date(0).toISOString() });
-  writeFileSync(join(repo, '.agy-sdlc', 'team.json'), JSON.stringify({ run: { health: 'http://127.0.0.1:{port}/health', port: 43127 }, infra: { max_sondas: 2, esperas_min: [2] } }));
-  const lerP = () => JSON.parse(readFileSync(join(repo, 'specs', 'demo', 'pipeline.json'), 'utf8'));
-  const sondar = async () => ({ ok: false, status: 502 });
-  for (let n = 1; n <= 2; n++) {
-    const r = await retomarInfra(repo, 'demo', { agora: n, ocupada: () => null, sondar, stage() {} });
-    assert.equal(r.esperando.length, 1); assert.equal(lerP().infra.sondas, n); assert.equal(lerP().infra.tentativas, 0);
-    const p = lerP(); p.infra.proxima = new Date(0).toISOString(); writeFileSync(join(repo, 'specs', 'demo', 'pipeline.json'), JSON.stringify(p));
-  }
-  const fim = await retomarInfra(repo, 'demo', { agora: 3, ocupada: () => null, sondar, stage() {} });
+test('G1: ambiente que não passa esgota as retomadas, bloqueia e aparece na caixa', async () => {
+  const repo = projeto({ tipo: 'ambiente', motivo: 'EADDRINUSE', estagio: 'build', tentativas: 3, proxima: new Date(0).toISOString() });
+  const fim = await retomarInfra(repo, 'demo', { agora: 3, ocupada: () => null, stage() {} });
   assert.deepEqual(fim.esgotadas, ['demo']);
-  assert.equal(lerP().estado, 'bloqueado'); assert.match(lerP().motivo, /infra esgotada: ambiente não voltou/);
+  const p = JSON.parse(readFileSync(join(repo, 'specs', 'demo', 'pipeline.json'), 'utf8'));
+  assert.equal(p.estado, 'bloqueado'); assert.match(p.motivo, /infra esgotada: EADDRINUSE/);
   const { itensDoProjeto } = await import('../plugin/hub/lib/caixa.mjs');
   assert.ok(itensDoProjeto(repo).some((i) => i.slug === 'demo' && i.tipo === 'vigia'));
-});
-
-test('D-33: ambiente vindo do review retoma direto, sem sondar o health de um app que não está de pé', async () => {
-  const repo = projeto({ tipo: 'ambiente', motivo: 'review: ambiente sem acesso', estagio: 'review', tentativas: 0, proxima: new Date(0).toISOString() });
-  const sondas = [];
-  const sondar = async () => { sondas.push(1); return { ok: false, status: 502 }; };
-  const r = await retomarInfra(repo, 'demo', { agora: 1, sondar, stage() {} });
-  assert.deepEqual(r.retomadas, ['demo']);
-  assert.equal(JSON.parse(readFileSync(join(repo, 'specs', 'demo', 'pipeline.json'), 'utf8')).infra.tentativas, 1);
-  assert.equal(sondas.length, 0);
 });

@@ -273,6 +273,8 @@ test('G1e: nenhum papel roda o hub pelo shell; só o health do tester (saude) pa
   for (const papel of ['dev', 'reviewer', 'tester', 'document']) for (const c of ruins) assert.equal(shell(c, papel).decisao, 'negar', `${papel}: ${c}`);
   assert.equal(shell('node "C:/p/plugin/hub/agy-hub.mjs" saude todo', 'tester').decisao, 'permitir', 'health do app, como no prompt do tester');
   assert.equal(shell('node agy-hub.mjs saude todo --repo C:/proj', 'tester').decisao, 'permitir');
+  assert.equal(shell('node "/home/x/Área de trabalho/hub/agy-hub.mjs" saude todo --repo "/home/x/Área de trabalho/app"', 'tester').decisao, 'permitir', 'caminho com espaço');
+  assert.equal(shell('node "/home/x/Área de trabalho/hub/agy-hub.mjs" approve todo --repo "/home/x/Área de trabalho/app"', 'tester').decisao, 'negar');
 });
 
 test('G1f: pipeline.json, revisao, rubrica, aprovacao e sessoes não se escrevem pelo shell; leitura simples segue', () => {

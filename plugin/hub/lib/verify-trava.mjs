@@ -27,7 +27,7 @@ function viva(arq, tetoMs) {
   return viveTexto(txt, statSync(arq, { throwIfNoEntry: false })?.mtimeMs || 0, tetoMs);
 }
 
-/** Há um verify rodando nesta máquina agora (trava viva). As sondas de infra esperam por ela. */
+/** Há um verify rodando nesta máquina agora (trava viva). A repetição por falha de ambiente espera por ela. */
 export const travaOcupada = (dir) => viva(arqTrava(dir), (660 + 60) * 1000);
 
 /**

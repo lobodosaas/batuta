@@ -23,8 +23,8 @@ function repoGit() {
 }
 
 test('F23: quais caminhos são planejamento da demanda', () => {
-  for (const f of ['intent/n.md', 'specs/n/SPEC.md', 'specs/n/orientacao.md', 'specs/n/tarefas/dev-1.md', 'specs/n/fases/f1/tarefas/dev-1.md']) assert.equal(ehPlanejamentoDaDemanda('n', f), true, f);
-  for (const f of ['intent/outra.md', 'specs/n/pipeline.json', 'specs/outra/SPEC.md', 'src/a.js', 'specs/n/tarefas/x.txt']) assert.equal(ehPlanejamentoDaDemanda('n', f), false, f);
+  for (const f of ['intent/n.md', 'specs/n/SPEC.md', 'specs/n/orientacao.md', 'specs/n/tarefas/dev-1.md', 'specs/n/fases/f1/tarefas/dev-1.md', 'specs/n--f1/SPEC.md', 'specs/n--f1/orientacao.md', 'specs/n--f1/tarefas/dev-1.md']) assert.equal(ehPlanejamentoDaDemanda('n', f), true, f);
+  for (const f of ['intent/outra.md', 'specs/n/pipeline.json', 'specs/outra/SPEC.md', 'src/a.js', 'specs/n/tarefas/x.txt', 'specs/n--f1/pipeline.json', 'specs/n2/SPEC.md', 'specs/n-f1/SPEC.md']) assert.equal(ehPlanejamentoDaDemanda('n', f), false, f);
 });
 
 test('F23: commita só o planejamento na base e deixa o resto não rastreado', () => {

@@ -95,7 +95,7 @@ export const TEAM_PADRAO = {
   batedor: { ativo: false, fila_min: 2, intervalo_h: 6, areas_por_rodada: 2, max_por_rodada: 3 },
   // Conferência humana (batedor-caixa.mjs): fração das entregas automáticas que vai à caixa para o dono conferir.
   amostragem: 0.1,
-  infra: { max_retomadas: 3, esperas_min: [2, 5, 15], sentinela_s: 10, max_sondas: 8 },
+  infra: { max_retomadas: 3, esperas_min: [2, 5, 15], sentinela_s: 10 },
   // Sessões (sessoes.mjs): a correção reabre a conversa do dev e a re-revisão a do reviewer. retomar: false = sempre sessão nova.
   sessoes: { retomar: true, retomar_ate_h: 24 },
   // Volta seletiva (rota.mjs): depois de uma correção, repete só os estágios que ela pode ter mudado; os outros seguem presos ao

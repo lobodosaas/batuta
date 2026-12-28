@@ -4,7 +4,7 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { branchAtual, commitar, git } from './git.mjs';
-import { PROTEGIDAS } from './ausente.mjs';
+import { soDoDono } from './autonomia.mjs';
 
 const DECISOES = 'docs/decisions.md';
 export const HISTORICO = ['docs/progress.md', DECISOES, 'docs/bugs.md', 'docs/cronograma.md'];
@@ -24,9 +24,9 @@ export function unirHistorico(repo) {
 
 /**
  * Commita na base o que o orquestrador anotou em docs/decisions.md. `wt`: a pasta em que a base está aberta. Só esse arquivo, nunca em
- * base protegida nem em outra branch. Devolve o commit, ou null quando não havia o que fazer.
+ * main/master que o dono não liberou nem em outra branch. Devolve o commit, ou null quando não havia o que fazer.
  */
-export function commitarDecisoes(wt, base) {
-  if (PROTEGIDAS.includes(base) || branchAtual(wt) !== base) return null;
+export function commitarDecisoes(wt, base, team = null) {
+  if (soDoDono(team, base) || branchAtual(wt) !== base) return null;
   return commitar(wt, 'docs: decisões do orquestrador', { so: (f) => String(f).replace(/\\/g, '/') === DECISOES }).hash;
 }

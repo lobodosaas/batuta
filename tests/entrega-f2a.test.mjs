@@ -166,3 +166,18 @@ test('F39: sem como conferir (gh api falha) a entrega é local; dono do remoto l
     try { assert.equal(conferirRemoto(c.repo).ok, ok, JSON.stringify(opc)); } finally { delete process.env.AGY_SDLC_GH_BIN; }
   }
 });
+
+test('main sem o dono só por PR: gh fora do ar ou remoto recusado não vira merge na cópia local', () => {
+  const repo = mkdtempSync(join(tmpdir(), 'agy-main-pr-'));
+  git(repo, 'init', '-q', '-b', 'main'); git(repo, 'config', 'user.name', 't'); git(repo, 'config', 'user.email', 't@t');
+  writeFileSync(join(repo, 'a.txt'), 'a'); git(repo, 'add', '.'); git(repo, 'commit', '-q', '-m', 'a');
+  git(repo, 'checkout', '-q', '-b', 'feat/x'); writeFileSync(join(repo, 'x.txt'), 'x'); git(repo, 'add', '.'); git(repo, 'commit', '-q', '-m', 'x');
+  const sha = git(repo, 'rev-parse', 'HEAD'); git(repo, 'checkout', '-q', 'main'); const antes = git(repo, 'rev-parse', 'main');
+  git(repo, 'remote', 'add', 'origin', 'https://github.com/terceiro/projeto.git');
+  process.env.AGY_SDLC_GH_BIN = join(repo, 'gh-que-nao-existe');
+  try {
+    assert.throws(() => mergear(repo, { branch: 'feat/x', slug: 'x' }, 'main', sha), /main só recebe por PR/);
+    assert.equal(git(repo, 'rev-parse', 'main'), antes);
+    assert.equal(mergear(repo, { branch: 'feat/x', slug: 'x' }, 'main', sha, null, { confirmado: true }).via, 'local', 'o dono pode');
+  } finally { delete process.env.AGY_SDLC_GH_BIN; }
+});

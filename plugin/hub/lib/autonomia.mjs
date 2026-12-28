@@ -32,6 +32,10 @@ export function modoAutonomia(team) {
   return m === 'manual' ? 'manual' : m === 'escura' ? 'escura' : 'plano';
 }
 export const ehEscura = (team) => modoAutonomia(team) === 'escura';
+/** Branches em que só o dono entrega, salvo quando ele libera (`autonomia.main: true`). */
+export const PROTEGIDAS = ['main', 'master'];
+/** A entrega nesta base é só do dono? */
+export const soDoDono = (team, base) => PROTEGIDAS.includes(base) && objeto(team).main !== true;
 /** O orquestrador conduz o plano sem pedir licença (plano ou escura). */
 export const autonomiaAtiva = (team) => modoAutonomia(team) !== 'manual';
 
@@ -46,13 +50,14 @@ export function configAutonomia(team) {
   };
 }
 
-/** O dono troca o modo de autonomia (grava no team.json). Recusa dentro da sessão do orquestrador. */
-export function gravarModoAutonomia(repo, modo, team) {
+/** O dono troca o modo de autonomia (grava no team.json) e, com `main` true ou false, libera ou volta a barrar a entrega em main/master. Recusa dentro da sessão do orquestrador. */
+export function gravarModoAutonomia(repo, modo, team, { main = null } = {}) {
   exigirDono('`autonomia --modo`');
   validarAutonomia({ modo });
   const anterior = JSON.parse(JSON.stringify(team));
   // Forma objeto ({ modo, retomadas_max, externos }) mantém os outros campos; só o modo muda.
   team.autonomia = team.autonomia && typeof team.autonomia === 'object' ? { ...team.autonomia, modo } : modo;
+  if (main !== null) team.autonomia = { ...(typeof team.autonomia === 'object' ? team.autonomia : { modo }), main };
   registrarOrigem(repo, team, anterior); // o dono mudou pelo CLI: mesmo registro do painel, sem config_fora
   writeFileSync(join(repo, '.agy-sdlc', 'team.json'), JSON.stringify(team, null, 2) + '\n');
   return modo;

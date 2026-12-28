@@ -11,7 +11,7 @@ import { adwDoIntent, lerTeam } from './pipeline.mjs';
 import { conferirFundacao, esperaDoDono, lerFundacao } from './fundacao.mjs';
 import { git } from './git.mjs';
 import { aprovadoPeloDono, exigeDono } from './aprovacao.mjs';
-import { ehEscura, modoAutonomia } from './autonomia.mjs';
+import { ehEscura, modoAutonomia, soDoDono } from './autonomia.mjs';
 import { jaNaBase } from './entregue-fora.mjs';
 import { pendenciaNegacao } from './negacoes.mjs';
 
@@ -28,8 +28,8 @@ export const lerAusente = (repo) => lerJson(arqAusente(repo), null);
 export const gravarAusente = (repo, a) => gravarJson(arqAusente(repo), a);
 export function apagarAusente(repo) { try { unlinkSync(arqAusente(repo)); } catch { /* já não existia */ } }
 
-/** Branches que o merge automático nunca toca, salvo liberação explícita (permitir_main). */
-export const PROTEGIDAS = ['main', 'master'];
+/** Branches que o merge automático nunca toca, salvo liberação explícita (permitir_main no modo ausente, `autonomia.main` no team.json). */
+export { PROTEGIDAS } from './autonomia.mjs';
 
 /** Demandas do projeto com o estado de cada uma (lidas dos pipeline.json). */
 export function demandas(repo) {
@@ -136,7 +136,8 @@ export function pendencias(repo, ausente, { plano = false, comDono = false } = {
   const esperaDono = (d) => { if (!d.espera_dono) return false; try { return (git(repo, ['rev-parse', '--verify', '-q', `refs/heads/${d.branch || `feat/${d.slug}`}^{commit}`], { permitirFalha: true }) || null) === (d.espera_dono.ponta ?? null); } catch { return true; } };
   // Código que já entrou na base por fora (PR do projeto, merge à mão): não há o que entregar; o hub grava `ja_na_base`.
   const naBase = (d) => { try { team ||= lerTeam(repo); return !!jaNaBase(repo, d, team); } catch { return false; } };
-  const podeEntregar = (d) => !d.entrega && !pausa && !parada && !esperaDono(d) && (plano ? !PROTEGIDAS.includes(d.base) : !!ausente?.merge) && !tocaProtegido(d) && !naBase(d);
+  const baseDoDono = (b) => { try { team ||= lerTeam(repo); return soDoDono(team, b); } catch { return soDoDono(null, b); } };
+  const podeEntregar = (d) => !d.entrega && !pausa && !parada && !esperaDono(d) && (plano ? !baseDoDono(d.base) : !!ausente?.merge) && !tocaProtegido(d) && !naBase(d);
   const escura = plano && (() => { try { return ehEscura(lerTeam(repo)); } catch { return false; } })();
   // W4: a fundação espera o dono (pergunta fechada, aprovação). Não é do orquestrador: nem ele nem um papel decide a
   // divergência, e o laço não o cobra (senão gira em falso). Só aparece com `comDono`, como "esperando o dono".

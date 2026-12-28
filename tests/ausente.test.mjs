@@ -247,7 +247,7 @@ test('entregar (gates): SPEC aprovada autoriza a base de integração, nunca a m
   const p = { estado: 'concluido', estagios: ['build', 'review'], historico: [{ estagio: 'build', resultado: 'pass' }, { estagio: 'review', resultado: 'pass' }] };
   assert.deepEqual(gates(p, { base: 'integ/x', plano: true }), []);
   assert.match(gates(p, { base: 'integ/x', plano: false }).join(), /sem autorização/);
-  assert.match(gates(p, { base: 'main', plano: true }).join(), /nunca vai para main/);
+  assert.match(gates(p, { base: 'main', plano: true }).join(), /não vai para main\/master sem o dono liberar/);
 });
 
 test('hook Stop: demanda esgotada é pendência (diagnosticar e retomar ou escalar) e segura o início da próxima', () => {

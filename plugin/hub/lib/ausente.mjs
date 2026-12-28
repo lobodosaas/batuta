@@ -10,7 +10,7 @@ import { lerParada, lerPausa, protegidosDaBranch } from './freios.mjs';
 import { adwDoIntent, lerTeam } from './pipeline.mjs';
 import { conferirFundacao, esperaDoDono, lerFundacao } from './fundacao.mjs';
 import { git } from './git.mjs';
-import { aprovadoPeloDono, exigeDono } from './aprovacao.mjs';
+import { aprovadoPeloDono, exigeDono, pedidoEncerrado } from './aprovacao.mjs';
 import { ehEscura, modoAutonomia, soDoDono } from './autonomia.mjs';
 import { jaNaBase } from './entregue-fora.mjs';
 import { pendenciaNegacao } from './negacoes.mjs';
@@ -178,7 +178,7 @@ export function pendencias(repo, ausente, { plano = false, comDono = false } = {
   return itens;
 }
 
-/** Intents em rascunho (Status diferente de approved) que não vieram de fora do dono e ainda não viraram pipeline. */
+/** Intents em rascunho (Status diferente de approved e de encerrado) que não vieram de fora do dono e ainda não viraram pipeline. */
 export function rascunhosDoDono(repo) {
   const dir = join(repo, 'intent');
   if (!existsSync(dir)) return [];
@@ -187,7 +187,8 @@ export function rascunhosDoDono(repo) {
     if (!nome.endsWith('.md') || /^template/i.test(nome)) continue;
     const slug = nome.slice(0, -3);
     if (existsSync(join(repo, 'specs', slug, 'pipeline.json'))) continue;
-    if (aprovado(ler(join(dir, nome))) || exigeDono(repo, slug)) continue;
+    const txt = ler(join(dir, nome));
+    if (aprovado(txt) || pedidoEncerrado(txt) || exigeDono(repo, slug)) continue;
     lista.push(slug);
   }
   return lista;

@@ -13,6 +13,7 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões: 
 - **O orquestrador pode usar os MCPs que o dono liberar.** Em `team.json`, `mcp.orquestrador` lista os servidores remotos (por URL) que o orquestrador recebe além do canal do hub, como a memória do projeto e o gerenciador de issues. Vale para Claude Code, Codex e OpenCode. Servidor local, endereço desta máquina e os nomes `batuta` e `navegador` não entram por essa lista. O dono confere o endereço de cada servidor com `mcp --aprovar-orquestrador` e aprova um por um (`mcp --aprovar-orquestrador <nome> --marca <marca>`); se o endereço mudar depois, o servidor sai até nova aprovação.
 
 ### Corrigido
+- **Pedido já entregue não volta como trabalho.** Intent com `Status: delivered`, `cancelled` ou `superseded` aparecia como rascunho, e na fábrica escura seria refeito.
 - **O navegador do time abre em desktop com Wayland.** A tela virtual herdava `WAYLAND_DISPLAY`, e o x11vnc saía na hora.
 - **O doctor acusa o plugin `agy-sdlc` desligado no agy.** O time abria sem persona e nada dizia por quê; `doctor --fix` religa.
 - **A base local não fica mais para trás do GitHub em silêncio.** O que o hub e o orquestrador deixam na pasta (planejamento, histórico) não barra mais a atualização, e ela também roda antes de cada demanda nova. Quando não dá, o motivo aparece na entrega e na abertura.

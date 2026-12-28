@@ -21,6 +21,12 @@ export function linhaDeOrigem(texto) {
 /** A primeira linha "Status:" (a que vale, como em ausente.mjs). */
 export const linhaDeStatus = (texto) => String(texto || '').split('\n').find((l) => /^Status:/i.test(l)) || null;
 
+/**
+ * O pedido já acabou (entregue por fora, cancelado, substituído)? Não é rascunho nem trabalho a fazer. Sem isto, o que entrou na base antes da
+ * fábrica aparecia como rascunho, e na fábrica escura seria refeito.
+ */
+export const pedidoEncerrado = (texto) => /^Status:\s*(?:delivered|done|cancell?ed|superseded|entregue|conclu[ií]d[oa]|cancelad[oa]|descartad[oa]|substitu[ií]d[oa])\s*(?:$|[(.,;:—])/i.test(linhaDeStatus(texto) || '');
+
 /** Precisa da aprovação do dono? Está no registro do hub (intents-de-fora.json) ou tem a linha de origem. */
 export function exigeDono(repo, slug) {
   if (Object.hasOwn(lerDeFora(repo), slug)) return existsSync(arqIntent(repo, slug));

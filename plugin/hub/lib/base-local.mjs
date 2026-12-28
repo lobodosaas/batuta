@@ -1,9 +1,9 @@
 // A base local acompanha a do GitHub: depois da entrega por PR e antes de abrir demanda nova. Parada para trás, a demanda seguinte nascia
 // de código velho, sem ninguém saber. Visto no app-no-navegador: a orientação do orquestrador estava solta na pasta e também veio na PR.
 import { execFileSync } from 'node:child_process';
-import { existsSync, lstatSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { git } from './git.mjs';
 import { HISTORICO, unirHistorico } from './historico-docs.mjs';
 import { ehPlanejamentoDaDemanda } from './planejamento-base.mjs';
@@ -11,6 +11,8 @@ import { ehPlanejamentoDaDemanda } from './planejamento-base.mjs';
 const DO_HUB = 'agy-sdlc@local';
 const cru = (wt, args) => execFileSync('git', ['--literal-pathspecs', ...args], { cwd: wt, maxBuffer: 256 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
 const nomes = (buf) => buf.toString('utf8').split('\0').filter(Boolean);
+/** Arquivo comum na outra ponta? Link que viesse na PR levaria a escrita do hub para fora do projeto. */
+const ehComum = (wt, ref, f) => { try { return /^100(644|755) /.test(cru(wt, ['ls-tree', ref, '--', f]).toString('utf8')); } catch { return false; } };
 const em = (wt, ref, f) => { try { return cru(wt, ['show', `${ref}:${f}`]); } catch { return null; } };
 /** Planejamento de alguma demanda (intent, SPEC, tarefas, stories, orientação)? */
 const ehPlanejamento = (f) => { const m = /^intent\/(.+)\.md$/.exec(f) || /^specs\/([^/]+)\//.exec(f); return !!m && ehPlanejamentoDaDemanda(m[1], f); };
@@ -56,11 +58,13 @@ export function atualizarBaseLocal(repo, base) {
     for (const { f, solto } of naPasta) {
       if (!vem.has(f) || !(ehPlanejamento(f) || HISTORICO.includes(f))) continue;
       const abs = join(wt, f); const depois = em(wt, alvo, f);
-      if (depois === null || !existsSync(abs) || !lstatSync(abs).isFile()) continue; // apagado de um dos lados: quem decide é o git
+      if (depois === null || !ehComum(wt, alvo, f) || !existsSync(abs) || !lstatSync(abs).isFile()) continue; // apagado de um dos lados: quem decide é o git
       const local = readFileSync(abs);
       guardados.push({ f, abs, solto, local, fica: local.equals(depois) ? null : HISTORICO.includes(f) ? unir(local, em(wt, 'HEAD', f), depois) : local });
     }
-    const devolver = () => { for (const g of guardados) writeFileSync(g.abs, g.local); };
+    // Arquivo novo e troca de nome: não segue link que tenha aparecido no caminho.
+    const gravar = (abs, conteudo) => { const novo = `${abs}.${process.pid}.agy`; mkdirSync(dirname(abs), { recursive: true }); writeFileSync(novo, conteudo, { flag: 'wx' }); renameSync(novo, abs); };
+    const devolver = () => { for (const g of guardados) gravar(g.abs, g.local); };
     try {
       for (const g of guardados) if (g.solto) rmSync(g.abs); else git(wt, ['checkout', '-q', 'HEAD', '--', g.f]);
       git(wt, ['-c', 'user.name=agy-sdlc', '-c', `user.email=${DO_HUB}`, 'merge', '-q', ...(soLocais.length ? ['--no-ff', '-m', `merge ${alvo} na base local (agy-sdlc)`] : ['--ff-only']), alvo]);
@@ -69,7 +73,7 @@ export function atualizarBaseLocal(repo, base) {
       devolver();
       return aviso(e.stderr || e.message);
     }
-    for (const g of guardados) if (g.fica) writeFileSync(g.abs, g.fica);
+    for (const g of guardados) if (g.fica) gravar(g.abs, g.fica);
     return { base_local: 'atualizada' };
   } catch (e) { return aviso(e.stderr || e.message || 'falha ao atualizar a base local'); }
 }

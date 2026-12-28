@@ -264,6 +264,11 @@ const comandos = {
     // F9: o laço está abrindo esta demanda (reserva `abrindo` viva): só o filho dele, com o token, roda o init.
     const reservaAbrindo = lerTrava(join(repo, 'specs', slug, '.lock'));
     if (reservaAbrindo?.vivo && reservaAbrindo.abrindo && process.env.AGY_SDLC_ABRIR_TOKEN !== reservaAbrindo.token) return saida({ ok: false, slug, erro: `o laço do hub está abrindo "${slug}" agora (reserva viva); espere ele terminar` }, 1);
+    // A demanda nasce do código de agora, mesmo com PR que o dono juntou pelo GitHub. Sem rede ou com commit só local, segue e avisa. Antes de
+    // qualquer leitura de intent, SPEC, plano ou team.json: o que as conferências abaixo aprovam é o que vai rodar.
+    const baseAgora = flags.base || lerTeam(repo).pr_base;
+    const temOrigin = git(repo, ['remote', 'get-url', 'origin'], { permitirFalha: true }) !== null;
+    const baseLocal = temOrigin && !existsSync(arqPipeline(repo, slug)) && existeBranch(repo, baseAgora) ? atualizarBaseLocal(repo, baseAgora) : {};
     // F7: --adw vence; sem ele, o ADW vem do `Tipo:`/`Tela:` do intent (sem intent ou sem Tipo: feature).
     const intentDoTipo = join(repo, 'intent', `${slug}.md`);
     let adw = flags.adw || adwDoIntent(existsSync(intentDoTipo) ? readFileSync(intentDoTipo, 'utf8') : '');
@@ -328,8 +333,6 @@ const comandos = {
     const branch = `feat/${slug}`;
     // F23: o planejamento (intent, SPEC, tarefas, orientação) entra na base antes da branch, senão fica não rastreado nela e o merge da entrega falha.
     const gitignoreNaBase = gitignoreAtualizado ? commitarIgnorados(repo, base) : { status: 'nada' };
-    // A demanda nasce do código de agora, mesmo com PR que o dono juntou pelo GitHub. Sem rede ou com commit só local, segue e avisa.
-    const baseLocal = git(repo, ['remote', 'get-url', 'origin'], { permitirFalha: true }) === null ? {} : atualizarBaseLocal(repo, base);
     commitarDecisoes(repo, base, team); // a branch nasce com as decisões: na entrega por PR elas vão junto
     const planejamentoNaBase = commitarPlanejamentoNaBase(repo, slug, base);
     garantirWorktree(repo, c.integracao, branch, base);

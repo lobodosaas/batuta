@@ -29,6 +29,7 @@ import { gerarCronograma } from './lib/cronograma.mjs';
 import { ehSobraMovivel, guardarSobras } from './lib/sobras.mjs';
 import { commitarPlanejamentoNaBase, commitarPlanoNaBase } from './lib/planejamento-base.mjs';
 import { commitarDecisoes } from './lib/historico-docs.mjs';
+import { atualizarBaseLocal } from './lib/base-local.mjs';
 import { orientacaoDeMemoria, projetoDaMemoria } from './lib/memoria-projeto.mjs';
 import { agora, lerJson, lerJsonl, pipelineDoHub, saida, slugValido } from './lib/util.mjs';
 import { apagarAusente, assinatura, gravarAusente, horaDeRetomar, gravarAutonomia, lerAusente, lerAutonomia, lerTrava, modoAutonomia, pendencias, specAprovada } from './lib/ausente.mjs';
@@ -327,6 +328,8 @@ const comandos = {
     const branch = `feat/${slug}`;
     // F23: o planejamento (intent, SPEC, tarefas, orientação) entra na base antes da branch, senão fica não rastreado nela e o merge da entrega falha.
     const gitignoreNaBase = gitignoreAtualizado ? commitarIgnorados(repo, base) : { status: 'nada' };
+    // A demanda nasce do código de agora, mesmo com PR que o dono juntou pelo GitHub. Sem rede ou com commit só local, segue e avisa.
+    const baseLocal = git(repo, ['remote', 'get-url', 'origin'], { permitirFalha: true }) === null ? {} : atualizarBaseLocal(repo, base);
     commitarDecisoes(repo, base, team); // a branch nasce com as decisões: na entrega por PR elas vão junto
     const planejamentoNaBase = commitarPlanejamentoNaBase(repo, slug, base);
     garantirWorktree(repo, c.integracao, branch, base);
@@ -375,6 +378,7 @@ const comandos = {
       ...(doDono.length ? { precisa_do_dono: doDono.join('; ') } : {}),
       ...(gateFundacao.aviso ? { aviso_fundacao: gateFundacao.aviso } : {}),
       ...(gitignoreAtualizado ? { gitignore_atualizado: { arquivo: gitignoreAtualizado.arquivo, linhas: gitignoreAtualizado.linhas.length, commit: gitignoreNaBase.status, ...(gitignoreNaBase.motivo ? { aviso: gitignoreNaBase.motivo } : {}) } } : {}),
+      ...(baseLocal.aviso_base ? { aviso_base: `a demanda pode ter nascido de código antigo: ${baseLocal.aviso_base}` } : {}),
       ...(['outra_branch', 'falhou'].includes(planejamentoNaBase.status) ? { aviso_planejamento: `${planejamentoNaBase.motivo}. Commite intent/${slug}.md e specs/${slug}/ na base antes de entregar, ou a entrega falha por arquivo não rastreado` } : {}),
     });
   },
@@ -974,7 +978,7 @@ const comandos = {
       const tocados = arquivosDaEntrega(repo, base, conferido);
       const r = mergear(repo, p, base, conferido, team, { confirmado: !!flags.confirmado });
       delete p.espera_dono;
-      p.entrega = { ...(p.entrega || {}), quando: agora(), via: r.via, pr: r.pr, commit: r.commit, base, por: flags.confirmado ? 'dono' : ausente?.merge ? 'modo ausente' : 'plano aprovado', ...(r.aviso_remoto ? { aviso_remoto: r.aviso_remoto } : {}), ...(protegidos?.length ? { protegidos: protegidos.slice(0, 20) } : {}) };
+      p.entrega = { ...(p.entrega || {}), quando: agora(), via: r.via, pr: r.pr, commit: r.commit, base, por: flags.confirmado ? 'dono' : ausente?.merge ? 'modo ausente' : 'plano aprovado', ...(r.aviso_remoto ? { aviso_remoto: r.aviso_remoto } : {}), ...(r.aviso_base ? { aviso_base: r.aviso_base } : {}), ...(protegidos?.length ? { protegidos: protegidos.slice(0, 20) } : {}) };
       p.atualizado = agora();
       writeFileSync(arqPipeline(repo, slug), JSON.stringify(p, null, 2) + '\n');
       evento(repo, { slug, tipo: 'entregue', ...p.entrega });

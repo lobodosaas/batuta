@@ -2,6 +2,7 @@
 // Codex abrem pela ponte de hooks (a MESMA política dos agentes, com o papel `orquestrador`: hub/lib/politica-orq.mjs), com o
 // modelo e o esforço do painel Time (team.json → orquestrador), o canal MCP batuta do orquestrador e o navegador do projeto.
 // Aqui só se monta o que o Estúdio precisa para abrir o terminal: binário, argumentos, ambiente e o registro da sessão.
+import { gravarPerfisDeEsforco } from '../hub/lib/codex-esforco.mjs';
 import { createHash, randomUUID } from 'node:crypto';
 import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, win32 } from 'node:path';
@@ -127,6 +128,7 @@ function tomlDosMcps(arquivos) {
 export function prepararHomeCodexOrq({ repo, mcpArquivos = [], plataforma = process.platform, pluginDir = PLUGIN, hub = join(PLUGIN, 'hub', 'agy-hub.mjs') }) {
   const pasta = homeCodexOrq(repo);
   mkdirSync(pasta, { recursive: true, mode: 0o700 });
+  gravarPerfisDeEsforco(pasta);
   const time = prepararCodexHome();
   const origem = join(time.pasta, 'auth.json');
   const destino = join(pasta, 'auth.json');

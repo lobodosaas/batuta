@@ -536,7 +536,8 @@ ${secaoOrientacao(orientacao)}${fim(papel, resultado)}`;
  * E4 enxame: prompt do gerente da fase. Modos: `vigia` (durante o build do time), `revisao` (diff do time contra a SPEC da fase),
  * `conflito` (merge parado com marcas) e `correcao` (o verify da mãe falhou). `hub`: caminho do agy-hub.mjs; `repo`: o projeto.
  */
-export function promptGerente({ modo, mae, fase, slug, wt, spec, base, tarefas = [], resultado, hub, repo, extra = '' }) {
+export function promptGerente({ modo, mae, fase, slug, wt, spec, base, tarefas = [], resultado, hub, repo, extra: doModo = '', orientacao = '' }) {
+  const extra = `${doModo}${modo === 'vigia' ? '' : secaoOrientacao(orientacao)}`; // a vigia só acompanha o build: quem recebe a orientação são os devs
   const cab = `# Gerente da fase "${fase}" — modo ${modo} — demanda-mãe "${mae}"
 
 Pasta da fase (integração, branch feat/${slug}): ${wt}

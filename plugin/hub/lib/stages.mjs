@@ -17,6 +17,7 @@ import { ehArtefatoDeE2e } from './sobras.mjs';
 const guardarArtefatosDeE2eLista = (wt) => naoRastreados(wt).filter(ehArtefatoDeE2e);
 import { arquivosDasTarefas, criadosNaRaiz, ehSobraMovivel, guardarArtefatosDeE2e, guardarSobras, naoRastreados } from './sobras.mjs';
 import { encerrarProcessosEm } from './processos.mjs';
+import { lerOrientacao } from './orientacao.mjs';
 import { donoDoGap, respostasDosPapeis, responderItens } from './dono-do-gap.mjs';
 import { origensPermitidas } from './acp.mjs';
 import { foraDoAlcanceDoAgy } from './mcps.mjs';
@@ -520,7 +521,7 @@ async function construir(repo, p, team, estadoTarefas) {
   if (!todasTarefas.length) return { resultado: 'erro', motivo: 'sem tarefas em specs/<slug>/tarefas/dev-N.md', inicio };
   const tarefas = tarefasDaFase(todasTarefas, plano, fase);
   const run = novoRun(c, 'build', t);
-  const orientacao = existsSync(c.orientacao) ? readFileSync(c.orientacao, 'utf8') : '';
+  const orientacao = lerOrientacao(repo, p);
   const gaps = p.adw === 'enxame' ? gapsDaMae(lerFases(existsSync(c.spec) ? readFileSync(c.spec, 'utf8') : '').fases, p.gaps_pendentes || []) : (p.gaps_pendentes || []);
   const licoes = licoesDaDemanda(repo, p.slug, team);
   const comGap = new Set(gaps.map((g) => g.dono));
@@ -874,7 +875,7 @@ export async function review(repo, p, team) {
   // E5/T5: a lente de arquitetura é do papel arquiteto e recebe também o JSON da lei e as ADRs.
   const lei = lentes.includes('arquitetura') ? contextoDoArquiteto(c.integracao) : null;
   const checklist = estadoRev.checklist.filter((k) => k.estado !== 'feito');
-  const orientacao = existsSync(c.orientacao) ? readFileSync(c.orientacao, 'utf8') : '';
+  const orientacao = lerOrientacao(repo, p);
   // Erro numa lente (disco, EPERM) vira resultado de infra dela: as outras são aguardadas antes de o estágio soltar a trava.
   const res = await emLotes([null, ...lentes].map((lente, i) => ({ lente, i })), Math.max(1, loteDoPapel(team, 'reviewer') || 1), async ({ lente, i }) => {
     const nome = lente ? `reviewer-${lente}` : 'reviewer';
@@ -1083,7 +1084,7 @@ export async function e2e(repo, p, team) {
     const { plano, fase } = planoEFase(repo, p);
     const aceites = plano ? aceitesDaFase(plano, fase) : [];
     const criteriosDoPrompt = aceites.length ? `critérios do plano${fase !== null ? ` (fase ${fase}; confira só estes)` : ''}: ${aceites.map((x) => `${x.id} — ${x.texto}`).join('; ')}` : 'seção "Critérios de aceite"';
-    const orientacao = existsSync(c.orientacao) ? readFileSync(c.orientacao, 'utf8') : '';
+    const orientacao = lerOrientacao(repo, p);
     const tmp = join(runDirDe(c, run, 'tester'), 'tmp');
     mkdirSync(tmp, { recursive: true });
     const delta = deltaDoE2e(p, team, plano, fase);
@@ -1174,7 +1175,7 @@ async function e2eSemApp(repo, p, team, inicio) {
   const { plano, fase } = planoEFase(repo, p);
   const aceites = plano ? aceitesDaFase(plano, fase) : [];
   const criterios = aceites.length ? `critérios do plano${fase !== null ? ` (fase ${fase}; confira só estes)` : ''}: ${aceites.map((x) => `${x.id} — ${x.texto}`).join('; ')}` : 'seção "Critérios de aceite"';
-  const orientacao = existsSync(c.orientacao) ? readFileSync(c.orientacao, 'utf8') : '';
+  const orientacao = lerOrientacao(repo, p);
   const delta = deltaDoE2e(p, team, plano, fase);
   const comandos = { aceite: qualidadeDoTeam(team)?.cmd || null, pasta: qualidadeDoTeam(team)?.pasta || null, verify: team.verify?.cmd || null };
   try {
@@ -1227,7 +1228,7 @@ export async function documentar(repo, p, team) {
   const solto = foraDaBranch(c.integracao, p.branch);
   if (solto) return { resultado: 'erro', motivo: solto, inicio: agora() };
   encerrarProcessosEm(c.integracao); // sobras de estágio anterior seguram arquivos (EPERM)
-  const orientacao = existsSync(c.orientacao) ? readFileSync(c.orientacao, 'utf8') : '';
+  const orientacao = lerOrientacao(repo, p);
   // Demanda com gerente: o aceite, o build e a revisão do gerente ficam nos runs de cada fase.
   const fases = p.adw === 'enxame' ? fasesDe(repo, p.slug).map((f) => ({ id: f.id, runs: caminhos(repo, f.slug).runs })) : [];
   const quedas = (cc) => [...quedasDosAgentes(cc.runs), ...fases.flatMap((f) => quedasDosAgentes(f.runs).map((q) => ({ ...q, run: `${f.id}/${q.run}` })))];
@@ -1265,7 +1266,7 @@ export async function arquitetura(repo, p, team) {
   const volta = !!p.volta_dono;
   const solto = foraDaBranch(c.integracao, p.branch);
   if (solto) return { resultado: 'erro', motivo: solto, inicio: agora() };
-  const orientacao = existsSync(c.orientacao) ? readFileSync(c.orientacao, 'utf8') : '';
+  const orientacao = lerOrientacao(repo, p);
   const daSpec = `A SPEC da demanda "${p.slug}" declara uma ADR: a estrutura do projeto muda. Escreva a ADR (docs/adr/NNNN-<tema>.md: contexto, decisão, alternativa descartada e motivo, consequência) e o docs/arquitetura/arquitetura.json novo, juntos, na pasta de trabalho. Mantenha o schema (modulos, permite, ignorar): dependência fora de "permite" é proibida. Só mude os módulos e as dependências que a SPEC pede. Não escreva código nem teste. Liste a ADR em "adrs" e os arquivos em "arquivos".`;
   const a = await agenteUnico(repo, p, team, 'arquiteto', ({ c: cc, resultado }) => promptTecnico('arquiteto', {
     wt: cc.integracao, resultado, orientacao,

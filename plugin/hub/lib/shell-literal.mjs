@@ -41,8 +41,9 @@ export function indirecaoDeAgente(comando) {
   const norm = normalizarShell(cru);
   for (const re of SEMPRE) if (re.test(cru) || re.test(norm)) return 'eval-ou-base64-ou-pipe-em-shell';
   if (/\bxargs\b/i.test(norm) && SENSIVEL.test(norm.slice(norm.search(/\bxargs\b/i)))) return 'xargs-com-comando-sensivel';
-  // O corpo de um arquivo gravado (`cat > a.ts <<'E'`) não é comando nem variável do shell.
-  const semCorpo = semHereDoc(cru);
+  // O corpo de um arquivo gravado (`cat > a.ts <<'E'`) não é comando nem variável do shell, a menos que o resto do comando possa rodá-lo.
+  const resto = semHereDoc(cru);
+  const semCorpo = /\b(?:\w{0,4}sh|source|env|xargs|cmd|powershell|pwsh)\b|(?:^|[\s;&|])\.{1,2}(?:\s|\/)/i.test(normalizarShell(resto)) ? cru : resto;
   for (const texto of new Set([semCorpo, normalizarShell(semCorpo)])) {
     for (const trecho of texto.split(/&&|\|\||[;&|\n]/)) {
       const t = trecho.trim().replace(/\$\?/g, '');

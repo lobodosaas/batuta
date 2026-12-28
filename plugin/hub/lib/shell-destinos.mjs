@@ -14,7 +14,7 @@ const OPCAO_NPM = /^(?:--|-s|--silent|--run)$/;
 const EXECUTORES = new Set(['vitest', 'jest', 'mocha', 'ava']);
 const OPCAO_SET = /^[-+][eux]*o?$/;
 // Nomes que mudam como o shell acha arquivo ou comando, ou que ele mesmo preenche (o valor lido não seria o atribuído).
-const NOME_ESPECIAL = /^(?:_.*|BASH.*|ZSH.*|zsh.*|NODE.*|npm_.*|PATH|path|fpath|FPATH|HOME|IFS|CDPATH|cdpath|PWD|OLDPWD|ENV|ZDOTDIR|SHELLOPTS|GLOBIGNORE|LD_.*|RANDOM|SRANDOM|SECONDS|EPOCH.*|LINENO|REPLY|reply|OPTARG|OPTIND|MATCH|match|argv|ARGC|ARGV0|status|options|prompt|FUNCNAME|DIRSTACK|dirstack|GROUPS|E?UID|E?GID|USERNAME|PPID|TTYIDLE|TRY_BLOCK.*|SHLVL|HIST.*|COLUMNS|LINES|pipestatus|PIPESTATUS)$/;
+export const NOME_ESPECIAL = /^(?:_.*|BASH.*|ZSH.*|zsh.*|NODE.*|npm_.*|PATH|path|fpath|FPATH|HOME|IFS|CDPATH|cdpath|PWD|OLDPWD|ENV|ZDOTDIR|SHELLOPTS|GLOBIGNORE|LD_.*|RANDOM|SRANDOM|SECONDS|EPOCH.*|LINENO|REPLY|reply|OPTARG|OPTIND|MATCH|match|argv|ARGC|ARGV0|status|options|prompt|FUNCNAME|DIRSTACK|dirstack|GROUPS|E?UID|E?GID|USERNAME|PPID|TTYIDLE|TRY_BLOCK.*|SHLVL|HIST.*|COLUMNS|LINES|pipestatus|PIPESTATUS)$/;
 const ABSOLUTO = /^(?:\/|[A-Za-z]:\/)/;
 
 class Duvida extends Error {}

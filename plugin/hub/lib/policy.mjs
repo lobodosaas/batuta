@@ -14,13 +14,17 @@ import { analisarNomeDiretoAgy, nomeDiretoDoPedido, ehCanalBatutaDireto } from '
 import { escritaDoOrquestrador, shellDoOrquestrador } from './politica-orq.mjs';
 import { leituraAmplaDoHub } from './pasta-do-hub.mjs';
 import { leituraFora } from './shell-leitura.mjs';
+import { alvosDeEscrita } from './shell-escrita.mjs';
+import { partesDoAgente, saidaDoHarness } from './shell-texto.mjs';
 import { raizAdotada } from '../../hooks/comum.mjs';
+import { soLe } from '../../hooks/dono.mjs';
+import { neutralizar } from '../../hooks/partes.mjs';
 
 // Comandos que nenhum agy roda (git que muda história/remoto, apagar, rede, sistema).
 // É uma lista de negação sobre o texto do comando: barra os caminhos comuns, não é uma caixa de areia.
 // Opções globais do git (-C <dir>, -c <k=v>, --no-pager, --git-dir=...) podem vir antes do subcomando.
 const GIT_OPCOES = String.raw`(?:\s+(?:-[Cc]\s+\S+|--(?:git-dir|work-tree|namespace|exec-path|config-env)(?:=\S+|\s+\S+)|--?[\w-]+(?:=\S+)?))*`;
-const GIT_PROIBIDO = 'apply|push|pull|fetch|merge|rebase|reset|checkout|switch|branch\\s+-[dD]|tag|remote|clean|stash|worktree|commit|cherry-pick|revert|am|filter-branch|update-ref|rm|restore|gc|prune|reflog|config|submodule|send-email|http-push';
+const GIT_PROIBIDO = 'apply|push|pull|fetch|merge(?!-base)|rebase|reset|checkout|switch|branch\\s+-[dD]|tag|remote|clean|stash|worktree|commit|cherry-pick|revert|am|filter-branch|update-ref|rm|restore|gc|prune|reflog|config|submodule|send-email|http-push';
 const BLOQUEAR_REDE = /\b(curl|wget|Invoke-WebRequest|Invoke-RestMethod|iwr|irm)\b/i;
 const CRIAR_LINK = /\bmklink\b|\bln\s+(?:-[\w]*s[\w]*|--symbolic)(?:\s|$)|\bNew-Item\b(?=[\s\S]*?\s-ItemType(?:\s+|:)(?:SymbolicLink|Junction|HardLink)\b)/i;
 // Segredos que nenhum papel alcança pelo shell, nem o orquestrador: os registros de servidor, o portal e os avisos (os
@@ -109,7 +113,15 @@ function ehSegredo(p, cwd) {
 }
 
 // O reviewer só lê: não escreve por shell (2>&1, >/dev/null e > NUL continuam livres).
-const COMANDO_QUE_GRAVA = /\b(Set-Content|Add-Content|Out-File|New-Item|Copy-Item|Move-Item|tee|mv|cp|touch|mkdir)\b|\bsed\s+-i/i;
+const COMANDO_QUE_GRAVA = /\b(Set-Content|Add-Content|Out-File|New-Item|Copy-Item|Move-Item|tee|mv|cp|touch|mkdir)\b|\bsed\s+-i|\bgit\b[^;&|\n]*\s--output(?:=|\s)/i;
+const CODIGO_QUE_GRAVA = /\b(?:writeFile|appendFile|createWriteStream|copyFile|rename|unlink|rm|rmdir|mkdir|truncate|symlink|link|cp|write_text|write_bytes)(?:Sync)?\s*\(/;
+const NOME_QUE_GRAVA = /\b(?:writeFile|appendFile|createWriteStream|copyFile|unlink|rmdir|mkdir|symlink|write_text|write_bytes|(?:rename|rm|cp|link|open|truncate)Sync)|\[\s*['"`](?:open|rm|cp|rename|link|truncate)/;
+/** O código inline grava arquivo: pela chamada, por um destino escrito nele, ou por um que o leitor não conseguiu ler. */
+function codigoGrava(parte) {
+  if (casaLiteral(CODIGO_QUE_GRAVA, parte) || casaLiteral(NOME_QUE_GRAVA, parte)) return true;
+  const { alvos, inseguro } = alvosDeEscrita(parte);
+  return alvos.length > 0 || !!inseguro;
+}
 // Isenção só com a palavra inteira: `>&1x` e `> nul.txt` gravam arquivo.
 // Separador é só o do shell: \r, \f e espaço Unicode fazem parte do nome do arquivo, embora o \s do JavaScript os aceite.
 const FIM_DA_PALAVRA = String.raw`(?=[ \t\n;|&)]|$)`;
@@ -145,8 +157,14 @@ function redirecionaParaArquivo(cmd, powershell) {
  * O comando grava em arquivo por shell? Um detector só para todas as regras que barram a gravação. `ferramenta`: a do pedido;
  * no Windows o Bash do Claude Code é o Git Bash, e as outras ferramentas de shell são PowerShell.
  */
-function escrevePorShell(cmd, ferramenta = '') {
+function escrevePorShell(comando, ferramenta = '') {
   const powershell = process.platform === 'win32' && !/bash/i.test(ferramenta);
+  // Parte que só lê não grava, mesmo com `>` dentro das aspas (`grep "a >"`). Código inline: valem as escritas dele, não o `=>`.
+  const partes = powershell ? [comando] : partesDoAgente(comando).filter((p) => !soLe(p) && !(/^\s*(?:node|nodejs)\s+(?:--input-type=module\s+)?(?:-e|-p|--eval|--print)\s/.test(p) && codigoSoLe(p)));
+  if (!partes.length) return false;
+  // `node -e` e `python3 -` que gravam num caminho escrito no código.
+  if (partes.some((p) => /(?:^|[\s;&|(/])(?:node|nodejs|deno|bun|python[\d.]*)\s/.test(p) && codigoGrava(p))) return true;
+  const cmd = partes.length > 1 || partes[0] !== comando ? partes.join('\n') : comando;
   return casaLiteral(COMANDO_QUE_GRAVA, cmd) || redirecionaParaArquivo(cmd, powershell) || redirecionaParaArquivo(normalizarShell(cmd), powershell);
 }
 
@@ -169,7 +187,15 @@ const REPO_NO_SHELL = String.raw`(?:\s+--repo\s+(${caminhoNoShell(String.raw`[^\
 const HUB_DO_TESTER = new RegExp(String.raw`${HUB_NO_SHELL}\s+saude\s+[a-z0-9-]+${REPO_NO_SHELL}`, 'i');
 // Só passa o comando de uma leitura simples: sem separador, redirecionamento, substituição ou interpretador.
 const LEITURA_UNICA = /^\s*(?:cat|type|head|tail|ls|dir|grep|rg|wc|stat|get-content|get-childitem|select-string|git\s+(?:status|diff|log|show))(?:\s+[^;&|<>`$(){}\n]*)?$/i;
+/** `node -e` sem redirecionamento do shell e com um código que não grava arquivo nem chama processo. */
+function codigoSoLe(parte) {
+  const limpo = codigoGrava(parte) ? null : neutralizar(parte, { semDolar: true })?.replace(/\d*>&\d+(?=[ \t\n;&|]|$)/g, ' ').replace(/\d*>\s*\/dev\/null(?=[ \t\n]|$)/g, ' ');
+  if (!limpo || /[<>$;&\n]/.test(limpo) || limpo.split('|').slice(1).some((e) => !soLe(e))) return false;
+  return true;
+}
 const FERRAMENTA_QUE_ESCREVE = /write|edit|create|replace|patch|move|rename|delete|remove|apply/i;
+/** Comando composto em que toda parte que cita o plano só lê (`cat plano.html; ls src`). O hub (`agy-hub`) não entra: quem o roda é o orquestrador. */
+const leituraDoPlano = (cmd) => !casaLiteral(/\bagy-hub/i, cmd) && partesDoAgente(cmd).every((p) => !casaSemAspas(MENCIONA_PLANO, p) || soLe(p));
 const FERRAMENTA_DE_PASTA = /move|rename|delete|remove/i;
 
 // E4: o gerente da fase roda no hub só `gerente <mae> <fase> status | cutucar dev-N | relancar dev-N` da PRÓPRIA fase
@@ -441,7 +467,7 @@ export function decidir(req, ctx) {
   } else if (ps.some((p) => ehSegredo(p, ctx.cwd))) {
     regra = 'arquivo-com-segredo';
   } else if (kind === 'read' || kind === 'search' || /read|list|grep|find|view/i.test(nome)) {
-    if (ps.length && ps.every((p) => (ctx.leitura || []).some((r) => dentro(p, r)))) { decisao = 'permitir'; regra = 'leitura-no-projeto'; }
+    if (ps.length && ps.every((p) => (ctx.leitura || []).some((r) => dentro(p, r)) || saidaDoHarness(p, ctx.cwd))) { decisao = 'permitir'; regra = 'leitura-no-projeto'; }
     else if (!ps.length) { decisao = 'permitir'; regra = 'leitura-sem-caminho'; }
     else regra = 'leitura-fora-do-projeto';
   } else if (kind === 'edit' || kind === 'move' || /write|edit|create|replace/i.test(nome)) {
@@ -489,7 +515,7 @@ export function decidir(req, ctx) {
     const doArquivo = escreve && alvos.some((x) => PLANO_ARQUIVO.test(x) || (mexeEmPasta && PLANO_PASTA.test(x)));
     // Shell (kind execute, ou o texto do pedido do tester/OpenCode): o que cita o plano só passa se for uma leitura simples.
     const textoDoPedido = comando(tc) || (kind === 'read' || kind === 'search' ? '' : [nome, titulo].sort((x, y) => y.length - x.length)[0]);
-    const doShell = !!textoDoPedido && (casaSemAspas(MENCIONA_PLANO, textoDoPedido) || casaLiteral(/\bagy-hub/i, textoDoPedido)) && !LEITURA_UNICA.test(textoDoPedido) && !HUB_DO_TESTER.test(textoDoPedido) && !hubDoGerente(textoDoPedido, ctx);
+    const doShell = !!textoDoPedido && (casaSemAspas(MENCIONA_PLANO, textoDoPedido) || casaLiteral(/\bagy-hub/i, textoDoPedido)) && !LEITURA_UNICA.test(textoDoPedido) && !leituraDoPlano(textoDoPedido) && !HUB_DO_TESTER.test(textoDoPedido) && !hubDoGerente(textoDoPedido, ctx);
     if (doArquivo || doShell) {
       decisao = 'negar'; regra = 'plano-protegido';
       // Nada do plano no comando, só o próprio worktree junto de um `..` (um `cat <<EOF` com `import '../../src/x.mjs'`): o texto da regra não ajudava.
@@ -520,7 +546,9 @@ export function decidir(req, ctx) {
     const textoAceite = comando(tc);
     // Por shell conta o destino da gravação: rodar a suíte da pasta e guardar o log fora dela passa (o tester do e2e sem app faz
     // isso). Destino que não dá para ler por inteiro nega, como antes (shell-destinos.mjs).
-    const shellAceite = !!textoAceite && reShell.test(textoAceite.split('\\').join('/').toLowerCase()) && escrevePorShell(textoAceite, nome) && gravaNaPastaPorShell(textoAceite, naPasta);
+    const cita = (x) => reShell.test(x.split('\\').join('/').toLowerCase());
+    // Parte que grava sem citar a pasta só entra se o destino estiver disfarçado (`ac\eite`, `ac*`, variável).
+    const shellAceite = !!textoAceite && cita(textoAceite) && partesDoAgente(textoAceite).some((p) => (cita(p) || /[\\*?[\]{}$`]/.test(p)) && escrevePorShell(p, nome) && gravaNaPastaPorShell(p, naPasta));
     if (escreveAceite || shellAceite) {
       decisao = 'negar'; regra = 'aceite-protegido';
       if (shellAceite && !escreveAceite) motivoDaRegra = `o comando cita a pasta da suíte de aceite (${ctx.qualidadePasta}) e grava algo, e o hub não conseguiu confirmar que o destino da gravação fica fora dela. Rodar e ler os testes da pasta pode; gravar nela não. Use só o comando de teste e o log, com o destino por extenso em caminho absoluto fora da pasta (sem curinga, comentário, bloco nem substituição de comando), ou faça a gravação em comando separado, sem citar a pasta.`;

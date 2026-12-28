@@ -13,14 +13,14 @@ const PASTAS = /^\{[\w-]+(?:,[\w-]+)+\}(?=\/)/;
 /**
  * O comando com o que está entre aspas neutralizado: separador, redirecionamento e escape viram espaço ou `·`. As aspas ficam. null = não dá para
  * saber onde as aspas ou as partes terminam (aspas abertas, comentário, subshell, substituição, here-doc e, no Windows, barra invertida ou aspas curvas,
- * que cada shell lê de um jeito).
+ * que cada shell lê de um jeito). `semDolar`: o `$` entre aspas simples, que o shell não expande, também vira espaço.
  */
-export function neutralizar(comando, { win = WIN } = {}) {
+export function neutralizar(comando, { win = WIN, semDolar = false } = {}) {
   const s = String(comando || ''); let saida = ''; let aspa = '';
   for (let i = 0; i < s.length; i++) {
     const c = s[i];
     if (win && /[\u2018-\u201f]/.test(c)) return null;
-    if (aspa === "'") { if (c === "'") aspa = ''; saida += /[;&|(){}<>\n`]/.test(c) ? ' ' : c; continue; }
+    if (aspa === "'") { if (c === "'") aspa = ''; saida += /[;&|(){}<>\n`]/.test(c) || (semDolar && c === '$') ? ' ' : c; continue; }
     if (c === '`') return null;
     if (c === '$') {
       const m = DE_FORA.exec(s.slice(i, i + 80));

@@ -39,7 +39,7 @@ test('G1: shell que escreve, move ou apaga o plano.html é negado em qualquer va
     'git apply docs/planos/x/mudanca.patch',
     'echo x > plano.*', 'cp a.html plano.htm?', 'sed -i s/a/b/ plano.h*',
     'mv docs/planos/x docs/planos/z', 'cp -r docs/planos/x docs/planos/z',
-    'cd docs && cd planos && ls', 'echo x > docs/planos/x/PLANO.HTML', 'echo x > docs/planos/x/PLANO~1.HTM',
+    'cd docs && cd planos && touch x/plano.html', 'cd docs && cd planos; echo x > x/plano.html', 'echo x > docs/planos/x/PLANO.HTML', 'echo x > docs/planos/x/PLANO~1.HTM',
     'cat docs/planos/x/plano.html > docs/planos/x/plano.html',
     'find . -name plano.html -exec sh -c "echo x > {}" ;',
     'Set-Content -Path docs\\planos\\x\\plano.html -Value x', 'ri docs\\planos\\x\\plano.html',

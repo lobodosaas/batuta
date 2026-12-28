@@ -103,7 +103,7 @@ export function comandosEmPosicao(comando, fundo = 0) {
 
 // Na .agy-sdlc fora dos worktrees vale uma lista de permitidos: só leitores, navegação e o próprio hub.
 // Sem less e more (abrem shell e editor por dentro). rg só sem --pre/--pre-glob (rodam um programa em cada arquivo).
-const LEITORES = new Set('cat type get-content gc ls dir get-childitem gci grep rg findstr select-string sls head tail jq wc cut echo convertfrom-json true :'.split(' '));
+const LEITORES = new Set('cat type get-content gc ls dir get-childitem gci grep rg findstr select-string sls head tail jq wc cut echo printf pwd stat diff nl egrep fgrep test convertfrom-json true :'.split(' '));
 // true e : são inofensivos só como comando simples, sem argumento nem redirecionamento.
 const INERTES = new Set(['true', ':']);
 // A palavra como o programa a recebe: `--p"re"` e `--p\re` chegam como `--pre`.
@@ -154,6 +154,14 @@ const ENVELOPES = [
   [/\b(perl|sed|ruby)\b[^;&|\n]*\s-[a-z]*i/i, 'edição no lugar (-i)'],
   [/\bgit\b[^;&|\n]*\b(checkout|restore|rm|mv|clean|reset|stash)\b/i, 'git que reescreve arquivos'],
 ];
+
+/** A parte (partes.mjs) só lê: leitores conhecidos e `cd`, sem gravar, sem envelope. Vale também para os agentes (policy.mjs). */
+export function soLe(parte) {
+  const limpo = neutralizar(parte)?.replace(/\d*>&\d+(?=[ \t\n;&|]|$)/g, ' ').replace(/(?:\d*|&)>>?\s*\/dev\/null(?=[ \t\n;&|]|$)/g, ' ');
+  if (!limpo || /[<>]/.test(limpo) || comVariavel(limpo) || ENVELOPES.some(([re]) => re.test(limpo))) return false;
+  const cs = comandosEmPosicao(limpo);
+  return cs.length > 0 && cs.every((c) => leitor(c) || gitLeitor(c) || navega(c));
+}
 
 /** Segmento com curinga do shell (`*`, `?`, `[..]`, `{a,b}`) como regex do nome inteiro; sem curinga, null. */
 function globDoSegmento(seg) {

@@ -102,7 +102,7 @@ test('desvios achados na revisão de segurança: destino que uma leitura por reg
     `echo x > ${tmp}/../../../../agy-wt/integracao/tests/aceite/x.mjs`,
     `{ echo x > ${tmp}/a; }; ls tests/aceite`,
     `(echo x > ${tmp}/a); ls tests/aceite`,
-    `cat > ${tmp}/a <<EOF\ntests/aceite\nEOF`,
+    `cat > ${tmp}/a <<EOF\n$(echo x > tests/aceite/x.mjs)\nEOF`, `cat > tests/aceite/x.mjs <<EOF\nx\nEOF`, // o corpo que só cita a pasta é dado e passa
     `node -e "require('fs').writeFileSync('tests/aceite/x.mjs','')" > ${tmp}/a`,
     `node --test --test-reporter-destination=tests/aceite/x.mjs > ${tmp}/a`,
     `node gera.mjs tests/aceite/x.mjs > ${tmp}/a`,

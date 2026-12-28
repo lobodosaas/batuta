@@ -2,6 +2,8 @@
 // (hooks/dono.mjs para o orquestrador, policy.mjs para os agentes) confere também esta forma, porque aspas e barra no
 // meio da palavra (`git pu""sh`, `--con'f'irmado`, `r\m`) não mudam o que o shell executa.
 
+import { semHereDoc } from './shell-texto.mjs';
+
 /**
  * Continuação de linha some, aspas somem e a barra invertida antes de letra some. Aspas que agrupavam palavras também
  * somem: o texto fica mais estrito (casa mais), nunca menos. Não resolve variável, substituição nem eval: isso quem
@@ -26,7 +28,7 @@ const SENSIVEL = /\b(git|gh|rm|rmdir|unlink|shred|rimraf|trash|del|erase|curl|wg
 const POS = String.raw`(^|[;&|(\n]\s*)((sudo|nohup|time|nice|command)\s+)*`;
 const SEMPRE = [
   new RegExp(POS + String.raw`(eval|source|exec|iex|invoke-expression|alias)(\s|$)`, 'i'),
-  /(^|[\s;&|(){}])base64(\s|$)|\|\s*(sudo\s+)?(bash|sh|zsh|dash|ksh|fish|cmd|powershell|pwsh)(\.exe)?(\s|$)|<<<|<\(/i,
+  /(^|[\s;&|(){}])base64(\s|$)|\|\s*(sudo\s+)?(bash|sh|zsh|dash|ksh|fish|cmd|powershell|pwsh)(\.exe)?(\s|$)|<<<|[<>]\(/i,
 ];
 
 /**
@@ -39,7 +41,10 @@ export function indirecaoDeAgente(comando) {
   const norm = normalizarShell(cru);
   for (const re of SEMPRE) if (re.test(cru) || re.test(norm)) return 'eval-ou-base64-ou-pipe-em-shell';
   if (/\bxargs\b/i.test(norm) && SENSIVEL.test(norm.slice(norm.search(/\bxargs\b/i)))) return 'xargs-com-comando-sensivel';
-  for (const texto of new Set([cru, norm])) {
+  // O corpo de um arquivo gravado (`cat > a.ts <<'E'`) não é comando nem variável do shell, a menos que o resto do comando possa rodá-lo.
+  const resto = semHereDoc(cru);
+  const semCorpo = /\b(?:\w{0,4}sh|source|env|xargs|cmd|powershell|pwsh)\b|(?:^|[\s;&|])\.{1,2}(?:\s|\/)/i.test(normalizarShell(resto)) ? cru : resto;
+  for (const texto of new Set([semCorpo, normalizarShell(semCorpo)])) {
     for (const trecho of texto.split(/&&|\|\||[;&|\n]/)) {
       const t = trecho.trim().replace(/\$\?/g, '');
       if (!/[$`]/.test(t)) continue;

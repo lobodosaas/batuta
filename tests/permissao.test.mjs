@@ -113,8 +113,9 @@ test('git log --format não é o comando format do Windows; formatar disco conti
   for (const c of ['format c:', 'format /q /fs:ntfs D:', 'cmd /c format C:', 'C:/Windows/System32/format.com E:', 'FORMAT "c:"', 'format /q', 'cd x && format %D%', 'cmd /c "format $U"', 'format \\\\?\\Volume{1}', 'Format-Volume -DriveLetter D', 'Clear-Disk -Number 1']) assert.equal(cmd(c).decisao, 'negar', c);
 });
 
-test('gravar no worktree por heredoc com ../ no conteúdo: a negação diz para usar a ferramenta de arquivo', () => {
-  const d = cmd("cd C:/proj/.agy-sdlc/wt/x/dev-1; cat > a.test.mjs <<'EOF'\nimport { x } from '../../src/x.mjs';\nEOF");
+test('gravar no worktree por heredoc: ../ no conteúdo é dado e passa; no destino, a negação diz para usar a ferramenta de arquivo', () => {
+  assert.equal(cmd("cd C:/proj/.agy-sdlc/wt/x/dev-1; cat > a.test.mjs <<'EOF'\nimport { x } from '../../src/x.mjs';\nEOF").decisao, 'permitir');
+  const d = cmd("cd C:/proj/.agy-sdlc/wt/x/dev-1; cat > ../dev-2/a.test.mjs <<'EOF'\nx\nEOF");
   assert.equal(d.decisao, 'negar');
   assert.match(d.motivo, /ferramenta de escrita de arquivo/);
   const plano = cmd('cd C:/proj/.agy-sdlc/wt/x/dev-1; cat > ../../../../docs/planos/x/plano.html');

@@ -82,8 +82,9 @@ export function emPartes(comando, opcoes = {}) {
     if (!etapas.length || etapas.some(mudaOShell)) return inteiro;
     const [nome, pasta, ...resto] = palavras(etapas[0]);
     if (CD.has(nome.toLowerCase())) {
-      // `a || cd x`, `if a; then cd x; fi`: pode não ter trocado de pasta.
-      if (bloco || (i && cru.slice(...cortes[i - 1]) === '||') || etapas.length > 1 || resto.length || !pasta || /^-|[<>]/.test(pasta)) return inteiro;
+      // `a && cd x; b`, `cd x & b`, `if a; then cd x; fi`: pode não ter trocado de pasta. Depois de outro cd, o `&&` é certo.
+      const antes = i ? cru.slice(...cortes[i - 1]) : ';'; const depois = i < cortes.length ? cru.slice(...cortes[i]) : ';';
+      if (bloco || antes === '||' || (antes === '&&' && !pastas) || depois === '&' || etapas.length > 1 || resto.length || !pasta || /^-|[<>]/.test(pasta)) return inteiro;
       pastas += `${texto} && `; saida.push(pastas.slice(0, -4)); continue;
     }
     saida.push(pastas + texto);
@@ -95,7 +96,7 @@ const palavras = (s) => (s.match(/(?:"[^"]*"|'[^']*'|[^\s"'])+/g) || []).map((x)
 /** A etapa (texto neutralizado) pode deixar algo no shell para a parte seguinte, ou não dá para saber que comando ela roda. */
 function mudaOShell(etapa) {
   const t = palavras(etapa); const p = t[0] || '';
-  if (!p || /[<>]/.test(p) || p.includes('·')) return true; // redirecionamento na frente (`>f export A=1`) ou colado (`export>f`)
+  if (!p || /^-|[<>]/.test(p) || p.includes('·')) return true; // redirecionamento na frente (`>f export A=1`) ou colado (`export>f`), ou opção de `time -p`
   if (!/^\[\[?$/.test(p) && /[*?[\]~=]/.test(p) && !/^[^=]*\//.test(p)) return true; // atribuição ou curinga no lugar do comando
   if (p.startsWith('$') && !p.includes('/')) return true;
   const nome = p.toLowerCase();

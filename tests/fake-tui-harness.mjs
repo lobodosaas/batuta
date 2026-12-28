@@ -2,7 +2,7 @@
 // DE VERDADE (plugin/hub/ponte-tui.mjs, com o BATUTA_PONTE que o worker mandou) como o harness rodaria, e entrega pelo
 // canal batuta de verdade (mcp-batuta.mjs) ou por uma resposta com bloco json no transcript.
 // Cenário: { entregar: 'canal'|'resposta', resultado, semPonte, morrerNaPrimeira, cota, sessionId, vivoAntes, morteLenta,
-// telaFalha, reabertoPorFora }. Como o Estúdio, recusa (409) abrir um id cujo terminal ainda está vivo.
+// telaFalha, reabertoPorFora, perderEnters (o texto colado espera o Enter na caixa, e os N primeiros se perdem) }. Como o Estúdio, recusa (409) abrir um id cujo terminal ainda está vivo.
 import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { randomUUID } from 'node:crypto';
@@ -22,6 +22,7 @@ export async function rodarFake({ motor, cenario = {}, espera = 30, retomar = nu
   const transcript = join(raiz, `transcript-${Date.now()}.jsonl`);
   writeFileSync(transcript, '');
   const pedidos = []; const colados = [];
+  let caixa = null; let perdidos = 0;
   let menu = false; let iniciado = false; let entersNoMenu = 0; let fimDoAceno = 0; let tarefaEm = 0;
   let vivo = !!cenario.vivoAntes; let codigo = null; let telaFalha = 0; let reaberto = false; let mortoLido = 0; let encerrados = 0; let tela = '> '; let ponte = null; let sessionIdFake = cenario.sessionId || null; let entregou = false;
   const hook = (entrada) => spawnSync(process.execPath, [PONTE], { input: JSON.stringify(entrada), encoding: 'utf8', windowsHide: true, env: { ...process.env, BATUTA_PONTE: ponte } });
@@ -75,9 +76,12 @@ export async function rodarFake({ motor, cenario = {}, espera = 30, retomar = nu
       }
       if (req.url === '/api/pty/escrever') {
         if (!vivo) { res.statusCode = 409; return responder({ erro: 'terminal encerrado' }); }
-        if (b.dados === '\r') { if (menu) { menu = false; entersNoMenu++; tela += '\n>_ OpenAI Codex\n› Ask Codex to do anything'; } return responder({ ok: true }); }
-        const texto = String(b.dados).replace(/^\x1b\[200~/, '').replace(/\x1b\[201~$/, '');
-        colados.push(texto);
+        if (b.dados === '\r' && menu) { menu = false; entersNoMenu++; tela += '\n>_ OpenAI Codex\n› Ask Codex to do anything'; return responder({ ok: true }); }
+        if (b.dados === '\r' && (caixa === null || perdidos++ < cenario.perderEnters)) return responder({ ok: true });
+        const texto = b.dados === '\r' ? caixa : String(b.dados).replace(/^\x1b\[200~/, '').replace(/\x1b\[201~$/, '');
+        if (b.dados !== '\r') colados.push(texto);
+        if (cenario.perderEnters && b.dados !== '\r') { caixa = texto; tela += `\n› ${texto}`; return responder({ ok: true }); }
+        caixa = null;
         if (cenario.codex180) {
           if (cenario.semPonte) return responder({ ok: true });
           if (!iniciado) { iniciado = true; hook({ hook_event_name: 'SessionStart', session_id: sessionIdFake, source: 'startup', transcript_path: transcript }); }
@@ -103,6 +107,6 @@ export async function rodarFake({ motor, cenario = {}, espera = 30, retomar = nu
   try {
     const o = { papel, nome: papel, motor, cwd, runDir, prompt: 'P', promptNovo: 'P', ptyId: `x.review-1.${papel}-${Date.now()}`, permissoes: { leitura: [cwd, runDir], escrita: [runDir], mcp: [] }, watchdog: { sem_evento_min: 1, max_min: 2, relancamentos: 2, abrir_s: espera }, modelo: motor === 'claude' ? 'sonnet' : 'gpt-6-luna', esforco: 'medium', ...(retomar ? { retomar: { sessionId: retomar } } : {}), ...(parar ? { parar } : {}) };
     const res = await rodarAgenteTui(o, estudio);
-    return { res, pedidos, colados, runDir, sessionIdFake, base: raiz, entersNoMenu, fimDoAceno, tarefaEm };
+    return { res, pedidos, colados, runDir, sessionIdFake, base: raiz, entersNoMenu, fimDoAceno, tarefaEm, perdidos };
   } finally { srv.close(); }
 }

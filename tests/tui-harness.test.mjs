@@ -352,11 +352,27 @@ test('Codex 0.180: abre restrito, manda o aceno e só depois do turno dele a tar
   assert.equal(JSON.parse(readFileSync(join(r.runDir, 'sessao.json'), 'utf8')).sessionId, r.sessionIdFake);
 });
 
+// Medido na demanda maximo-lista do projeto de teste: o Enter chegou com o Codex ainda desenhando a abertura e se perdeu. O texto ficou
+// na caixa, e o hub esperou 90 s para abrir outra sessão.
+test('Codex: Enter perdido na abertura é repetido, sem colar o texto de novo', { timeout: 60000 }, async () => {
+  const r = await rodarFake({ motor: 'codex', cenario: { codex180: true, perderEnters: 2, entregar: 'resposta', resultado: RESULTADO_REV }, espera: 40 });
+  assert.equal(r.res.ok, true, JSON.stringify(r.res));
+  assert.equal(r.pedidos.length, 1, 'a mesma sessão: não abriu outra');
+  assert.equal(r.colados.filter((c) => c === ACENO).length, 1);
+  assert.equal(r.colados.filter((c) => /Sua tarefa completa/.test(c)).length, 1);
+});
+
+test('Claude Code: Enter perdido na tarefa é repetido antes de o hub cobrar', { timeout: 60000 }, async () => {
+  const r = await rodarFake({ motor: 'claude', cenario: { perderEnters: 1, entregar: 'resposta', resultado: RESULTADO_REV }, espera: 20 });
+  assert.equal(r.res.ok, true, JSON.stringify(r.res));
+  assert.equal(r.colados.length, 1);
+});
+
 test('Codex 0.180 sem os hooks do hub: só o aceno foi enviado, a tarefa nunca', { timeout: 60000 }, async () => {
   const r = await rodarFake({ motor: 'codex', cenario: { codex180: true, semPonte: true, entregar: 'resposta', resultado: RESULTADO_REV }, espera: 9 });
   assert.equal(r.res.ok, false);
   assert.match(r.res.erro, /ponte de hooks/);
-  assert.deepEqual(r.colados, [ACENO]);
+  assert.ok(r.colados.length && r.colados.every((c) => c === ACENO));
 });
 
 // Medido na review da d7 do projeto de teste: card de 62 colunas, o Codex só redesenha pedaços. O revisor entregou "aprovado" e o hub

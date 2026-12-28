@@ -11,7 +11,9 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões: 
 - **O orquestrador pode usar os MCPs que o dono liberar.** Em `team.json`, `mcp.orquestrador` lista os servidores remotos (por URL) que o orquestrador recebe além do canal do hub, como a memória do projeto e o gerenciador de issues. Vale para Claude Code, Codex e OpenCode. Servidor local, endereço desta máquina e os nomes `batuta` e `navegador` não entram por essa lista. O dono confere o endereço de cada servidor com `mcp --aprovar-orquestrador` e aprova um por um (`mcp --aprovar-orquestrador <nome> --marca <marca>`); se o endereço mudar depois, o servidor sai até nova aprovação.
 
 ### Corrigido
-- **Sugestão do revisor com a palavra "dos" não reprova mais a demanda.** O hub procurava a sigla DoS sem diferenciar maiúsculas e a confundia com o "dos" do português. Sugestão que só fala de teste também continua sugestão.
+- **Com o OpenCode no comando, o time abre como com os outros.** O OpenCode repassava ao hub o que era só dele: a biblioteca de isolamento, que impede o Codex e o navegador de abrirem a caixa isolada, e a configuração com o canal do orquestrador.
+- **Em demanda com gerente, o teste de aceite vale como o hub o provou na fase.** Mudança feita nele depois disso é acusada na conferência, e o dev pode contestá-lo também na demanda-mãe.
+- **Sugestão do revisor com a palavra "dos" não reprova mais a demanda.** O hub procurava a sigla DoS sem diferenciar maiúsculas e a confundia com o "dos" do português.
 - **Em demanda com gerente, o teste de aceite que a revisão final reprova volta à qualidade.** A demanda-mãe não tinha essa etapa, e o conserto caía no dev, que não pode mexer nele.
 - **Com o agy no comando, o time inteiro abre.** O hub herdava a pasta pessoal isolada do agy, e o OpenCode não era encontrado.
 - **A orientação do orquestrador chega às fases e ao gerente.** A que ele escrevia na demanda-mãe não era lida por ninguém.

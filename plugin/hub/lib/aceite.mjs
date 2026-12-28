@@ -11,7 +11,7 @@ import { commitar, foraDaBranch, git, head } from './git.mjs';
 import { agora, gravarJson, lerJson } from './util.mjs';
 import { arqPipeline, evento, MAX_VOLTAS_ACEITE } from './pipeline.mjs';
 import { lerOrientacao } from './orientacao.mjs';
-import { responderItens } from './dono-do-gap.mjs';
+import { responderItens, temAceite } from './dono-do-gap.mjs';
 import { promptTecnico } from './prompts.mjs';
 import { provaDoAceite } from './stories.mjs';
 import { cauda, caminhoDoTeste, envDoTeste, removerWorktree } from './reproducao.mjs';
@@ -293,7 +293,7 @@ export function barraDoAceite(repo, p, team, c, run, inicio, detalhes) {
 
 /** Dev contestou o teste de aceite (reportar_bloqueio tipo spec citando aceite): a correção volta ao papel qualidade. */
 export function contestaAceite(p, resultadoDoDev) {
-  if (!p.aceite || !p.estagios?.includes('aceite') || resultadoDoDev?.bloqueio_tipo !== 'spec') return false;
+  if (!p.aceite || !temAceite(p) || resultadoDoDev?.bloqueio_tipo !== 'spec') return false;
   return /aceite/i.test(String(resultadoDoDev.bloqueio || resultadoDoDev.resumo || ''));
 }
 

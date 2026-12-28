@@ -6,12 +6,15 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const FONTE = join(dirname(fileURLToPath(import.meta.url)), '..', 'nativo', 'sem-despejo.c');
 /** Descritor por onde a senha chega ao processo (o primeiro depois de entrada, saída e erro). */
 export const FD_DA_SENHA = 3;
+const NOME_DA_LIB = 'sem-despejo.so';
+/** Marca, no ambiente do servidor OpenCode, de que ele foi aberto pela ponte do orquestrador. */
+export const MARCA_DA_PONTE = 'BATUTA_PONTE_OC';
 
 /**
  * Compila a biblioteca numa pasta privada (a do orquestrador, a cada abertura: uma biblioteca guardada entre aberturas
@@ -20,7 +23,7 @@ export const FD_DA_SENHA = 3;
  */
 export function compilarSemDespejo(pasta, { fonte = FONTE, compiladores = ['cc', 'gcc', 'clang'] } = {}) {
   if (!existsSync(fonte)) return { lib: null, motivo: `fonte ausente (${fonte})` };
-  const lib = join(pasta, 'sem-despejo.so');
+  const lib = join(pasta, NOME_DA_LIB);
   try { mkdirSync(pasta, { recursive: true, mode: 0o700 }); rmSync(lib, { force: true }); } catch (e) { return { lib: null, motivo: e.message }; }
   let ultimo = 'nenhum compilador C encontrado (cc, gcc ou clang)';
   for (const cc of compiladores) {
@@ -65,6 +68,20 @@ export function reabrirComBiblioteca(lib, { marcaEnv = 'BATUTA_PONTE_PROTEGIDA' 
 export function ambienteComSenhaPorDescritor(env, lib, { variavel = 'OPENCODE_SERVER_PASSWORD', programa = 'opencode' } = {}) {
   const { OPENCODE_SERVER_PASSWORD: _a, OPENCODE_PASSWORD: _b, [variavel]: _c, ...resto } = env;
   return { ...resto, LD_PRELOAD: comBiblioteca(lib, env.LD_PRELOAD), BATUTA_SENHA_FD: String(FD_DA_SENHA), BATUTA_SENHA_VAR: variavel, BATUTA_SENHA_EXE: programa };
+}
+
+/**
+ * O OpenCode repassa o ambiente inteiro aos servidores MCP que abre (medido no 2.6.7), e do canal nascem o hub e o time. O que a ponte
+ * pôs ali vale só para o OpenCode do orquestrador: com a biblioteca, a caixa isolada do Codex e a do navegador não abrem (bwrap: "setting
+ * up uid map: Permission denied"); com a configuração, o OpenCode do time receberia o canal e a persona do orquestrador.
+ * Tira tudo de `env`, no lugar. Sem a marca da ponte não mexe: a variável é do dono.
+ */
+export function limparAmbienteDaPonte(env) {
+  if (!env[MARCA_DA_PONTE]) return env;
+  const libs = String(env.LD_PRELOAD || '').split(/[:\s]+/).filter((x) => x && basename(x) !== NOME_DA_LIB).join(':');
+  if (libs) env.LD_PRELOAD = libs; else delete env.LD_PRELOAD;
+  for (const k of [MARCA_DA_PONTE, 'OPENCODE_CONFIG', 'OPENCODE_CONFIG_PROJECT_DISABLE', 'OPENCODE_DISABLE_AUTOUPDATE']) delete env[k];
+  return env;
 }
 
 /** `stdio` do spawn com o descritor da senha no fim (entrada, saída e erro vêm de quem chama). */

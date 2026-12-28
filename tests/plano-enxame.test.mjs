@@ -7,7 +7,9 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { lerFases, validarFases } from '../plugin/hub/lib/enxame.mjs';
 import { faseAtual } from '../plugin/hub/lib/fases.mjs';
-import { estagiosAntesDoBuild, tarefaDeQualidade } from '../plugin/hub/lib/aceite.mjs';
+import { contestaAceite, estagiosAntesDoBuild, tarefaDeQualidade } from '../plugin/hub/lib/aceite.mjs';
+import { aceiteDaMae } from '../plugin/hub/lib/aceite-da-mae.mjs';
+import { raizWorktrees } from '../plugin/hub/lib/worktrees.mjs';
 import { provarVermelhoFora } from '../plugin/hub/lib/aceite-prova.mjs';
 import { TEAM_PADRAO, transicionar } from '../plugin/hub/lib/pipeline.mjs';
 import { gerarDoPlano, hashDoConteudo, lerPlano, pendenciasDoPlano } from '../plugin/hub/lib/plano.mjs';
@@ -71,6 +73,37 @@ test('enxame não anda fase a fase, e com plano o aceite sai da mãe', () => {
   assert.equal(numeroDaFase(p, 'login'), null, 'fase escrita à mão');
   const time = { qualidade: { pasta: 'tests/aceite', cmd: 'node --test' } };
   assert.deepEqual(estagiosAntesDoBuild('enxame', true, time, { porFase: true }), { antes: ['arquitetura'], comAceite: true, pulado: false });
+});
+
+test('mãe: o dev contesta o teste de aceite, a qualidade corrige e o build confere; não volta ao enxame nem pula para a revisão', () => {
+  const repo = projetoHub({ iniciar: false }).repo;
+  mkdirSync(join(repo, 'specs', 'grande'), { recursive: true });
+  const time = { ...TEAM_PADRAO, qualidade: { pasta: 'tests/aceite', cmd: 'x' } };
+  const p = { slug: 'grande', adw: 'enxame', estado: 'rodando', estagio: 'build', estagios: ['enxame', 'build', 'review', 'e2e', 'document', 'aprovar'], tentativa_build: 2, historico: [], aceite: { arquivos: ['tests/aceite/a.test.mjs'] }, gaps_pendentes: [{ dono: 'dev-1', descricao: 'corrigir soma', item: 'K1' }] };
+  assert.equal(contestaAceite(p, { bloqueio_tipo: 'spec', bloqueio: 'o teste de aceite A1 está errado' }), true);
+  const q = transicionar(repo, p, time, { resultado: 'fail', voltar_aceite: true, estagio: 'build', motivo: 'm', inicio: 'a', gaps: [{ dono: 'qualidade', descricao: 'teste errado' }] });
+  assert.equal(q.estagio, 'aceite');
+  assert.equal(q.tentativa_build, 2, 'não gasta tentativa');
+  const r = transicionar(repo, q, time, { resultado: 'pass', estagio: 'aceite', inicio: 'a' });
+  assert.equal(r.estagio, 'build');
+  assert.equal(r.gaps_pendentes.length, 1, 'o que era do dev continua com ele');
+});
+
+test('mãe: vale o teste de aceite que o hub provou na fase; trocado ou apagado depois, o build acusa', () => {
+  const repo = projetoHub({ iniciar: false }).repo;
+  const wt = join(raizWorktrees(repo), 'grande', 'integracao');
+  mkdirSync(join(wt, 'tests', 'aceite'), { recursive: true });
+  git(wt, 'init', '-q'); git(wt, 'config', 'user.email', 't@t'); git(wt, 'config', 'user.name', 't');
+  writeFileSync(join(wt, 'tests', 'aceite', 'a.test.mjs'), 'trocado\n'); writeFileSync(join(wt, 'tests', 'aceite', 'junto.test.mjs'), 'das duas\n');
+  git(wt, 'add', '.'); git(wt, 'commit', '-q', '-m', 'x');
+  const faseCom = (n, shas) => { mkdirSync(join(repo, 'specs', `grande--f${n}`), { recursive: true }); writeFileSync(join(repo, 'specs', `grande--f${n}`, 'pipeline.json'), JSON.stringify({ fase_de: 'grande', aceite: { pasta: 'tests/aceite', comando: 'x', arquivos: Object.keys(shas), testes: Object.keys(shas), shas } })); };
+  faseCom(1, { 'tests/aceite/a.test.mjs': 'provado-a', 'tests/aceite/junto.test.mjs': 'j1' });
+  faseCom(2, { 'tests/aceite/sumiu.test.mjs': 'provado-s', 'tests/aceite/junto.test.mjs': 'j2' });
+  const p = { slug: 'grande', adw: 'enxame', commit_inicial: 'abc' };
+  aceiteDaMae(repo, p);
+  assert.equal(p.aceite.shas['tests/aceite/a.test.mjs'], 'provado-a', 'não é o conteúdo de agora');
+  assert.equal(p.aceite.shas['tests/aceite/sumiu.test.mjs'], 'provado-s', 'o que sumiu continua na lista');
+  assert.equal(p.aceite.shas['tests/aceite/junto.test.mjs'], git(wt, 'hash-object', 'tests/aceite/junto.test.mjs').trim(), 'o que duas fases mudaram vale como ficou na junção');
 });
 
 test('fase: o gerente devolve o teste de aceite à qualidade da própria fase, não ao dev', () => {
@@ -154,8 +187,10 @@ test('hub: do plano enxame à entrega, com gerente, aceite por fase e todas as c
     assert.match(readFileSync(join(t.repo, 'specs', `grande--f${n}`, 'SPEC.md'), 'utf8'), new RegExp(`Critérios da fase: A${n}`));
   }
   assert.ok(Object.keys(t.fake()).some((k) => k.startsWith('gerente_revisao:')), 'o gerente revisou');
+  assert.deepEqual(t.p('grande').aceite.shas, Object.assign({}, ...[1, 2, 3].map((n) => t.p(`grande--f${n}`).aceite.shas)), 'a mãe guarda o aceite como o hub o provou em cada fase');
   assert.equal(t.hub('stage', 'grande').resultado, 'fail', 'a revisão final reprova o teste');
   assert.equal(t.p('grande').estagio, 'aceite', 'vai à qualidade, na própria mãe');
+  assert.deepEqual(t.p('grande').estagios.slice(0, 3), ['enxame', 'aceite', 'build'], 'depois da qualidade o build sempre confere');
   const corrigido = t.hub('stage', 'grande');
   assert.equal(corrigido.resultado, 'pass', JSON.stringify(corrigido));
   assert.equal(t.p('grande').so_conferir, true, 'o dev não é acordado');

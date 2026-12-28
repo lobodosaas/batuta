@@ -12,7 +12,7 @@ import { dirname, join, resolve, sep } from 'node:path';
 import inspector from 'node:inspector';
 import { createServer } from 'node:net';
 import { REGRAS_DA_SESSAO, criarTradutor } from './lib/ponte-opencode.mjs';
-import { ambienteComSenhaPorDescritor, ambienteLegivel, bibliotecaIntacta, compilarSemDespejo, entregarSenha, reabrirComBiblioteca, senhaExposta, stdioComSenha } from './lib/sem-despejo.mjs';
+import { ambienteComSenhaPorDescritor, ambienteLegivel, bibliotecaIntacta, compilarSemDespejo, entregarSenha, MARCA_DA_PONTE, reabrirComBiblioteca, senhaExposta, stdioComSenha } from './lib/sem-despejo.mjs';
 import { anexarJsonl, gravarJson, lerJson } from './lib/util.mjs';
 
 // O Node abre o inspetor quando recebe SIGUSR1, e qualquer processo do mesmo usuário manda o sinal: pelo inspetor se lê
@@ -88,7 +88,7 @@ const log = a.log ? openSync(a.log, 'a', 0o600) : 'ignore';
 // A configuração (canal MCP com o token, instruções) vai por ARQUIVO privado: no ambiente, os processos filhos a herdariam.
 // A config do PROJETO (opencode.json e .opencode/) fica de fora: ela pode trazer servidor MCP, plugin e regra de permissão
 // escritos por quem mexe no repositório (medido no 2.4.5: sem a opção, o servidor carrega os dois arquivos do projeto).
-const servidor = abrirOc(['serve', '--stdio', '--port', String(porta), '--hostname', '127.0.0.1'], ['pipe', log, log], { ...ambienteOc, ...(a.arqConfig ? { OPENCODE_CONFIG: a.arqConfig } : {}) });
+const servidor = abrirOc(['serve', '--stdio', '--port', String(porta), '--hostname', '127.0.0.1'], ['pipe', log, log], { ...ambienteOc, [MARCA_DA_PONTE]: '1', ...(a.arqConfig ? { OPENCODE_CONFIG: a.arqConfig } : {}) });
 let tui = null;
 let saindo = false;
 /** Fecha tudo. `aviso` sai depois que a TUI devolve o terminal (antes, a tela dela cobriria o texto). */

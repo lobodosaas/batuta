@@ -157,7 +157,7 @@ const ENVELOPES = [
 
 /** A parte (partes.mjs) só lê: leitores conhecidos e `cd`, sem gravar, sem envelope. Vale também para os agentes (policy.mjs). */
 export function soLe(parte) {
-  const limpo = neutralizar(parte)?.replace(/\d*>&\d+(?=\s|[;&|]|$)/g, ' ').replace(/(?:\d*|&)>>?\s*\/dev\/null(?=\s|[;&|]|$)/g, ' ');
+  const limpo = neutralizar(parte)?.replace(/\d*>&\d+(?=[ \t\n;&|]|$)/g, ' ').replace(/(?:\d*|&)>>?\s*\/dev\/null(?=[ \t\n;&|]|$)/g, ' ');
   if (!limpo || /[<>]/.test(limpo) || comVariavel(limpo) || ENVELOPES.some(([re]) => re.test(limpo))) return false;
   const cs = comandosEmPosicao(limpo);
   return cs.length > 0 && cs.every((c) => leitor(c) || gitLeitor(c) || navega(c));

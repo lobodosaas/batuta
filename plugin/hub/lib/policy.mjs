@@ -114,6 +114,7 @@ function ehSegredo(p, cwd) {
 
 // O reviewer só lê: não escreve por shell (2>&1, >/dev/null e > NUL continuam livres).
 const COMANDO_QUE_GRAVA = /\b(Set-Content|Add-Content|Out-File|New-Item|Copy-Item|Move-Item|tee|mv|cp|touch|mkdir)\b|\bsed\s+-i|\bgit\b[^;&|\n]*\s--output(?:=|\s)/i;
+const CODIGO_QUE_GRAVA = /\b(?:writeFile|appendFile|createWriteStream|copyFile|rename|unlink|rm|rmdir|mkdir|truncate|symlink|cp|write_text|write_bytes)(?:Sync)?\s*\(/;
 // Isenção só com a palavra inteira: `>&1x` e `> nul.txt` gravam arquivo.
 // Separador é só o do shell: \r, \f e espaço Unicode fazem parte do nome do arquivo, embora o \s do JavaScript os aceite.
 const FIM_DA_PALAVRA = String.raw`(?=[ \t\n;|&)]|$)`;
@@ -155,7 +156,7 @@ function escrevePorShell(comando, ferramenta = '') {
   const partes = powershell ? [comando] : partesDoAgente(comando).filter((p) => !soLe(p) && !(/^\s*(?:node|nodejs)\s+(?:--input-type=module\s+)?(?:-e|-p|--eval|--print)\s/.test(p) && codigoSoLe(p)));
   if (!partes.length) return false;
   // `node -e` e `python3 -` que gravam num caminho escrito no código.
-  if (partes.some((p) => /(?:^|[\s;&|(/])(?:node|nodejs|deno|bun|python[\d.]*)\s/.test(p) && alvosDeEscrita(p).alvos.length)) return true;
+  if (partes.some((p) => /(?:^|[\s;&|(/])(?:node|nodejs|deno|bun|python[\d.]*)\s/.test(p) && (CODIGO_QUE_GRAVA.test(p) || alvosDeEscrita(p).alvos.length))) return true;
   const cmd = partes.length > 1 || partes[0] !== comando ? partes.join('\n') : comando;
   return casaLiteral(COMANDO_QUE_GRAVA, cmd) || redirecionaParaArquivo(cmd, powershell) || redirecionaParaArquivo(normalizarShell(cmd), powershell);
 }
@@ -181,7 +182,7 @@ const HUB_DO_TESTER = new RegExp(String.raw`${HUB_NO_SHELL}\s+saude\s+[a-z0-9-]+
 const LEITURA_UNICA = /^\s*(?:cat|type|head|tail|ls|dir|grep|rg|wc|stat|get-content|get-childitem|select-string|git\s+(?:status|diff|log|show))(?:\s+[^;&|<>`$(){}\n]*)?$/i;
 /** `node -e` sem redirecionamento do shell e com um código que não grava arquivo nem chama processo. */
 function codigoSoLe(parte) {
-  const limpo = neutralizar(parte)?.replace(/\d*>&\d+(?=\s|[;&|]|$)/g, ' ').replace(/\d*>\s*\/dev\/null(?=\s|$)/g, ' ');
+  const limpo = neutralizar(parte)?.replace(/\d*>&\d+(?=[ \t\n;&|]|$)/g, ' ').replace(/\d*>\s*\/dev\/null(?=[ \t\n]|$)/g, ' ');
   if (!limpo || /[<>]/.test(limpo) || limpo.split('|').slice(1).some((e) => !soLe(e))) return false;
   const { alvos, inseguro } = alvosDeEscrita(parte);
   return !alvos.length && !inseguro;

@@ -162,7 +162,11 @@ const PLANO_PASTA = /(^|\/)docs\/planos(\/[^/]+)?$/;
 // `.agy-sdlc/wt/` (worktrees) só vale sem travessia: `..` como segmento de caminho. Range do git (`a...b`, `a..b`) não conta.
 const MENCIONA_PLANO = /\.agy-sdlc(?!(?=[\\/]+wt[\\/])(?![\s\S]*(?<![.\w])\.\.(?=[\\/\s"';&|)]|$)))|plano-hash|ids-plano|docs[\\/]+planos|planos[\\/]|\bcd\s+\S*planos|\bplano(?:\.(?:h|[*?[])|~)|\bagy-hub|\bpipeline\.json|\bsessoes\.json|\brevisao(?:-fase-\d+)?\.json|\brubrica-revisao|\baprovacao\.md/i;
 // O hub é do orquestrador: nenhum agente roda gerar, init, approve, reject. A única exceção é o health do app que o tester usa.
-const HUB_DO_TESTER = /^\s*(?:node(?:\.exe)?\s+)?["']?[^\s"';&|<>$]*agy-hub(?:\.mjs)?["']?\s+saude\s+[a-z0-9-]+(?:\s+--repo\s+["']?[^\s"';&|<>$]+["']?)?\s*$/i;
+// O caminho do hub e o do projeto podem ter espaço ("Área de trabalho", "Program Files"): entre aspas, ou com a barra antes do espaço.
+const caminhoNoShell = (fim) => String.raw`(?:"[^"$;&|<>\x60\n]*${fim}"|'[^'$;&|<>\x60\n]*${fim}'|(?:\\ |[^\s"'$;&|<>\x60])*${fim})`;
+const HUB_NO_SHELL = String.raw`^\s*(?:(?:node(?:\.exe)?|"node(?:\.exe)?")\s+)?${caminhoNoShell(String.raw`agy-hub(?:\.mjs)?`)}`;
+const REPO_NO_SHELL = String.raw`(?:\s+--repo\s+(${caminhoNoShell(String.raw`[^\s"'$;&|<>\x60]`)}))?\s*$`;
+const HUB_DO_TESTER = new RegExp(String.raw`${HUB_NO_SHELL}\s+saude\s+[a-z0-9-]+${REPO_NO_SHELL}`, 'i');
 // Só passa o comando de uma leitura simples: sem separador, redirecionamento, substituição ou interpretador.
 const LEITURA_UNICA = /^\s*(?:cat|type|head|tail|ls|dir|grep|rg|wc|stat|get-content|get-childitem|select-string|git\s+(?:status|diff|log|show))(?:\s+[^;&|<>`$(){}\n]*)?$/i;
 const FERRAMENTA_QUE_ESCREVE = /write|edit|create|replace|patch|move|rename|delete|remove|apply/i;
@@ -173,11 +177,11 @@ const FERRAMENTA_DE_PASTA = /move|rename|delete|remove/i;
 const escaparRe = (t) => String(t).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 export function hubDoGerente(texto, ctx) {
   if (ctx?.papel !== 'gerente' || !ctx.gerente?.mae || !ctx.gerente?.fase) return false;
-  const re = new RegExp(String.raw`^\s*(?:node(?:\.exe)?\s+)?["']?[^\s"';&|<>$]*agy-hub(?:\.mjs)?["']?\s+gerente\s+${escaparRe(ctx.gerente.mae)}\s+${escaparRe(ctx.gerente.fase)}\s+(?:status|(?:cutucar|relancar)\s+dev-\d+)(?:\s+--repo\s+["']?[^\s"';&|<>$]+["']?)?\s*$`, 'i');
-  if (!re.test(String(texto || ''))) return false;
+  const m = new RegExp(String.raw`${HUB_NO_SHELL}\s+gerente\s+${escaparRe(ctx.gerente.mae)}\s+${escaparRe(ctx.gerente.fase)}\s+(?:status|(?:cutucar|relancar)\s+dev-\d+)${REPO_NO_SHELL}`, 'i').exec(String(texto || ''));
+  if (!m) return false;
   // --repo, se vier, é o projeto do contexto (o gerente não aponta o hub para outro repositório).
-  const r = /--repo\s+["']?([^\s"';&|<>$]+)["']?\s*$/i.exec(String(texto));
-  return !(r && ctx.gerente.repo && norm(r[1]) !== norm(ctx.gerente.repo));
+  const repo = m[1]?.replace(/^(["'])([\s\S]*)\1$/, '$2').replace(/\\ /g, ' ');
+  return !(repo && ctx.gerente.repo && norm(repo) !== norm(ctx.gerente.repo));
 }
 // Git do gerente: só leitura (quem muda estado é o hub: merge, add, commit).
 const GIT_LEITURA_GERENTE = /\bgit(?:\.exe)?(?:\s+-C\s+\S+)?\s+(?:status|diff|log|show|ls-files|rev-parse|ls-tree|blame|branch(?:\s+(?:--show-current|--list|--all|--remotes|-[arv]|-vv))+(?=\s*(?:$|[;&|])))\b/i;

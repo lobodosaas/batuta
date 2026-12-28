@@ -13,7 +13,7 @@ test('leitura de intent/ ou do pipeline.json ao lado de outro comando passa', ()
     'node -e "console.log(1)" && cat intent/x.md', "cat intent/x.md\npython3 -c \"print(1)\"", 'grep -n x intent/a.md 2>/dev/null; node -p "1+1" 2>&1', 'jq .estado specs/x/pipeline.json; git branch --show-current',
     // Mais três da mesma sessão: separador dentro das aspas e o `sed -n` que só mostra linhas.
     "sed -n '10,14p' ../batuta/plugin/procedimentos/plan.md; head -35 VISION.md; cat intent/x.md | head -10; jq '{verify,planos,laco,protegidos}' .agy-sdlc/team.json",
-    "head -26 VISION.md; head -10 intent/x.md; jq '{verify,planos,laco,protegidos}' .agy-sdlc/team.json", "head -26 VISION.md; grep -E 'verify|planos|laco|protegidos' .agy-sdlc/team.json", "grep -nE 'a|b' VISION.md", "sed -n '1,$p' specs/x/pipeline.json", 'ls .agy-sdlc/runs | xargs -n1 echo', '/usr/bin/cat .agy-sdlc/team.json',
+    "head -26 VISION.md; head -10 intent/x.md; jq '{verify,planos,laco,protegidos}' .agy-sdlc/team.json", "head -26 VISION.md; grep -E 'verify|planos|laco|protegidos' .agy-sdlc/team.json", "grep -nE 'a|b' VISION.md", "sed -n '1,$p' specs/x/pipeline.json", 'ls .agy-sdlc/runs | xargs -n1 echo', '/usr/bin/cat .agy-sdlc/team.json', 'git log --oneline -3 -- VISION.md', 'git diff --stat VISION.md', 'ls .agy-sdlc/runs | xargs cat',
   ]) assert.equal(comandoDoDono(c), null, c);
 });
 
@@ -41,6 +41,9 @@ test('o que grava, ou o que não dá para provar que só lê, segue negado', () 
     // sed que não é só mostrar linhas, e separador de verdade fora das aspas.
     "sed -n '1w specs/x/pipeline.json' a.md", "sed -n '1e ./x.sh' .agy-sdlc/team.json", "sed '1,2d' .agy-sdlc/team.json", "sed -n '1,2p' -i .agy-sdlc/team.json", "sed -n '1,2p' --in-pl\"ace\" .agy-sdlc/team.json", "sed -n '1,2p' .agy-sdlc/team.json | sh",
     "grep 'a|b' .agy-sdlc/team.json | node -e \"1\"", "jq '{a}' .agy-sdlc/team.json; ./x.sh", "jq '{a}' .agy-sdlc/team.json |& ./x.sh", "grep 'a' VISION.md; python3 -c \"1\"", "grep 'a .agy-sdlc/team.json; ./x.sh",
+    // Pedaços colados são uma palavra só; pelo xargs, a opção vem de fora; programa do projeto com nome de git; opção curta junta e longa abreviada.
+    "sed -n '1p'';w .agy-sdlc/team.json' a.md VISION.md", "sed -n '1p'\";e ./x.sh\" .agy-sdlc/team.json", "echo '-i' | xargs sed -n 1p .agy-sdlc/team.json", "echo '--pre=./x.sh' | xargs rg a .agy-sdlc/team.json", "echo '--output=VISION.md' | xargs git diff",
+    './git status VISION.md', 'docs/git diff .agy-sdlc/team.json', '/bin/../tmp/cat VISION.md', '/usr/bin/../../tmp/git diff VISION.md', 'git grep -nO./x.sh a VISION.md', 'git grep --open-files-in-pag=./x.sh a VISION.md', 'git grep --op=./x.sh a VISION.md',
     'ls .agy-sdlc/team.json | xargs -I cat ./x.sh cat', 'ls .agy-sdlc/team.json | xargs -I cat node -e "1" cat', 'echo .agy-sdlc/team.json |\nxargs -I cat node -e "1" cat', 'docs/cat .agy-sdlc/team.json', './grep a VISION.md',
   ]) assert.notEqual(comandoDoDono(c), null, c);
 });

@@ -5,6 +5,8 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões: 
 ## [Não lançado]
 
 ### Adicionado
+- **Começar o orquestrador com qualquer IA, num clique.** O cartão mostra Claude Code, Codex, Antigravity e OpenCode, cada um com o modelo que o dono escolheu. Antes a troca era só no painel Time.
+- **Os modelos aparecem com o nome que a ferramenta mostra.** "DeepSeek V4.1 Flash 1214" no lugar de `opencode-go/deepseek-v4.1-flash`, no painel Time, nos cards e na troca de modelo. A lista e os níveis de esforço do OpenCode 2.6 voltam a ser lidos dele, e a do Claude Code traz os modelos com versão.
 - **O testador alcança a API de que o app depende.** O navegador dele só chegava ao app. O dono lista os endereços em `e2e.origens` do `team.json` (https, sem curinga).
 - **O dono pode liberar a entrega em `main`.** `autonomia --modo escura --permitir-main`, no terminal dele; `--sem-main` desfaz. Sem isso, nada muda: a fábrica não entrega em `main` nem `master`. Com a liberação, a entrega em repositório do GitHub é só por PR.
 - **O gerente entra em demanda grande.** Ele só trabalhava em demanda dividida em fases paralelas, e nada criava essas fases: o hub não as gerava, e o procedimento proibia escrever a SPEC à mão. Agora o plano marcado como `enxame` dá a cada fase um time e um gerente, com o teste de aceite dela, e o hub avisa o orquestrador quando as fases de um plano comum poderiam andar juntas. Na tela, a qualidade e o produto aparecem dentro da fase.
@@ -13,6 +15,7 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões: 
 - **O orquestrador pode usar os MCPs que o dono liberar.** Em `team.json`, `mcp.orquestrador` lista os servidores remotos (por URL) que o orquestrador recebe além do canal do hub, como a memória do projeto e o gerenciador de issues. Vale para Claude Code, Codex e OpenCode. Servidor local, endereço desta máquina e os nomes `batuta` e `navegador` não entram por essa lista. O dono confere o endereço de cada servidor com `mcp --aprovar-orquestrador` e aprova um por um (`mcp --aprovar-orquestrador <nome> --marca <marca>`); se o endereço mudar depois, o servidor sai até nova aprovação.
 
 ### Corrigido
+- **Antigravity como orquestrador grava o modelo com o nível.** O painel Time oferecia só o modelo base, sem o nível que o agy exige.
 - **Pedido já entregue não volta como trabalho.** Intent com `Status: delivered`, `cancelled` ou `superseded` aparecia como rascunho, e na fábrica escura seria refeito.
 - **O navegador do time abre em desktop com Wayland.** A tela virtual herdava `WAYLAND_DISPLAY`, e o x11vnc saía na hora.
 - **O doctor acusa o plugin `agy-sdlc` desligado no agy.** O time abria sem persona e nada dizia por quê; `doctor --fix` religa.

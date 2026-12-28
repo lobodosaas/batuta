@@ -57,5 +57,5 @@ export function sugestaoDeEnxame(plano, vagas) {
   const livres = fasesDoPlano(plano).filter((f) => f.arquivos.length && !f.compartilhados.length && !f.depende_de.length);
   const times = livres.filter((f) => new Set(f.tarefas.map((t) => t.dono)).size > 1);
   if (livres.length < 3 && times.length < 2) return null;
-  return `as fases ${livres.map((f) => f.n).join(', ')} não dividem arquivo: podem andar ao mesmo tempo, cada uma com um gerente. Se nenhuma usa o que a outra entrega, troque o tipo do plano para data-tipo-demanda="enxame" (fase que espera outra leva data-depende="N"), rode plano gerar e confira de novo com o arquiteto${vagas < 4 ? `. Com max_agentes ${vagas} só cabe uma fase por vez: o dono aumenta em Time, no Estúdio` : ''}`;
+  return `as fases ${livres.map((f) => f.n).join(', ')} não dividem arquivo: podem andar ao mesmo tempo, cada uma com um gerente. Se nenhuma usa o que a outra entrega, troque o tipo do plano para data-tipo-demanda="enxame" (fase que usa código de outra leva data-depende="N"; a ADR não conta), rode plano gerar e confira de novo com o arquiteto${vagas < 4 ? `. Com max_agentes ${vagas} só cabe uma fase por vez: o dono aumenta em Time, no Estúdio` : ''}`;
 }

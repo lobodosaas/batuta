@@ -115,11 +115,12 @@ function ehSegredo(p, cwd) {
 // O reviewer só lê: não escreve por shell (2>&1, >/dev/null e > NUL continuam livres).
 const COMANDO_QUE_GRAVA = /\b(Set-Content|Add-Content|Out-File|New-Item|Copy-Item|Move-Item|tee|mv|cp|touch|mkdir)\b|\bsed\s+-i|\bgit\b[^;&|\n]*\s--output(?:=|\s)/i;
 const CODIGO_QUE_GRAVA = /\b(?:writeFile|appendFile|createWriteStream|copyFile|rename|unlink|rm|rmdir|mkdir|truncate|symlink|link|cp|write_text|write_bytes)(?:Sync)?\s*\(/;
+const NOME_QUE_GRAVA = /\b(?:writeFile|appendFile|createWriteStream|copyFile|unlink|rmdir|mkdir|symlink|write_text|write_bytes|(?:rename|rm|cp|link|open|truncate)Sync)|\[\s*['"`](?:open|rm|cp|rename|link|truncate)/;
 /** O código inline grava arquivo: pela chamada, por um destino escrito nele, ou por um que o leitor não conseguiu ler. */
 function codigoGrava(parte) {
-  if (casaLiteral(CODIGO_QUE_GRAVA, parte) || /\[\s*['"](?:writeFile|appendFile|open|rm|unlink|rename|copyFile)/.test(parte)) return true;
+  if (casaLiteral(CODIGO_QUE_GRAVA, parte) || casaLiteral(NOME_QUE_GRAVA, parte)) return true;
   const { alvos, inseguro } = alvosDeEscrita(parte);
-  return alvos.length > 0 || /escreve|abre arquivo|apaga/.test(inseguro || '');
+  return alvos.length > 0 || !!inseguro;
 }
 // Isenção só com a palavra inteira: `>&1x` e `> nul.txt` gravam arquivo.
 // Separador é só o do shell: \r, \f e espaço Unicode fazem parte do nome do arquivo, embora o \s do JavaScript os aceite.
@@ -190,7 +191,7 @@ const LEITURA_UNICA = /^\s*(?:cat|type|head|tail|ls|dir|grep|rg|wc|stat|get-cont
 function codigoSoLe(parte) {
   const limpo = codigoGrava(parte) ? null : neutralizar(parte, { semDolar: true })?.replace(/\d*>&\d+(?=[ \t\n;&|]|$)/g, ' ').replace(/\d*>\s*\/dev\/null(?=[ \t\n]|$)/g, ' ');
   if (!limpo || /[<>$;&\n]/.test(limpo) || limpo.split('|').slice(1).some((e) => !soLe(e))) return false;
-  return !alvosDeEscrita(parte).inseguro;
+  return true;
 }
 const FERRAMENTA_QUE_ESCREVE = /write|edit|create|replace|patch|move|rename|delete|remove|apply/i;
 /** Comando composto em que toda parte que cita o plano só lê (`cat plano.html; ls src`). O hub (`agy-hub`) não entra: quem o roda é o orquestrador. */

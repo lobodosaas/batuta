@@ -18,6 +18,7 @@ const guardarArtefatosDeE2eLista = (wt) => naoRastreados(wt).filter(ehArtefatoDe
 import { arquivosDasTarefas, criadosNaRaiz, ehSobraMovivel, guardarArtefatosDeE2e, guardarSobras, naoRastreados } from './sobras.mjs';
 import { encerrarProcessosEm } from './processos.mjs';
 import { origensPermitidas } from './acp.mjs';
+import { foraDoAlcanceDoAgy } from './mcps.mjs';
 import { execucaoDe, familiaDaFalha, limparForaDoAr, loteDoPapel, marcarForaDoAr, modeloDe, motorDe, motorForaDoAr, motorReserva } from './motores.mjs';
 import { alertar } from './alertas.mjs';
 import { arqPipeline, evento, lerTeam, marcarTarefas } from './pipeline.mjs';
@@ -393,7 +394,7 @@ export async function executarNoMotor(repo, team, o) {
   // agy, Claude Code e Codex têm TUI do hub no card (E4/E6); OpenCode roda por ACP (a TUI dele aparece pelo attach).
   // A vigia do gerente usa o `parar` (ACP e TUI têm).
   const motor = o.motor || 'agy';
-  if (execucaoDe(team, motor) !== 'acp') {
+  if (execucaoDe(team, motor) !== 'acp' && !(motor === 'agy' && foraDoAlcanceDoAgy(o.permissoes?.mcp))) {
     const est = await estudioDoProjeto(repo);
     const ex = executorDe(team, motor, !!est, o);
     if (ex === 'tui') return rodarAgenteTui(o, est);

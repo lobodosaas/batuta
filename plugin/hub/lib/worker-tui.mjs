@@ -581,7 +581,9 @@ async function rodarSessaoTui(o, estudio, info) {
     // Ocioso = a conversa diz que o agente terminou o turno e a tela não mostra trabalho em andamento.
     // Não depende só do "? for shortcuts": com a status line do agy, o rodapé muda.
     const rodape = texto.slice(-1500);
-    const ocioso = ultimo?.type === 'PLANNER_RESPONSE' && ultimo?.status === 'DONE' && (RE.pronto.test(rodape) || !telaOcupada(rodape, RE));
+    // Claude Code e Codex: o passo final só existe quando o hook Stop avisou o fim do turno, e isso basta. A tela é o fluxo do
+    // terminal, redesenhado em pedaços: o "esc to interrupt" velho fica no fim do texto e o hub esperava a cutucada, 8 min depois.
+    const ocioso = ultimo?.type === 'PLANNER_RESPONSE' && ultimo?.status === 'DONE' && (!!harness || RE.pronto.test(rodape) || !telaOcupada(rodape, RE));
     ociosoDesde = ocioso ? (ociosoDesde || Date.now()) : null;
 
     // Assumido: o hub só observa. Termina quando o resultado válido aparece com o agente parado.

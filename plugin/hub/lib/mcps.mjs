@@ -7,8 +7,13 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { PAPEIS_MCP, mcpPadrao } from './papeis.mjs';
+import { gravarJson } from './util.mjs';
 
-export const MOTORES_MCP = ['claude', 'agy', 'opencode'];
+/** Onde um servidor pode ficar: na lista do Batuta (padrão, não aparece fora dele) ou na configuração geral de cada motor. */
+export const MOTORES_MCP = ['batuta', 'claude', 'agy', 'opencode'];
+export const MCP_DESTINO_PADRAO = ['batuta'];
+/** Lista do Batuta: só ele lê, e o hub entrega cada servidor na sessão do papel liberado. Fora do projeto e só do usuário (0600). */
+export const arqMcpsBatuta = (home = homedir()) => join(home === homedir() && process.env.AGY_SDLC_HOME ? process.env.AGY_SDLC_HOME : join(home, '.agy-sdlc'), 'mcps.json');
 /**
  * Arquivos em que os motores guardam os servidores MCP: os que `listar` e `definicaoAcp` leem, mais o config.toml do
  * Codex (de onde uma sessão Codex carrega os dela). Uma fonte só para quem lê e para quem protege (politica-orq.mjs).
@@ -66,7 +71,8 @@ export function lerListaAgy(saida) {
 /** Matriz MCP × motor. `motores[m]`: { tipo, alvo, ativo, chavesEnv, chavesHeader } ou null. */
 export function listar(opcoes = {}) {
   const o = padrao(opcoes);
-  const porMotor = { claude: {}, agy: {}, opencode: {} };
+  const porMotor = { batuta: {}, claude: {}, agy: {}, opencode: {} };
+  for (const [k, v] of Object.entries(lerJsonArq(arqMcpsBatuta(o.home))?.mcpServers || {})) porMotor.batuta[k] = deClaude(v);
   const erros = {};
   const cj = lerJsonArq(join(o.home, '.claude.json'));
   for (const [k, v] of Object.entries(cj?.mcpServers || {})) porMotor.claude[k] = deClaude(v);
@@ -78,7 +84,7 @@ export function listar(opcoes = {}) {
   return {
     mcps: nomes.map((nome) => {
       const motores = Object.fromEntries(MOTORES_MCP.map((m) => [m, porMotor[m][nome] || null]));
-      const ref = motores.claude || motores.agy || motores.opencode;
+      const ref = motores.batuta || motores.claude || motores.agy || motores.opencode;
       return { nome, tipo: ref.tipo, alvo: ref.alvo, motores };
     }),
     erros,
@@ -103,7 +109,7 @@ export function validar(d) {
 }
 
 /** Adiciona (ou substitui) o MCP nos motores pedidos. Um motor que falha não impede os outros. */
-export function adicionar(d, motores = MOTORES_MCP, opcoes = {}) {
+export function adicionar(d, motores = MCP_DESTINO_PADRAO, opcoes = {}) {
   const erro = validar(d);
   if (erro) throw new Error(erro);
   const o = padrao(opcoes);
@@ -111,7 +117,14 @@ export function adicionar(d, motores = MOTORES_MCP, opcoes = {}) {
   const res = {};
   for (const m of motores) {
     try {
-      if (m === 'claude') {
+      if (m === 'batuta') {
+        const arq = arqMcpsBatuta(o.home); const j = lerJsonArq(arq) || {};
+        const v = d.tipo === 'http'
+          ? { type: 'http', url: d.url, ...(hdr.length ? { headers: Object.fromEntries(hdr) } : {}) }
+          : { command: d.comando, args: d.args || [], ...(env.length ? { env: Object.fromEntries(env) } : {}) };
+        gravarJson(arq, { ...j, mcpServers: { ...(j.mcpServers || {}), [d.nome]: v } }, { privado: true });
+        res[m] = 'ok';
+      } else if (m === 'claude') {
         o.rodar(o.claude, ['mcp', 'remove', '-s', 'user', d.nome]);
         const args = d.tipo === 'http'
           // -e e -H do Claude aceitam vários valores: o nome (e a URL) vêm antes, senão viram valor do flag.
@@ -147,7 +160,11 @@ export function remover(nome, motores = MOTORES_MCP, opcoes = {}) {
   const res = {};
   for (const m of motores) {
     try {
-      if (m === 'claude') { const r = o.rodar(o.claude, ['mcp', 'remove', '-s', 'user', nome]); res[m] = r.ok || /No MCP server named/i.test(r.saida) ? 'ok' : `erro: ${r.saida.slice(-200)}`; }
+      if (m === 'batuta') {
+        const arq = arqMcpsBatuta(o.home); const j = lerJsonArq(arq);
+        if (j?.mcpServers?.[nome]) { delete j.mcpServers[nome]; gravarJson(arq, j, { privado: true }); }
+        res[m] = 'ok';
+      } else if (m === 'claude') { const r = o.rodar(o.claude, ['mcp', 'remove', '-s', 'user', nome]); res[m] = r.ok || /No MCP server named/i.test(r.saida) ? 'ok' : `erro: ${r.saida.slice(-200)}`; }
       else if (m === 'agy') { const r = o.rodar(o.agy, ['mcp', 'remove', nome]); res[m] = r.ok ? 'ok' : `erro: ${r.saida.slice(-200)}`; }
       else if (m === 'opencode') {
         const arq = arqOpencode(o.home); const j = lerJsonArq(arq);
@@ -162,19 +179,30 @@ export function remover(nome, motores = MOTORES_MCP, opcoes = {}) {
 // ---------- fase 2: liberar para os papéis do time e conferir conexão/login ----------
 
 /**
- * Definição completa (com valores) de um MCP para a sessão ACP de um agente: do Claude, do OpenCode ou do agy, nessa
+ * Definição completa (com valores) de um MCP para a sessão de um agente: do Batuta, do Claude, do OpenCode ou do agy, nessa
  * ordem. Só o hub usa, dentro da máquina; nunca vai para o Estúdio. null se nenhum motor conhece o nome.
  */
 export function definicaoAcp(nome, opcoes = {}) {
   const home = opcoes.home || homedir();
   const pares = (o) => Object.entries(o || {}).map(([name, value]) => ({ name, value: String(value) }));
-  const c = lerJsonArq(join(home, '.claude.json'))?.mcpServers?.[nome];
+  const c = lerJsonArq(arqMcpsBatuta(home))?.mcpServers?.[nome] || lerJsonArq(join(home, '.claude.json'))?.mcpServers?.[nome];
   if (c) return c.url ? { type: 'http', name: nome, url: c.url, headers: pares(c.headers) } : { name: nome, command: c.command, args: c.args || [], env: pares(c.env) };
   const oc = lerJsonArq(arqOpencode(home))?.mcp?.[nome];
   if (oc) return oc.type === 'remote' ? { type: 'http', name: nome, url: oc.url, headers: pares(oc.headers) } : { name: nome, command: oc.command[0], args: oc.command.slice(1), env: pares(oc.environment) };
   const ag = lerJsonArq(join(home, '.gemini', 'config', 'mcp_config.json'))?.mcpServers?.[nome];
   if (ag) return ag.serverUrl || ag.url ? { type: 'http', name: nome, url: ag.serverUrl || ag.url, headers: pares(ag.headers) } : { name: nome, command: ag.command, args: ag.args || [], env: pares(ag.env) };
   return null;
+}
+
+/**
+ * O agy no terminal só enxerga a lista geral dele: servidor que está só no Batuta não chega lá. Diz se algum dos `nomes` é assim
+ * (e então o papel roda por ACP, onde o hub entrega o servidor na sessão).
+ */
+export function foraDoAlcanceDoAgy(nomes, opcoes = {}) {
+  const home = opcoes.home || homedir();
+  const daqui = lerJsonArq(arqMcpsBatuta(home))?.mcpServers || {};
+  const doAgy = lerJsonArq(join(home, '.gemini', 'config', 'mcp_config.json'))?.mcpServers || {};
+  return (nomes || []).some((n) => Object.hasOwn(daqui, n) && !Object.hasOwn(doAgy, n));
 }
 
 /** Nomes que o orquestrador já usa (o canal do hub e o navegador do projeto): a lista do dono não os troca. */

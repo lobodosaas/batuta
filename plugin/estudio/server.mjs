@@ -12,7 +12,8 @@ import { demandas, detalheAgente, freiosDaTela, grafoDemanda, grafoVazio } from 
 import { listarEvidencias } from '../hub/lib/evidencias.mjs';
 import { homeAgy, registrarProjeto } from '../hub/lib/projetos.mjs';
 import { sistema } from '../hub/lib/sistema.mjs';
-import { painelOrquestrador } from './painel-orq.mjs';
+import { painelOrquestrador, suaVez } from './painel-orq.mjs';
+import { esperaDoDono } from '../hub/lib/fundacao.mjs';
 import { versionado } from '../hub/lib/confiados.mjs';
 import { envDoPerfil, listarPerfis, rotuloDe, semProvedor } from './perfis.mjs';
 import { dentro, gravarJson, lerJson, urlDoPedido } from '../hub/lib/util.mjs';
@@ -42,7 +43,7 @@ import { orquestradorDoTeam } from '../hub/lib/capacidades.mjs';
 import { comEstado } from '../hub/lib/resumo-estado.mjs';
 import * as despertador from '../hub/lib/despertador.mjs';
 import { criarOrqEstado, loginNaTela, naCaixa as estaNaCaixa } from './orq-estado.mjs';
-import { arquivoDaSessao, criarFonteErroApi, criarRetomadaApi, erroDeApiNoFim, erroDeApiNaTela, fimDoArquivo } from './orq-api-erro.mjs';
+import { arquivoDaSessao, criarFonteErroApi, criarRetomadaApi, erroDeApiNoFim, erroDeApiNaTela, fimDoArquivo, pedidoNaConversa } from './orq-api-erro.mjs';
 import { raizWorktrees } from '../hub/lib/worktrees.mjs';
 import { confiarPasta } from '../hub/lib/worker-tui.mjs';
 import { HARNESS_TUI, argsSeguros, binDoHarness, envDoHarness, lerReabrir, ponteValida, raizTui } from '../hub/lib/harness-tui.mjs';
@@ -122,7 +123,7 @@ function hubMcp(repo, args) {
   }));
 }
 // Menu Apps (MCPs do próprio dono): só os apps que têm CLI de MCP tratada em hub/lib/mcps.mjs. Não é a lista de motores do time.
-const MOTORES_APPS = ['claude', 'agy', 'opencode'];
+const MOTORES_APPS = ['batuta', 'claude', 'agy', 'opencode'];
 const motoresDe = (lista) => (Array.isArray(lista) ? lista : MOTORES_APPS).filter((m) => MOTORES_APPS.includes(m));
 /** Navegador visível só no Linux (VPS); team.json → estudio.navegador: false desliga. */
 export const navegadorDisponivel = (team) => process.platform === 'linux' && team?.estudio?.navegador !== false;
@@ -1201,7 +1202,17 @@ export async function iniciarEstudio(repo, porta = 4710, { novoToken = false, pa
     if (orq.vivo && (orqOcupado() || ocupado(orq))) return { vez: 'orquestrador' };
     const aus = lerAusente(repo);
     const emAberto = lista.find((d) => d.estado !== 'concluido' || !d.entregue);
-    if (orq.vivo && Date.now() - (orq.ultimaSaida || 0) > 8000 && (!aus || aus.parado)) return { vez: 'voce', motivo: emAberto ? `${emAberto.slug} · ${emAberto.estado}` : 'o orquestrador espera a próxima instrução', slug: emAberto?.slug || null };
+    if (orq.vivo && Date.now() - (orq.ultimaSaida || 0) > 8000 && (!aus || aus.parado)) {
+      if (emAberto) return { vez: 'voce', motivo: `${emAberto.slug} · ${emAberto.estado}`, slug: emAberto.slug };
+      // Nada em aberto: orquestrador quieto não é pedido. Só é a vez do dono com algo dele parado ou uma pergunta na última fala.
+      const fund = esperaDoDono(repo);
+      const dele = fund ? { motivo: fund.situacao } : suaVez(repo, lista)[0];
+      if (dele) return { vez: 'voce', motivo: dele.motivo || `${dele.slug} · ${dele.tipo}`, slug: dele.slug || null };
+      const reg = lerJson(regOrq, {});
+      const claude = !reg.harness || reg.harness === 'claude';
+      const pediu = orqEstado.estado().precisaDoDono || (claude ? pedidoNaConversa(arquivoDaSessao(reg.sessionId)) : null);
+      return pediu === false ? { vez: 'livre' } : { vez: 'voce', motivo: pediu ? 'o orquestrador perguntou algo' : 'o orquestrador espera a próxima instrução', slug: null };
+    }
     if (!orq.vivo && emAberto && emAberto.estado !== 'concluido' && !aus) return { vez: 'voce', motivo: 'orquestrador fechado com demanda em aberto', slug: emAberto.slug };
     return { vez: null };
   };
@@ -1307,7 +1318,7 @@ export async function iniciarEstudio(repo, porta = 4710, { novoToken = false, pa
       }
       if (url.pathname === '/api/mcps' && req.method === 'POST') {
         const b = await lerCorpo(req);
-        const r = await hubMcp(repo, ['--adicionar', JSON.stringify(b.def || {}), '--motores', motoresDe(b.motores).join(',')]);
+        const r = await hubMcp(repo, ['--adicionar', JSON.stringify(b.def || {}), '--motores', motoresDe(Array.isArray(b.motores) && b.motores.length ? b.motores : ['batuta']).join(',')]);
         return json(res, r.ok ? 200 : 400, r);
       }
       if (url.pathname === '/api/mcps/remover' && req.method === 'POST') {

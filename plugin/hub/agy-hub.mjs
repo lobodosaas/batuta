@@ -1073,13 +1073,14 @@ const comandos = {
 
   async mcp() {
     // MCPs dos três motores (menu Apps do Estúdio). Segredos nunca saem: a listagem só tem os nomes das chaves.
-    //   mcp --listar | mcp --adicionar '<json>' [--motores claude,agy,opencode] | mcp --remover <nome> [--motores ...]
+    //   mcp --listar | mcp --adicionar '<json>' [--motores batuta,claude,agy,opencode] | mcp --remover <nome> [--motores ...]
     //   mcp --saude | mcp --papeis <nome> --lista dev,reviewer,tester,document (vazio tira de todos)
     //   mcp --aprovar-orquestrador (só o dono): mostra os servidores de team.json → mcp.orquestrador e o que falta aprovar
     //   mcp --aprovar-orquestrador <nome> --marca <marca> (só o dono): aprova a definição que foi mostrada
     const m = await import('./lib/mcps.mjs');
-    const motores = flags.motores ? String(flags.motores).split(',').filter((x) => m.MOTORES_MCP.includes(x)) : m.MOTORES_MCP;
-    // O cadastro de servidores vale para a máquina inteira e alimenta o que o orquestrador recebe: só o dono cadastra ou
+    // Sem --motores: adicionar fica só no Batuta; remover tira de onde estiver.
+    const motores = flags.motores ? String(flags.motores).split(',').filter((x) => m.MOTORES_MCP.includes(x)) : flags.adicionar ? m.MCP_DESTINO_PADRAO : m.MOTORES_MCP;
+    // O cadastro de servidores vale para todos os projetos e alimenta o que o orquestrador recebe: só o dono cadastra ou
     // tira (o Estúdio faz por ele, no menu Apps). O orquestrador lista e libera para os papéis.
     if (flags.adicionar || flags.remover) exigirDono('`mcp --adicionar` e `mcp --remover` (o cadastro de servidores é do dono: Estúdio → Apps)');
     if (flags.adicionar) { let d; try { d = JSON.parse(String(flags.adicionar)); } catch { throw new Error('--adicionar espera um JSON'); } return saida({ ok: true, resultado: m.adicionar(d, motores) }); }
@@ -1342,8 +1343,13 @@ const comandos = {
     const repo = repoAdotado();
     const f = await import('./lib/fundacao.mjs');
     const team = lerTeam(repo);
+    if (flags['time-decide']) exigirDono('`fundacao --time-decide` (quem passa as decisões da fundação ao time é o dono)');
+    if (flags['time-decide'] && !flags.iniciar) {
+      f.deixarOTimeDecidir(repo);
+      return saida({ ok: true, status: f.statusFundacao(repo, team), proximo: 'fundacao --rodar' });
+    }
     if (flags.iniciar) {
-      const estado = f.iniciarFundacao(repo, { descricao: typeof flags.iniciar === 'string' ? flags.iniciar : '', reiniciar: !!flags.reiniciar });
+      const estado = f.iniciarFundacao(repo, { descricao: typeof flags.iniciar === 'string' ? flags.iniciar : '', reiniciar: !!flags.reiniciar, timeDecide: !!flags['time-decide'] });
       return saida({ ok: true, estagio: estado.estagio, existente: estado.existente, proximo: 'fundacao --rodar' });
     }
     if (flags.rodar) {

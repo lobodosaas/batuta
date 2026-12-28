@@ -187,7 +187,7 @@ export const TELA = {
   },
   codex: {
     ocupado: /esc to interrupt|Working \(/i,
-    livre: /\? for shortcuts/i,
+    livre: /\? for shortcuts|Worked for \S/i,
     confianca: /Trust this folder\?|Hooks need review|Do you trust the contents/i,
     pergunta: /Allow command\?|Would you like to (run|make)|Approve|Trust this folder\?|Hooks need review/i,
   },

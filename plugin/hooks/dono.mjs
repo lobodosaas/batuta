@@ -11,6 +11,7 @@
 //   e o hub em posição de comando (lista de permitidos), sem envelope (-c, iex, crase, $(...), [Tipo]::...).
 // O dono usa o Estúdio (painel Freios) e o portal, por HTTP, ou o próprio terminal: hook só vale dentro da sessão do Claude.
 // Não é sandbox: barra o caminho óbvio, e o que escapar (um script que grava o arquivo) fica no registro de eventos.
+import { leituraAmplaDoHub } from '../hub/lib/pasta-do-hub.mjs';
 import { normalizarShell } from '../hub/lib/shell-literal.mjs';
 import { donoNoHub, indirecaoNoHub } from './indirecao.mjs';
 export const CHAVES_DO_DONO = ['protegidos', 'limites', 'fuso', 'autonomia', 'batedor', 'amostragem', 'resumo_diario', 'e2e.conta', 'enxame', 'orquestrador', 'mcp.orquestrador'];
@@ -397,6 +398,10 @@ export function comandoDoDono(comando, { pastasWt = [], cwdRel = '' } = {}) {
   // (variável, ~), conta se o comando cita a .agy-sdlc, inclusive o worktree: não se sabe onde o `..` termina.
   const porCaminho = tocaPorCaminho(cmd, cwdRel, pastasWt);
   const naPasta = AGY.test(fora) || porCaminho === true || (porCaminho === 'talvez' && AGY.test(cmd));
+  const ampla = leituraAmplaDoHub(cmd);
+  if (ampla) return ampla;
+  // Lista de MCPs do Batuta: guarda chaves de serviço (env e cabeçalhos). O orquestrador vê os nomes com `mcp --listar`.
+  if ((naPasta || /\.agy-sdlc/i.test(cmd)) && /\bmcps(?:\.json|[^\s;&|"'<>]*[*?[])/i.test(cmd)) return 'mcps.json da pasta do hub guarda chaves de serviço do dono: não se lê pelo shell. Veja os servidores com `HUB mcp --listar`.';
   // O token também sai por glob (`estudio-*`, `portal*`, `estudio?servidor.json`) ou -Filter na pasta .agy-sdlc.
   if (naPasta && (/\b(estudio|portal)[^\s;&|"'<>]*[*?[]/i.test(fora) || /-Filter\s+["']?(estudio|portal)/i.test(fora))) return 'os arquivos estudio-*/portal* da .agy-sdlc guardam os tokens do dono: não se leem pelo shell.';
   // Lista de permitidos: comando que cita a .agy-sdlc fora dos worktrees (ou entra nela) só passa se cada trecho em

@@ -239,9 +239,9 @@
   <dialog class="time-dialogo apps-dialogo" id="apps-dialogo" aria-labelledby="apps-titulo">
     <form method="dialog">
       <header><h2 id="apps-titulo" data-i18n="apps.titulo">Apps (MCP servers)</h2></header>
-      <p class="time-ajuda" data-i18n="apps.ajuda">MCP servers of each engine on this machine. Adding or removing applies to Claude Code, agy and OpenCode at once.</p>
+      <p class="time-ajuda" data-i18n="apps.ajuda">MCP servers the team can use. A new one stays in Batuta, for all your projects, unless you tick an engine.</p>
       <table class="time-tabela">
-        <thead><tr><th data-i18n="apps.nome">Name</th><th data-i18n="apps.tipo">Type</th><th>Claude</th><th>agy</th><th>OpenCode</th><th data-i18n="apps.papeis">Team roles</th><th></th></tr></thead>
+        <thead><tr><th data-i18n="apps.nome">Name</th><th data-i18n="apps.tipo">Type</th><th>Batuta</th><th>Claude</th><th>agy</th><th>OpenCode</th><th data-i18n="apps.papeis">Team roles</th><th></th></tr></thead>
         <tbody id="apps-linhas"></tbody>
       </table>
       <details class="apps-novo" id="apps-novo">
@@ -253,9 +253,10 @@
           <label class="so-stdio largo"><span data-i18n="apps.args">Arguments (one per line)</span><textarea id="apps-args" rows="2" placeholder="-y&#10;@modelcontextprotocol/server-filesystem"></textarea></label>
           <label class="so-http largo" hidden><span>URL</span><input id="apps-url" placeholder="https://exemplo.com/mcp" autocomplete="off"></label>
           <label class="largo"><span data-i18n="apps.segredos">Env (stdio) or headers (http), one KEY=value per line; values are never shown again</span><textarea id="apps-segredos" rows="2" autocomplete="off" spellcheck="false"></textarea></label>
-          <div class="largo apps-motores"><label><input type="checkbox" value="claude" checked> Claude Code</label><label><input type="checkbox" value="agy" checked> agy</label><label><input type="checkbox" value="opencode" checked> OpenCode</label></div>
+          <div class="largo apps-motores"><label><input type="checkbox" value="batuta" checked> <span data-i18n="apps.soBatuta">Batuta only</span></label><label><input type="checkbox" value="claude"> Claude Code</label><label><input type="checkbox" value="agy"> agy</label><label><input type="checkbox" value="opencode"> OpenCode</label></div>
+          <p class="time-ajuda largo" data-i18n="apps.ondeAjuda">Batuta only: the server exists just for the team. Ticking an engine also writes it to that engine's general settings, so it shows up outside Batuta.</p>
           <p class="time-ajuda largo" id="apps-previa"></p>
-          <div class="largo"><button type="button" class="botao pequeno" id="apps-salvar" data-i18n="apps.salvar">Add to the engines</button></div>
+          <div class="largo"><button type="button" class="botao pequeno" id="apps-salvar" data-i18n="apps.salvar">Add</button></div>
         </div>
       </details>
       <div class="apps-acoes"><button type="button" class="botao pequeno" id="apps-saude" data-i18n="apps.verificar">Check connections</button><span class="time-ajuda" data-i18n="apps.papeisAjuda">Team roles: the agents that receive the server in their sessions (the orchestrator uses the Claude Code ones).</span></div>

@@ -47,6 +47,14 @@ test('A12: pendências da escura: SPEC em rascunho e intent de autor confiável 
   assert.deepEqual(pendencias(plano, null, { plano: true }), []);
 });
 
+// Visto no jundrun-mobile: dois pedidos entregues antes da fábrica apareciam como rascunho, e na escura seriam refeitos.
+test('pedido encerrado (entregue por fora, cancelado, substituído) não é rascunho nem trabalho', () => {
+  const repo = repoNovo({ autonomia: 'escura' }); mkdirSync(join(repo, 'intent'), { recursive: true });
+  const status = { a: 'delivered', b: 'entregue (PR #5)', c: 'cancelled', d: 'Concluído', e: 'draft', f: 'delivered-soon', g: 'pronto' };
+  for (const [slug, s] of Object.entries(status)) writeFileSync(join(repo, 'intent', `${slug}.md`), `---\nstatus: ${s}\n---\n\n# Intent: ${slug}\n`);
+  assert.deepEqual(pendencias(repo, null, { plano: true }).filter((i) => i.situacao === 'intent em rascunho').map((i) => i.slug).sort(), ['e', 'f', 'g'], 'na dúvida, continua aparecendo');
+});
+
 test('A12: com autonomia_externos o laço aprova o intent de fora; sem a chave, não', async () => {
   const sem = repoNovo({ autonomia: 'escura' });
   intent(sem, 'fora', '# Intent: fora\nOrigem: github #4\nStatus: draft\n');

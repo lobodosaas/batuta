@@ -11,6 +11,6 @@ Entrada: `<slug> [descrição livre da demanda]`. O slug é a primeira palavra: 
    - restrições de stack e dados;
    - como saber que ficou pronto;
    - se o app tem login: qual conta de teste o tester usa (ou o seed do projeto). Só o NOME das variáveis de ambiente, nunca a senha; anote em Restrições e, se faltar, peça ao dono: ele configura com `agy-hub conta-e2e` no terminal dele (o comando é do dono; você só lê com `HUB conta-e2e --status`).
-3. Grave `intent/<slug>.md` a partir de `intent/TEMPLATE.md`, com `Status: draft`.
+3. Grave `intent/<slug>.md` a partir de `intent/TEMPLATE.md`, com `Status: draft`. Pedido que já entrou na base por fora, foi cancelado ou substituído leva `Status: delivered`, `cancelled` ou `superseded`: não volta como trabalho.
 4. Mostre o intent ao dono e peça a aprovação. Só ele muda para `Status: approved`, ou diz "aprovado" e você grava.
 5. Aprovado: próximo passo é o procedimento `plan` para este slug.

@@ -7,7 +7,7 @@ import { soDoDono } from '../hub/lib/autonomia.mjs';
 import { listarAlertas } from '../hub/lib/alertas.mjs';
 import { lerTeam } from '../hub/lib/pipeline.mjs';
 import { protegidosDaBranch } from '../hub/lib/freios.mjs';
-import { aprovadoPeloDono, exigeDono } from '../hub/lib/aprovacao.mjs';
+import { aprovadoPeloDono, exigeDono, pedidoEncerrado } from '../hub/lib/aprovacao.mjs';
 
 const ler = (arq) => { try { return readFileSync(arq, 'utf8'); } catch { return ''; } };
 // Mesma regra do hub: vale a primeira linha que começa com "Status:".
@@ -29,6 +29,7 @@ export function suaVez(repo, lista = demandas(repo)) {
       const slug = nome.slice(0, -3);
       if (comPipeline.has(slug)) continue;
       const txt = ler(join(dir, nome));
+      if (pedidoEncerrado(txt)) continue;
       if (status(txt) !== 'approved') {
         itens.push({ slug, tipo: 'intent', titulo: titulo(txt), origem: linha(txt, 'Origem') || null, arquivo: `intent/${nome}` });
         continue;

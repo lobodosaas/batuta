@@ -5,6 +5,7 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões: 
 ## [Não lançado]
 
 ### Adicionado
+- **O testador alcança a API de que o app depende.** O navegador dele só chegava ao app. O dono lista os endereços em `e2e.origens` do `team.json` (https, sem curinga).
 - **O dono pode liberar a entrega em `main`.** `autonomia --modo escura --permitir-main`, no terminal dele; `--sem-main` desfaz. Sem isso, nada muda: a fábrica não entrega em `main` nem `master`. Com a liberação, a entrega em repositório do GitHub é só por PR.
 - **O gerente entra em demanda grande.** Ele só trabalhava em demanda dividida em fases paralelas, e nada criava essas fases: o hub não as gerava, e o procedimento proibia escrever a SPEC à mão. Agora o plano marcado como `enxame` dá a cada fase um time e um gerente, com o teste de aceite dela, e o hub avisa o orquestrador quando as fases de um plano comum poderiam andar juntas. Na tela, a qualidade e o produto aparecem dentro da fase.
 - **Na fundação, o time pode decidir as divergências sozinho.** O botão **Deixar o time decidir** põe produto, arquiteto e qualidade para votar em cada ponto; o hub apura e anota em `docs/fundacao/debate.md` quem votou em quê e por quê. Só o dono liga isso, e a aprovação final continua dele.
@@ -12,6 +13,7 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões: 
 - **O orquestrador pode usar os MCPs que o dono liberar.** Em `team.json`, `mcp.orquestrador` lista os servidores remotos (por URL) que o orquestrador recebe além do canal do hub, como a memória do projeto e o gerenciador de issues. Vale para Claude Code, Codex e OpenCode. Servidor local, endereço desta máquina e os nomes `batuta` e `navegador` não entram por essa lista. O dono confere o endereço de cada servidor com `mcp --aprovar-orquestrador` e aprova um por um (`mcp --aprovar-orquestrador <nome> --marca <marca>`); se o endereço mudar depois, o servidor sai até nova aprovação.
 
 ### Corrigido
+- **Cada teste de tela usa uma porta só dele.** Duas demandas usavam a mesma, e com ela ocupada o testador abria o app errado ou um que sumia no meio do teste.
 - **Demandas em paralelo não ficam mais paradas esperando o orquestrador.** O limite de 6 avisos em 10 minutos também contava o fim de cada estágio.
 - **Mensagem para o OpenCode no comando entra na hora.** O Estúdio esperava 90 segundos a tela dele parar, e ela tem animação. Depois de cada turno, ainda o dava como ocupado por até 1 minuto.
 - **A decisão que o orquestrador anota não trava mais a próxima entrega.** O hub commita `docs/decisions.md` na base ao abrir e ao entregar a demanda.

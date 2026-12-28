@@ -24,7 +24,7 @@ test('reviewer: abre o worktree ao lado do projeto, e `>` dentro de aspas não �
   const fora = { cwd: '/p/wt-agy-app/x/integracao', leitura: [REPO, '/p/wt-agy-app'] };
   assert.equal(ler('reviewer', '/p/wt-agy-app/x/integracao/src/a.tsx', fora).decisao, 'permitir'); assert.equal(ler('reviewer', '/p/outro/src/a.tsx', fora).decisao, 'negar');
   passa('reviewer', ['grep -nE "a|coordinates.length >" src/a.tsx; grep -n "key={b" src/b.tsx', 'git diff --quiet a...HEAD -- package.json && echo igual; grep -rlE "a|\\(app\\)/" src --include=*.ts', `node -e "import('./src/a.mjs').then(m=>{console.log(m.a(0,1))})"`, 'node --test 2>&1 | tail -20; git log --oneline -3', 'git merge-base main HEAD; git diff --stat main...HEAD']);
-  nega('reviewer', ['grep a b > c.txt', 'ls; echo a > src/a.ts', `node -e "import('./src/a.mjs').then(m=>require('fs').writeFileSync('src/a.ts','x'))"`, 'node -e "1" > src/a.ts', `node -e "require('fs').writeFileSync('src/a.ts','x')"`, "python3 - <<'E'\nopen('src/a.ts','w').write('x')\nE", 'git diff --output src/a.ts', 'bash -c "echo a > src/a.ts"', "awk '{print > \"src/a.ts\"}' b", "grep a b | sh -c 'cat > src/a.ts'", 'git merge main', 'git diff --output=src/a.ts', 'T=src/a.ts; echo x > $T']);
+  nega('reviewer', ['grep a b > c.txt', 'ls; echo a > src/a.ts', `node -e "import('./src/a.mjs').then(m=>require('fs').writeFileSync('src/a.ts','x'))"`, 'node -e "1" > src/a.ts', `node -e "import('./src/a.mjs').then(m=>require('fs').w"$TT"riteFileSync('src/a.ts','x'))"`, `node -e "require('fs').writeFileSync('src/a.ts','x')"`, "python3 - <<'E'\nopen('src/a.ts','w').write('x')\nE", 'git diff --output src/a.ts', 'bash -c "echo a > src/a.ts"', "awk '{print > \"src/a.ts\"}' b", "grep a b | sh -c 'cat > src/a.ts'", 'git merge main', 'git diff --output=src/a.ts', 'T=src/a.ts; echo x > $T']);
 });
 
 test('tester guarda o log da suíte de aceite na pasta dele; ninguém grava nela', () => {
@@ -43,6 +43,6 @@ test('variável: a de valor por extenso é lida; a que esconde o comando segue n
   passa('dev', ["sed -i '/^it(/i const a = `${b}`;\n $c' src/a.ts", "cat > src/a.ts <<'EOF'\n$x\n`y`\nEOF\nls", `D='/p/app/specs/x'; cat $D/SPEC.md`]);
   nega('dev', ['G=git; $G push', 'GG=git; $GG push', 'GG="git push"; ls && $GG', 'X=push; git $X', 'XX=push; git $XX origin', 'R=rm; $R -rf src', 'ls; $X -rf src', 'eval "$(cat a)"', 'echo "it\'s"; rm $X; echo "it\'s"', "cat <<'E' | bash\nrm -rf src\nE", 'A=pu; git ${A}sh']);
   assert.equal(comValores('T=/a/b; ls > $T/c "${T}/d"'), ' ls > /a/b/c "/a/b/d"');
-  for (const c of ['T=/a; T=/b; ls $T', 'T=/a b; ls', 'T=$(x); ls $T', 'T=/a; read T; ls $T', 'PATH=/a; ls $PATH', 'T="/a b"; ls $T', 'T=/a; for T in x; do ls $T; done', 'T=/a; ls ${T%b}', 'ls; T=/a; ls $T']) assert.equal(comValores(c), c, c);
+  for (const c of ['T=/a; T=/b; ls $T', 'T=/a b; ls', 'T=$(x); ls $T', 'T=/a; read T; ls $T', 'PATH=/a; ls $PATH', '_=/a; ls $_', 'RANDOM=/a; ls $RANDOM', 'T="/a b"; ls $T', 'T=/a; for T in x; do ls $T; done', 'T=/a; ls ${T%b}', 'ls; T=/a; ls $T']) assert.equal(comValores(c), c, c);
   for (const c of ['echo "<<E"\nrm x\nE', 'cat <<E | sh\nrm x\nE', 'sh <<E\nrm x\nE', 'cat <<E\n$(rm x)\nE', "echo '\ncat <<E\n'\nrm x\nE", 'ssh h <<E\nrm x\nE', 'python3 - <<E\nx\nE', 'x cat <<E\ny\nE']) assert.equal(semHereDoc(c), c, c);
 });

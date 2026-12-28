@@ -182,8 +182,8 @@ const HUB_DO_TESTER = new RegExp(String.raw`${HUB_NO_SHELL}\s+saude\s+[a-z0-9-]+
 const LEITURA_UNICA = /^\s*(?:cat|type|head|tail|ls|dir|grep|rg|wc|stat|get-content|get-childitem|select-string|git\s+(?:status|diff|log|show))(?:\s+[^;&|<>`$(){}\n]*)?$/i;
 /** `node -e` sem redirecionamento do shell e com um código que não grava arquivo nem chama processo. */
 function codigoSoLe(parte) {
-  const limpo = neutralizar(parte)?.replace(/\d*>&\d+(?=[ \t\n;&|]|$)/g, ' ').replace(/\d*>\s*\/dev\/null(?=[ \t\n]|$)/g, ' ');
-  if (!limpo || /[<>]/.test(limpo) || limpo.split('|').slice(1).some((e) => !soLe(e))) return false;
+  const limpo = CODIGO_QUE_GRAVA.test(parte) ? null : neutralizar(parte, { semDolar: true })?.replace(/\d*>&\d+(?=[ \t\n;&|]|$)/g, ' ').replace(/\d*>\s*\/dev\/null(?=[ \t\n]|$)/g, ' ');
+  if (!limpo || /[<>$]/.test(limpo) || limpo.split('|').slice(1).some((e) => !soLe(e))) return false;
   const { alvos, inseguro } = alvosDeEscrita(parte);
   return !alvos.length && !inseguro;
 }

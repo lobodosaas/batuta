@@ -2,6 +2,7 @@
 // e variável com valor escrito por extenso (`T=/x/tmp; npm test > $T/a.log`). Na dúvida, devolve o comando como veio: a regra vale para o texto inteiro.
 import { homedir } from 'node:os';
 import { emPartes, neutralizar } from '../../hooks/partes.mjs';
+import { NOME_ESPECIAL } from './shell-destinos.mjs';
 
 const HEREDOC = /<<-?[ \t]*(["']?)([A-Za-z_]\w*)\1([^\n]*)\n((?:[\s\S]*?\n)?)[ \t]*\2(?=\n|$)/;
 /** Só `cat` e `tee` recebem o corpo como dado. Um shell, `python3 -` ou `node` o rodam: nele a regra tem que olhar. */
@@ -21,15 +22,15 @@ export function semHereDoc(comando) {
   }
 }
 
-// Variáveis que mudam como o shell ou o programa trabalha: não são só um nome para um caminho.
-const ESPECIAL = /^(?:PATH|IFS|HOME|PWD|OLDPWD|ENV|SHELL|CDPATH|PS\d|PROMPT_COMMAND|BASH\w*|ZSH\w*|ZDOTDIR|FPATH|GLOBIGNORE|LD_\w+|DYLD_\w+|NODE_\w+|PYTHON\w*|PERL\w*|RUBY\w*|GIT_\w+|NPM_\w+|npm_\w+)$/;
+// Além dos nomes que o shell usa ou preenche: os que mudam como o git, o linker e os interpretadores trabalham.
+const ESPECIAL = /^(?:PWD|SHELL|PS\d|PROMPT_COMMAND|DYLD_\w+|PYTHON\w*|PERL\w*|RUBY\w*|GIT_\w+|NPM_\w+)$/;
 const ATRIBUI = /^\s*([A-Za-z_]\w*)=("[^"`\\]*"|'[^'$`"\\]*'|[\w./@%+:,~${}-]*)[ \t]*(?:;|&&|\n)/;
 
 /** Troca pelas suas definições as variáveis definidas no começo do comando com valor por extenso, e tira as definições. */
 export function comValores(comando) {
   const cru = String(comando || ''); let resto = cru; const vars = new Map();
   for (let m; (m = ATRIBUI.exec(resto)); resto = resto.slice(m[0].length)) {
-    if (ESPECIAL.test(m[1]) || vars.has(m[1])) return cru;
+    if (ESPECIAL.test(m[1]) || NOME_ESPECIAL.test(m[1]) || vars.has(m[1])) return cru;
     let v = m[2].replace(/^(["'])([\s\S]*)\1$/, '$2');
     v = v.replace(/\$(?:\{(\w+)\}|(\w+))/g, (t, a, b) => vars.get(a || b) ?? t);
     if (/^~(?=\/|$)/.test(m[2])) v = homedir() + v.slice(1);

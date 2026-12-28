@@ -7,6 +7,7 @@
 .caixa-item.media { border-left-color: var(--laranja); }
 .caixa-item.baixa { border-left-color: var(--destaque); }
 .caixa-item.visto { opacity: .72; }
+.caixa-divisa { padding: 14px 2px 6px; color: var(--mut); font-size: 12px; font-weight: 600; list-style: none; }
 .caixa-item > div { min-width: 0; }
 .caixa-item p { margin: 0; overflow-wrap: anywhere; }
 .caixa-cab { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 12.5px; }

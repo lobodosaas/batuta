@@ -81,7 +81,7 @@ test('dividir não libera nada novo: cada parte do que passa também passa sozin
   const nega = (cmd) => shellDoOrquestrador({ cmd, raiz, cwd: raiz, sempre: true });
   for (const c of ['cd specs/x; cat pipeline.json; rm *.json', 'cat intent/x.md; cp a.md intent/x.md', 'ls; cp a.md src/x.ts', 'ls; git push', 'ls; echo a > src/x.ts', 'cd src && echo a > x.ts; ls', 'ls; cat docs/a.md > VISION.md', 'ls; rm -rf .agy-sdlc/runs', 'cd .agy-sdlc; rm parada.json', 'ls; cat .agy-sdlc/estudio-servidor.json',
     "echo 'echo a > src/x.ts' | if true; then bash; fi", "echo 'echo a > src/x.ts' | while true; do bash; done", 'find .agy-sdlc -{delete,print}; ls',
-    'find src -name $A {,-delete}', 'find {src,-delete}', 'find src -not -name -{},delete}', 'find src -name $A -{},delete}', 'find src -name $A -{delete,print}', 'find src -name \\*.ts {-delete,-print}', 'find src -{delete,print}', 'find src {-delete,-print}',
+    'find src -name $A {,-delete}', 'find {src,-delete}', 'find src -exec cat {} \\; -delete', 'find src -name $A "-delete"', 'find src -name $A -del"ete"', 'find src -not -name -{},delete}', 'find src -name $A -{},delete}', 'find src -name $A -{delete,print}', 'find src -name \\*.ts {-delete,-print}', 'find src -{delete,print}', 'find src {-delete,-print}',
     'ls; gh pr merge 3', 'ls && tee src/a.ts < b', "ls; python3 -c \"open('src/a.ts','w')\"", 'cat ~/.agy-sdlc/{portal,x}.json; ls', "cat <<cat\n'\ncat\n./x.sh .agy-sdlc/team.json\ncat <<cat\n'\ncat"]) assert.notEqual(nega(c), null, c);
   for (const c of ['ls; echo a > docs/a.md', 'find src -name $A -exec grep x {} +', 'P="/a/b"; ls', 'cd docs && echo a > x.md; ls', 'grep -rn motor docs --include=*.md; ls "$HOME/x"']) assert.equal(nega(c), null, c);
 });

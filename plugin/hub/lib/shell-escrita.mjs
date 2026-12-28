@@ -169,6 +169,8 @@ export function alvosDeEscrita(comando, cwd = process.cwd(), { comCrus = false }
     const toks = lexar(limpo);
     if (!toks) {
       if (PODE_ESCREVER.test(semLiterais(limpo))) nega('o comando escreve e o alvo não dá para ler (variável, crase, barra ou aspas abertas)');
+      // A ação do find depois de `\;` ou entre aspas (`"-delete"`, `-del"ete"`).
+      else if (/\bfind\b[\s\S]*\s-(?:delete|fprint|fls)/.test(limpo.replace(/\\[\s\S]/g, ' ').replace(/["']/g, ''))) nega('find com ação que apaga ou grava, num comando que não dá para ler');
       else if (docs.some((d) => CONSOME_CODIGO.test(d.antes) && (PODE_ESCREVER.test(d.corpo) || CODIGO_QUE_ESCREVE.test(d.corpo)))) nega('here-doc com código que escreve, para um shell ou interpretador, num comando que não dá para ler');
       else if (PIPE_PARA_CODIGO.test(semLiterais(limpo))) nega('pipe para um shell ou interpretador sem script, num comando que não dá para ler');
       else if (/(?:^|[\s;&|(`])(?:eval|iex|invoke-expression)\s/i.test(semLiterais(limpo))) nega('eval num comando que não dá para ler');

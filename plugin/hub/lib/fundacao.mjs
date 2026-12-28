@@ -16,7 +16,7 @@ import { commitar, git } from './git.mjs';
 import { modeloDe } from './motores.mjs';
 import { evento } from './pipeline.mjs';
 import { promptTecnico } from './prompts.mjs';
-import { lerArquitetura } from './arquitetura-schema.mjs';
+import { lerArquitetura, modulosPorArquivo } from './arquitetura-schema.mjs';
 import { PAPEIS_TECNICOS } from './papeis.mjs';
 import { limparTexto } from './revisao.mjs';
 import { areasAmplas, areasDaVisao, areasIgnoradasDaVisao, avisoAreasIgnoradas } from './freios.mjs';
@@ -318,6 +318,7 @@ ${bloco('decisoes', resumoDecisoes(decisoes))}
 ${falhas?.length ? `\nA tentativa anterior foi recusada:\n${falhas.map((f) => `- ${f}`).join('\n')}\n` : ''}
 ## O que gravar (você pode escrever só nestes caminhos)
 1. docs/arquitetura/arquitetura.json, neste formato: { "schema": 1, "projeto", "linguagem" (SÓ um destes códigos: js, ts, py, go, rb, java, rust, outra; sem versão nem runtime, que vão em "projeto" ou na ADR), "modulos": [{ "id", "nome", "papel", "caminhos": [globs relativos à raiz] }], "permite": [{ "de": "<id>", "para": ["<id>"] }], "ignorar": [globs] }.
+   Módulo é uma camada ou área, não um arquivo: use globs que cubram também o que ainda vai ser criado (\`src/telas/**\`, \`src/*.mjs\`), para uma função ou tela nova do mesmo tipo caber num módulo que já existe. Mudar este JSON pede ADR e o OK do dono: um módulo por arquivo pararia toda demanda nova, e o hub recusa.
    Dependência não listada em "permite" é proibida (default-deny); dentro do mesmo módulo é livre. "permite" traz uma entrada por módulo de origem. Sem desenho (posição, cor).
 2. Uma ADR por decisão estrutural${estruturais.length ? `, em docs/adr/NNNN-<assunto>.md. Numere a partir do próximo número livre em docs/adr/ (hoje ${String(proximaAdr).padStart(4, '0')}), uma ADR por número, e tire o <assunto> da decisão (ex.: banco-de-dados), nunca de outro projeto. Decisões estruturais: ${estruturais.map((d) => d.id).join(', ')}` : ' (não há decisão estrutural: nenhuma ADR é exigida)'}.
    Cada ADR tem uma linha "Decisão: D<n>" (o id da decisão acima), "Status: proposta" e as seções Contexto, Decisão, Alternativas (com o motivo do descarte) e Consequências.
@@ -589,6 +590,8 @@ async function estagioArquitetura(repo, team, f, executar) {
   const falhas = [];
   const arq = lerArquitetura(repo);
   if (!arq.ok) falhas.push(...arq.erros.map((e) => `arquitetura.json: ${e}`));
+  const presos = arq.ok ? modulosPorArquivo(arq.arquitetura) : [];
+  if (presos.length) falhas.push(`arquitetura.json: um módulo por arquivo (${presos.slice(0, 8).join(', ')}): cada função nova viraria mudança de arquitetura e pararia no dono. Junte por camada ou área, com glob (ex.: "src/*.mjs")`);
   const adrs = conferirAdrs(repo, lista(r.resultado.adrs).filter((a) => typeof a === 'string'), estruturais);
   falhas.push(...adrs.falhas);
   let desvios = [];

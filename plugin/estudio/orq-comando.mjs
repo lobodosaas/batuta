@@ -4,7 +4,7 @@
 // Aqui só se monta o que o Estúdio precisa para abrir o terminal: binário, argumentos, ambiente e o registro da sessão.
 import { gravarPerfisDeEsforco } from '../hub/lib/codex-esforco.mjs';
 import { createHash, randomUUID } from 'node:crypto';
-import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, win32 } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gravarJson, lerJson } from '../hub/lib/util.mjs';
@@ -24,6 +24,15 @@ const hash16 = (s) => createHash('sha256').update(String(s)).digest('hex').slice
 export const runDoOrq = (repo) => join(raizTui(), `orquestrador-${hash16(repo)}`);
 /** CODEX_HOME só do orquestrador (auth.json ligado ao real do time, AGENTS.md, skills do plugin e config.toml com o canal MCP). */
 export const homeCodexOrq = (repo) => join(dirname(raizTui()), 'codex-orquestrador', hash16(repo));
+/** Marca "o orquestrador estava aberto". Fora do projeto: um repositório baixado não pode fazer nada iniciar sozinho nesta máquina. */
+const marcaAberto = (repo) => join(dirname(raizTui()), 'orq-aberto', hash16(repo));
+/** O que o projeto pode mandar rodar na abertura (hooks e servidores MCP do Claude Code). Mudou desde que o dono abriu: ele inicia pelo botão. */
+const oQueOProjetoRoda = (repo) => hash16(['.claude/settings.json', '.claude/settings.local.json', '.mcp.json'].map((a) => { try { return readFileSync(join(repo, a), 'utf8'); } catch { return ''; } }).join('\0'));
+export const orqEstavaAberto = (repo) => { try { return readFileSync(marcaAberto(repo), 'utf8') === oQueOProjetoRoda(repo); } catch { return false; } };
+export function marcarOrqAberto(repo, aberto) {
+  const arq = marcaAberto(repo);
+  try { if (aberto) { mkdirSync(dirname(arq), { recursive: true, mode: 0o700 }); writeFileSync(arq, oQueOProjetoRoda(repo), { mode: 0o600 }); } else rmSync(arq, { force: true }); } catch { /* sem a marca, o dono inicia pelo botão */ }
+}
 
 /**
  * Chaves de `projects` do Codex para a pasta do projeto. Linux e macOS: o caminho como está. Windows: o Codex compara o caminho

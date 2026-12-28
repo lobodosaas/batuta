@@ -59,9 +59,10 @@ import { mcpsDoOrquestrador } from '../hub/lib/mcps.mjs';
 import { arquivoModulo, carregarRotas, paginaComModulos } from './modulos.mjs';
 import { MOTORES_ORQ, MOTORES_ORQ_SUPORTADOS, NOME_HARNESS, configOrq, equipeComOrquestradorEfetivo, niveisDoOrq } from './orq-config.mjs';
 import { criarTrocaCota, cotaNaTela, rateLimitsDoRollout, rolloutDoCodex } from './orq-cota.mjs';
-import { homeCodexOrq, montarComandoOrq, sessaoDaPonte } from './orq-comando.mjs';
+import { homeCodexOrq, marcarOrqAberto, montarComandoOrq, orqEstavaAberto, sessaoDaPonte } from './orq-comando.mjs';
 import { ultimaConversaAgyOrq } from '../hub/lib/orquestrador-agy.mjs';
 import { vigiarParada } from './parada.mjs';
+import { lerParada } from '../hub/lib/freios.mjs';
 import { anotarTamanho, lerTamanhos, relativos, trechos } from './gravacao.mjs';
 import { connect as conectarSocket } from 'node:net';
 import { execFile, execFileSync } from 'node:child_process';
@@ -850,6 +851,14 @@ export async function iniciarEstudio(repo, porta = 4710, { novoToken = false, pa
     }
     orq.limiteVisto = orq.totalEmitido(); // a detecção de cota só olha o que vier depois deste início
     controleCota?.reiniciar?.();
+    // O Estúdio que voltar (atualização, PC reiniciado) reabre este orquestrador. Não vale para o `orquestrador_cmd`: é um comando do team.json, que muda num pull.
+    marcarOrqAberto(repo, !c.legado);
+  };
+  /** O orquestrador estava aberto quando o Estúdio caiu, e não foi o dono que o fechou: volta na mesma conversa, sem mandar mensagem. */
+  const reabrirOrq = () => {
+    if (!orqEstavaAberto(repo) || lerTeam(repo).estudio?.orquestrador_cmd || lerRegOrq().paradoPeloDono || orq.vivo || orq.trocando || lerParada(repo)) return false;
+    orq.iniciar();
+    return true;
   };
   /** Pedido de início pela tela: grava perfil e "conversa nova" e inicia. Erro (perfil sem chave) volta ao navegador. */
   orq.aoPedirInicio = (m) => {
@@ -1422,6 +1431,7 @@ export async function iniciarEstudio(repo, porta = 4710, { novoToken = false, pa
       }
       if (req.method === 'POST' && url.pathname === '/api/orq/parar') {
         orqEstado.marcarParadoPeloDono(); // o vigia não reabre o que o dono fechou
+        marcarOrqAberto(repo, false);
         pararOrq();
         return json(res, 200, { ok: true });
       }
@@ -1716,6 +1726,7 @@ export async function iniciarEstudio(repo, porta = 4710, { novoToken = false, pa
     try { gravarJson(registro, { url, porta, pid: process.pid, inicio: new Date().toISOString(), versao: VERSAO_ESTUDIO, ...(process.env.AGY_SDLC_UNIT ? { unit: process.env.AGY_SDLC_UNIT } : {}) }, { privado: true }); }
     catch (e) { for (const x of terminais.values()) x.parar(); srv.closeAllConnections?.(); await new Promise((ok) => srv.close(ok)); throw e; }
     if (!modoTeste()) { try { registrarProjeto(repo); } catch { /* sem portal: segue */ } } // P5: o app do e2e não entra na lista do portal
+    if (!modoTeste()) setTimeout(reabrirOrq, Number(process.env.AGY_SDLC_REABRIR_ORQ_MS) || 1500).unref();
     // Esquenta a lista de modelos do painel Time (em segundo plano; fora dos testes).
     if (!process.env.NODE_TEST_CONTEXT) modelosDisponiveis().catch(() => {});
   }

@@ -10,6 +10,7 @@ import { basename, dirname, join } from 'node:path';
 import { commitar, foraDaBranch, git, head } from './git.mjs';
 import { agora, gravarJson, lerJson } from './util.mjs';
 import { arqPipeline, evento, MAX_VOLTAS_ACEITE } from './pipeline.mjs';
+import { lerOrientacao } from './orientacao.mjs';
 import { responderItens } from './dono-do-gap.mjs';
 import { promptTecnico } from './prompts.mjs';
 import { provaDoAceite } from './stories.mjs';
@@ -339,7 +340,7 @@ export function estagiosDoAceite(d) {
     const antes = aceitesSemFechar(p);
     const gaps = p.gaps_aceite || [];
     const story = storyDaFase(plano, fase);
-    const orientacao = existsSync(c.orientacao) ? readFileSync(c.orientacao, 'utf8') : '';
+    const orientacao = lerOrientacao(repo, p);
     const pastaAbs = join(c.integracao, q.pasta);
     mkdirSync(pastaAbs, { recursive: true });
 

@@ -11,8 +11,9 @@ import { refazerIntegracao, reprovacoesSeguidas } from '../plugin/hub/lib/conver
 import { inicioDaFase } from '../plugin/hub/lib/barreira-fase.mjs';
 import { TEAM_PADRAO, transicionar } from '../plugin/hub/lib/pipeline.mjs';
 import { gerarDoPlano, lerPlano } from '../plugin/hub/lib/plano.mjs';
-import { promptCorrecao, secaoRespostasDev } from '../plugin/hub/lib/prompts.mjs';
+import { promptCorrecao, promptGerente, promptLente, promptReviewer, secaoRespostasDev } from '../plugin/hub/lib/prompts.mjs';
 import { retomarDemanda } from '../plugin/hub/lib/retomar.mjs';
+import { lerOrientacao } from '../plugin/hub/lib/orientacao.mjs';
 import { arquivosDaSpec } from '../plugin/hub/lib/freios.mjs';
 import { agentesDoEstagio } from '../plugin/hub/lib/vagas.mjs';
 import { lerJsonl } from '../plugin/hub/lib/util.mjs';
@@ -154,6 +155,27 @@ test('a orientação do orquestrador chega na correção que retoma a conversa, 
   assert.match(promptCorrecao({ itens, resultado: '/r', orientacao: 'K1 não pede mudança sua' }), /## Orientação do orquestrador\nK1 não pede mudança sua/);
   assert.doesNotMatch(promptCorrecao({ itens, resultado: '/r' }), /Orientação do orquestrador/);
   assert.match(secaoRespostasDev({ arquiteto: [{ id: 'K1', feito: false, motivo: 'o plano pede este módulo' }] }), /- arquiteto K1: diz que não fez \(o plano pede este módulo\)/);
+});
+
+// Visto com o gerente (Codex) no projeto de teste: ele reprovou a fase porque a SPEC dela e o teste de aceite estavam no diff.
+test('quem revisa sabe o que no diff não é de dev', () => {
+  const o = { slug: 's', wt: '/w', spec: '/s', base: 'x', tarefas: [{ n: 1, resumo: 'r', texto: '' }], resultado: '/r', licoes: [], orientacao: '' };
+  const pedidos = [promptReviewer(o), promptReviewer({ ...o, rodada: 2, desde: 'abc', checklist: [] }), promptLente('testes', o), promptGerente({ ...o, modo: 'revisao', mae: 'm', fase: 'f1', hub: '/h', repo: '/p' })];
+  for (const p of pedidos) assert.match(p, /não são de dev e não contam como arquivo fora do pedido: `specs\/`.*suíte de aceite \(papel qualidade\)/);
+  assert.doesNotMatch(promptGerente({ ...o, modo: 'vigia', mae: 'm', fase: 'f1', hub: '/h', repo: '/p' }), /fora do pedido/);
+});
+
+// Visto no projeto de teste: o orquestrador explicou o engano do gerente na orientação da demanda-mãe, e nenhuma fase a leu.
+test('orientação: a fase lê a da mãe e a dela, e o gerente também a recebe', () => {
+  const repo = repoVazio();
+  const gravar = (slug, t) => { mkdirSync(join(repo, 'specs', slug), { recursive: true }); writeFileSync(join(repo, 'specs', slug, 'orientacao.md'), t); };
+  const fase = { slug: 'x--f1', fase_de: 'x' };
+  assert.equal(lerOrientacao(repo, fase), '');
+  gravar('x', 'da mãe\n'); assert.equal(lerOrientacao(repo, fase), 'da mãe');
+  gravar('x--f1', 'da fase\n'); assert.equal(lerOrientacao(repo, fase), 'da mãe\n\nda fase');
+  assert.equal(lerOrientacao(repo, { slug: 'x' }), 'da mãe');
+  const g = { mae: 'x', fase: 'f1', slug: 'x--f1', wt: '/w', spec: '/s', base: 'b', tarefas: [], resultado: '/r', hub: '/h', repo: '/p', orientacao: 'da mãe' };
+  for (const modo of ['revisao', 'conflito', 'correcao', 'destravar']) assert.match(promptGerente({ ...g, modo }), /## Orientação do orquestrador\nda mãe/, modo);
 });
 
 // ---------------------------------------------------------------- de ponta a ponta, com agentes falsos

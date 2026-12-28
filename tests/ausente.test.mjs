@@ -192,7 +192,7 @@ test('hook Stop: intent aprovado sem pipeline vira pendência (escrever/aprovar 
   writeFileSync(join(dir, 'specs', 'd3', 'SPEC.md'), '# SPEC\nStatus: draft\n');
   r = JSON.parse(parar()).reason;
   assert.match(r, /d3: SPEC em rascunho/);
-  assert.match(r, /modo ausente, orquestrador/);
+  assert.match(r, /procedimento plan de d3.*aprove você mesmo \(data-status=\\?"approved\\?"/, 'a SPEC sai do plano: aprovar é no plano');
 
   writeFileSync(join(dir, 'specs', 'd3', 'SPEC.md'), '# SPEC\nStatus: approved (modo ausente, orquestrador)\n');
   assert.match(JSON.parse(parar()).reason, /init d3/);

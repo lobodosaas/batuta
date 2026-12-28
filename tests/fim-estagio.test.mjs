@@ -560,3 +560,37 @@ test('REQ-8: Codex falso com "esc to interrupt" e rollout task_complete recebe e
     assert.equal(x.jsonl('eventos.jsonl').filter((e) => e.tipo === 'orquestrador_acordado_estagio').length, 0);
   } finally { await x.fim(); }
 });
+
+// Visto no projeto de teste com o Codex no comando: cada passo do plano (produto, arquiteto) deixava um ou dois minutos parados.
+test('plano: o fim do produto e o do arquiteto acordam quem não tem aviso, sem demanda aberta e nos dois modos de laço', async () => {
+  const fim = (extra) => ({ t: new Date(T0).toISOString(), slug: 'nova', ...extra });
+  for (const [ev, texto] of [
+    [fim({ tipo: 'stories_produto', ok: true }), /O produto escreveu as stories de nova\. Leia com hub_plano \(acao "resultado"\)/],
+    [fim({ tipo: 'stories_produto', ok: false, erro: 'cota' }), /não entregou as stories de nova\. Motivo: cota\./],
+    [fim({ tipo: 'plano_conferido', ok: true }), /O arquiteto aprovou o plano de nova\./],
+    [fim({ tipo: 'plano_conferido', ok: false, conflitos: 2 }), /não passou: 2 conflito\(s\)\./],
+  ]) for (const laco of ['orquestrador', 'hub']) {
+    const x = cenario({ demanda: () => null, team: () => ({ laco }), harness: () => 'codex' });
+    x.eventos(ev);
+    await x.ctl.tocar();
+    assert.equal(x.enviados.length, 1);
+    assert.match(String(x.enviados[0]?.texto ?? x.enviados[0]), texto);
+    await x.ctl.tocar();
+    assert.equal(x.enviados.length, 1, 'uma vez só');
+  }
+  const claude = cenario({ demanda: () => null, harness: () => 'claude' });
+  claude.eventos(fim({ tipo: 'plano_conferido', ok: true }));
+  await claude.ctl.tocar();
+  assert.equal(claude.enviados.length, 0, 'o Claude Code já recebe o aviso do próprio terminal');
+});
+
+test('plano: a mensagem tira o despertador "ver plano <slug>"', async () => {
+  const repo = repoNovo();
+  const arq = join(repo, '.agy-sdlc', 'despertadores.json');
+  const agora = new Date(T0).toISOString();
+  writeFileSync(arq, JSON.stringify([{ id: '1', em: agora, nota: 'ver plano nova' }, { id: '2', em: agora, nota: 'ver plano outra' }]));
+  const c = cenario({ repo, limparDespertadores: undefined, demanda: () => null });
+  c.eventos({ t: agora, tipo: 'plano_conferido', slug: 'nova', ok: true });
+  await c.ctl.tocar();
+  assert.deepEqual(JSON.parse(readFileSync(arq, 'utf8')).map((d) => d.id), ['2']);
+});

@@ -109,6 +109,16 @@ test('W8: escrever_* grava só o planejamento, no caminho que o hub confere', ()
   assert.ok(existsSync(join(t.repo, 'docs', 'planos', 'nova', 'plano.html')));
 });
 
+test('SPEC gerada do plano não se escreve à mão antes da obra; depois do init, sim', () => {
+  const { t, chamar } = cenario();
+  writeFileSync(join(t.repo, 'specs', 'todo', 'SPEC.md'), '<!-- gerado de docs/planos/todo/plano.html em abc; não edite -->\n# SPEC\nStatus: draft\n');
+  const r = chamar('escrever_spec', { slug: 'todo', texto: '# SPEC\nStatus: approved\n' });
+  assert.equal(r.ok, false);
+  assert.match(r.texto, /é gerada do plano.*data-status=\\?"approved\\?" em todas as fases/);
+  writeFileSync(join(t.repo, 'specs', 'todo', 'pipeline.json'), '{}');
+  assert.equal(chamar('escrever_spec', { slug: 'todo', texto: '# SPEC\nStatus: approved\n' }).ok, true, 'no meio da obra as caixas do plano são do hub');
+});
+
 test('W8: escrever fora do planejamento é negado (src, VISION, .agy-sdlc, fuga por slug ou parâmetro extra)', async () => {
   const { t, chamar } = cenario();
   const { escreverPlanejamento } = await import('../plugin/hub/lib/canal-orquestrador.mjs');

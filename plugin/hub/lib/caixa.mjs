@@ -63,7 +63,8 @@ export function ordenar(itens) {
 export const COBERTOS_PELO_VIGIA = new Set(['pedido_navegador', 'bloqueada', 'revisao_teto', 'esgotada', 'spec_por_aprovar', 'intent_rascunho', 'entrega_protegida', 'vigia']);
 
 /** Itens que o dono ainda não viu. */
-export const contar = (itens) => itens.filter((i) => !i.visto).length;
+/** O número da caixa: só o que espera o dono. Sugestão, amostra de entrega e resumo (gravidade baixa) ficam na lista, sem acender nada. */
+export const contar = (itens) => itens.filter((i) => !i.visto && i.gravidade !== 'baixa').length;
 
 /** Itens de gravidade alta, fora do que o vigia avisa, ainda não avisados (`avisados` = { id: quando }). */
 export const paraAvisar = (itens, avisados = {}) => itens.filter((i) => i.gravidade === 'alta' && !COBERTOS_PELO_VIGIA.has(i.tipo) && !avisados[i.id]);

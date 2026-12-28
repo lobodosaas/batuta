@@ -163,8 +163,10 @@ export function pendencias(repo, ausente, { plano = false, comDono = false } = {
   // Intents aprovados pelo dono: com ele ausente, o gate do plano é do orquestrador.
   for (const i of semPipeline(repo)) {
     if (plano && !escura && i.spec !== 'approved') continue; // com o dono presente, o gate do plano é dele (na fábrica escura é do orquestrador)
-    if (i.spec === 'falta') itens.push({ slug: i.slug, situacao: 'intent aprovado, sem SPEC', instrucao: `escreva specs/${i.slug}/SPEC.md e as tarefas pela skill planejar-spec, revise contra o intent e grave "Status: approved (modo ausente, orquestrador)"; registre em docs/decisions.md` });
-    else if (i.spec === 'draft') itens.push({ slug: i.slug, situacao: 'SPEC em rascunho', instrucao: `revise specs/${i.slug}/SPEC.md contra o intent pela skill planejar-spec, corrija o que faltar e grave "Status: approved (modo ausente, orquestrador)"; registre em docs/decisions.md` });
+    // O plano passa pelo produto e pelo arquiteto: a SPEC sai do plano.html, nunca escrita à mão.
+    const aprove = `aprove você mesmo (data-status="approved" nas fases, plano gerar de novo) e registre em docs/decisions.md`;
+    if (i.spec === 'falta') itens.push({ slug: i.slug, situacao: 'intent aprovado, sem SPEC', instrucao: `siga o procedimento plan para ${i.slug}: o produto escreve as stories, você monta o plano e gera a SPEC, o arquiteto confere; revise contra o intent, ${aprove}` });
+    else if (i.spec === 'draft') itens.push({ slug: i.slug, situacao: 'SPEC em rascunho', instrucao: `retome o procedimento plan de ${i.slug}: revise docs/planos/${i.slug}/plano.html contra o intent, corrija o que faltar, confira com o arquiteto e ${aprove}` });
     else if (barradoPelaFundacao(i.slug)) { if (comDono) itens.push({ slug: i.slug, doDono: true, situacao: 'SPEC aprovada, init barrado: fundação não aprovada', instrucao: 'espera a aprovação da fundação pelo dono (team.json: fundacao "exigir"): não rode init nem aprove a fundação; siga o resto' }); }
     else if (!ativa && !pausa?.tudo && !parada) itens.push({ slug: i.slug, situacao: 'SPEC aprovada, falta iniciar', instrucao: `se o intent depende de demanda ainda não entregue, comece por ela; senão rode HUB init ${i.slug} e conduza como em /agy-sdlc:run ${i.slug}` });
   }

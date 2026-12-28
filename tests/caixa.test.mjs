@@ -233,6 +233,7 @@ test('ordem: gravidade e depois idade; contador ignora o visto; aviso só para a
   ]);
   assert.deepEqual(l.map((i) => i.id), ['a0', 'a1', 'a2', 'm', 'b']);
   assert.equal(contar([{ visto: true }, { visto: false }, {}]), 2);
+  assert.equal(contar([{ gravidade: 'baixa' }, { gravidade: 'media' }, { gravidade: 'alta' }]), 2, 'sugestão não acende a caixa');
   const alta = (id, tipo = 'pergunta_agente') => ({ id, tipo, gravidade: 'alta' });
   assert.deepEqual(paraAvisar([alta('x'), alta('y'), { id: 'z', tipo: 'pausa', gravidade: 'media' }, alta('w', 'cota_sem_reserva'), alta('n', 'pausa')], { y: 't' }).map((i) => i.id), ['x', 'w', 'n']);
   for (const t of ['pedido_navegador', 'bloqueada', 'esgotada', 'spec_por_aprovar', 'intent_rascunho', 'entrega_protegida', 'vigia']) assert.deepEqual(paraAvisar([alta('k', t)]), [], `${t} fica com o push do vigia`);

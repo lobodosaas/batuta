@@ -13,6 +13,7 @@ import { qualidadeDoTeam, storyDaFase } from './aceite.mjs';
 import { planoDaDemanda } from './fases.mjs';
 import { marcasDoVerify } from './plano.mjs';
 import { numeroDaFase } from './plano-enxame.mjs';
+import { lerOrientacao } from './orientacao.mjs';
 import { commitar, garantirWorktree, git, head, integrar } from './git.mjs';
 import { prepararWorktree, sujosDoPreparo } from './worktrees.mjs';
 import { modeloDe } from './motores.mjs';
@@ -94,7 +95,7 @@ export function estagiosDoEnxame(d) {
     const c = caminhos(repo, ps.slug);
     return {
       papel: 'gerente', nome: 'gerente', cwd: c.integracao, runDir, ptyId: `${ps.slug}.${basename(dirname(runDir))}.gerente`, exigePolitica: true, // id do card (slug.run.agente); a regra do gerente só vale pela política do hub (ACP ou ponte de hooks)
-      prompt: promptGerente({ modo, mae, fase: f.id, slug: ps.slug, wt: c.integracao, spec: c.spec, base: ps.base, tarefas, resultado: join(runDir, 'resultado.json'), hub: HUB, repo, extra }),
+      prompt: promptGerente({ modo, mae, fase: f.id, slug: ps.slug, wt: c.integracao, spec: c.spec, base: ps.base, tarefas, resultado: join(runDir, 'resultado.json'), hub: HUB, repo, extra, orientacao: lerOrientacao(repo, ps) }),
       permissoes: { ...d.permBase(repo, team), escrita: [runDir, ...escrita], mcp: team.mcp?.gerente || [], gerente: { mae, fase: f.id, repo, raiz: c.integracao, modo, arquivos: f.arquivos, compartilhados: f.compartilhados, ...(conflitos ? { conflitos } : {}) } },
       watchdog: { ...team.watchdog, max_min: Math.max(Number(team.watchdog?.max_min) || 90, ctx.cfg.gerente_max_min) },
       ...modeloDe(team, 'gerente'),
@@ -168,7 +169,7 @@ export function estagiosDoEnxame(d) {
     const tarefas = d.lerTarefas(repo, p.slug);
     const devs = tarefas.map((t) => `dev-${t.n}`);
     const commit_revisado = head(c.integracao);
-    const a = await d.agenteUnico(repo, p, team, 'gerente', ({ c: cc, runDir, resultado }) => promptGerente({ modo: 'revisao', mae, fase: p.fase_id, slug: p.slug, wt: cc.integracao, spec: cc.spec, base: p.base, tarefas, resultado, hub: HUB, repo }), { permissoes: { gerente: { mae, fase: p.fase_id, repo } } });
+    const a = await d.agenteUnico(repo, p, team, 'gerente', ({ c: cc, runDir, resultado }) => promptGerente({ modo: 'revisao', mae, fase: p.fase_id, slug: p.slug, wt: cc.integracao, spec: cc.spec, base: p.base, tarefas, resultado, hub: HUB, repo, orientacao: lerOrientacao(repo, p) }), { permissoes: { gerente: { mae, fase: p.fase_id, repo } } });
     if (!a.r) return { resultado: a.resultado, motivo: a.motivo, gaps: a.gaps, inicio: a.inicio || inicio, run: a.run };
     const r = a.r;
     const meus = (Array.isArray(r.gaps) ? r.gaps : []).map((g) => mascararGap(g, devs));

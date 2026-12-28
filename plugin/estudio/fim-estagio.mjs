@@ -59,6 +59,20 @@ export function textoFimEstagio(evento) {
   return `${comMotivo} Confira HUB status ${slug} e siga o laço.`;
 }
 
+/**
+ * Fim do produto ou do arquiteto na fase de plano (`plano stories|conferir --rodar`). Pelo canal do hub a chamada volta na hora, e sem
+ * este aviso o orquestrador adivinhava a duração num despertador: sobravam um ou dois minutos parados a cada passo.
+ */
+export const FIM_DO_PLANO = ['stories_produto', 'plano_conferido'];
+export function textoFimDoPlano(evento) {
+  const slug = evento?.slug ?? '';
+  const erro = String(evento?.erro ?? '').replace(/\s+/g, ' ').trim().slice(0, MOTIVO_MAX);
+  const fim = evento?.tipo === 'stories_produto'
+    ? (evento.ok ? `O produto escreveu as stories de ${slug}.` : `O produto não entregou as stories de ${slug}.`)
+    : (evento?.ok ? `O arquiteto aprovou o plano de ${slug}.` : `A conferência do plano de ${slug} não passou${evento?.conflitos ? `: ${evento.conflitos} conflito(s)` : ''}.`);
+  return `[agy-sdlc · plano] ${fim}${erro ? ` Motivo: ${erro}.` : ''} Leia com hub_plano (acao "resultado") e siga o procedimento de plano.`;
+}
+
 const assinaturaDemanda = (p) => JSON.stringify({
   estado: p?.estado ?? null,
   estagio: p?.estagio ?? null,
@@ -93,6 +107,7 @@ export function criarFimEstagio({
   intervaloMs = INTERVALO_PADRAO_MS,
 } = {}) {
   const fila = new Map(); // slug -> { evento, encerrado, snapshot, tentativas }
+  const planos = new Map(); // slug -> { evento, tentativas }: ainda não há demanda aberta nem trava a esperar
   let timer = null; let emTick = false; let parado = false; let ultimoEnvioEm = null;
   const leitor = typeof lerEventos === 'function' ? null : criarLeitorEventos(repo);
   const lerNovos = typeof lerEventos === 'function' ? lerEventos : () => leitor.olhar();
@@ -108,7 +123,7 @@ export function criarFimEstagio({
       const alvo = new Set(slugs);
       const ids = despertador.listar(repo).filter((d) => {
         const nota = String(d?.nota ?? '').trim();
-        for (const slug of alvo) if (nota === `ver stage ${slug}`) return true;
+        for (const slug of alvo) if (nota === `ver stage ${slug}` || nota === `ver plano ${slug}`) return true;
         return false;
       }).map((d) => d.id);
       if (ids.length) despertador.remover(repo, ids);
@@ -133,11 +148,13 @@ export function criarFimEstagio({
           fila.set(ev.slug, { evento: ev, encerrado: !rodando, snapshot: rodando ? null : assinaturaDemanda(p), tentativas: 0 });
         }
       }
-      if (!fila.size) return null;
+      // O laço do hub não cuida do plano: aqui o aviso vale nos dois modos.
+      if (!temAviso) for (const ev of novos) if (ev?.slug && FIM_DO_PLANO.includes(ev.tipo)) planos.set(ev.slug, { evento: ev, tentativas: 0 });
+      if (!fila.size && !planos.size) return null;
 
       let bloq = true;
       try { bloq = !valor(vivo) || !!valor(paradoPeloDono) || !!bloqueiaParada(); } catch { bloq = true; }
-      if (bloq) { fila.clear(); return 'descartado'; }
+      if (bloq) { fila.clear(); planos.clear(); return 'descartado'; }
 
       const prontos = [];
       for (const [slug, item] of [...fila.entries()]) {
@@ -156,7 +173,8 @@ export function criarFimEstagio({
           prontos.push([slug, item]);
         }
       }
-      if (!prontos.length) return null;
+      const doPlano = [...planos.entries()];
+      if (!prontos.length && !doPlano.length) return null;
 
       // Depois de enviar ao Codex, o próximo fim espera ele gravar task_started (ou 10 s), para não colar por cima.
       if (h === 'codex' && ultimoEnvioEm !== null && relogio() - ultimoEnvioEm < ESPERA_TASK_STARTED_MS && !taskStartedDepois(lerRollout, ultimoEnvioEm)) return 'aguardando';
@@ -168,14 +186,15 @@ export function criarFimEstagio({
       }
       if (r) return 'recusado'; // fica na fila; o relógio tenta de novo em até 5 s
 
-      const slugs = prontos.map(([slug]) => slug);
-      const texto = prontos.map(([, item]) => textoFimEstagio(item.evento)).join('\n');
+      const slugs = [...prontos, ...doPlano].map(([slug]) => slug);
+      const texto = [...prontos.map(([, item]) => textoFimEstagio(item.evento)), ...doPlano.map(([, item]) => textoFimDoPlano(item.evento))].join('\n');
       const envioEm = relogio();
       try {
         const envio = await acordar(texto);
         if (envio === false) throw new Error('envio não aceito');
         ultimoEnvioEm = envioEm;
         for (const [slug, item] of prontos) if (fila.get(slug) === item) fila.delete(slug);
+        for (const [slug, item] of doPlano) if (planos.get(slug) === item) planos.delete(slug);
         tirarDespertadores(slugs);
         try { registrar({ t: new Date(relogio()).toISOString(), tipo: 'orquestrador_acordado_estagio', slugs, resultado: 'enviado' }); } catch { /* sem eventos */ }
         return 'enviado';
@@ -185,6 +204,7 @@ export function criarFimEstagio({
           item.tentativas += 1;
           if (item.tentativas >= TENTATIVAS_ENVIO) { if (fila.get(slug) === item) fila.delete(slug); desistiram.push(slug); }
         }
+        for (const [slug, item] of doPlano) if (++item.tentativas >= TENTATIVAS_ENVIO) { if (planos.get(slug) === item) planos.delete(slug); desistiram.push(slug); }
         if (desistiram.length) {
           try {
             registrar({

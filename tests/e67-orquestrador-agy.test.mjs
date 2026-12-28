@@ -69,6 +69,9 @@ test('E6-7: comandoOrquestradorAgy monta HOME próprio, só com o canal MCP do o
   assert.equal(cfg.mcpServers.batuta.env.BATUTA_TOKEN, token);
   assert.equal(cfg.mcpServers.batuta.env.BATUTA_CWD, t.repo);
   assert.ok(cfg.mcpServers.batuta.env.AGY_SDLC_HOME, 'o servidor acha o registro de tokens do Estúdio mesmo com outro HOME');
+  // Visto no projeto de teste: o hub nasce deste servidor, e com o HOME isolado o OpenCode do time não era encontrado (código 127).
+  assert.equal(cfg.mcpServers.batuta.env.HOME, homeReal, 'o hub e os agentes usam a pasta pessoal do dono');
+  assert.equal(cfg.mcpServers.batuta.env.USERPROFILE, homeReal);
   assert.equal(c.mcpConfig.startsWith(t.repo), false, 'fora do repo');
   // Persona instalada no plugin mínimo, com o caminho dos procedimentos; login copiado; pasta confiável.
   const persona = readFileSync(join(c.home, '.gemini', 'config', 'plugins', 'agy-sdlc-orq', 'agents', 'sdlc-orquestrador.md'), 'utf8');

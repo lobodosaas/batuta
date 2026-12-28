@@ -82,8 +82,10 @@ export function prepararHomeAgyOrq({ repo, token, homeReal = homedir(), pluginDi
   gravarJson(join(gem, 'trustedFolders.json'), { [repo]: 'TRUST_FOLDER' });
   // O canal MCP do orquestrador: o único servidor do HOME. O token vai só aqui (0600), nunca no ambiente da sessão.
   const mcpConfig = join(gem, 'config', 'mcp_config.json');
+  // HOME de verdade para o canal: é dele que saem o hub e os agentes do time. Com o HOME isolado do agy, o OpenCode, o git e o npm procuravam
+  // programa, login e configuração na pasta errada.
   const script = join(pluginDir, 'hub', 'mcp-batuta.mjs');
-  gravarJson(mcpConfig, { mcpServers: { batuta: { command: process.execPath, args: [script], env: { BATUTA_PAPEL: 'orquestrador', BATUTA_CWD: repo, BATUTA_TOKEN: token, AGY_SDLC_HOME: baseHub() } } } }, { privado: true });
+  gravarJson(mcpConfig, { mcpServers: { batuta: { command: process.execPath, args: [script], env: { BATUTA_PAPEL: 'orquestrador', BATUTA_CWD: repo, BATUTA_TOKEN: token, AGY_SDLC_HOME: baseHub(), HOME: homeReal, USERPROFILE: homeReal } } } }, { privado: true });
   // Plugin mínimo: plugin.json e a persona (com o caminho dos procedimentos). Sem as regras nem as skills dos executores.
   const plugin = join(gem, 'config', 'plugins', 'agy-sdlc-orq');
   mkdirSync(join(plugin, 'agents'), { recursive: true });

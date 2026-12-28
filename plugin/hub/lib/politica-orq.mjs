@@ -8,6 +8,7 @@ import { lstatSync, readFileSync, readlinkSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, parse, relative, sep } from 'node:path';
 import { chavesDoDonoMudadas, comandoDoDono, conteudoDepois } from '../../hooks/dono.mjs';
+import { emPartes } from '../../hooks/partes.mjs';
 import { EXT_SCRIPT, comandoDeScript, demandaAtiva, scriptSuspeito, vale } from '../../hooks/script-dono.mjs';
 import { linhaDeOrigem, linhaDeStatus } from './aprovacao.mjs';
 import { lerDeFora } from './gatilhos.mjs';
@@ -193,7 +194,8 @@ export function shellDoOrquestrador({ cmd, raiz, cwd, sempre = false }) {
   if (casaLiteral(GH_PR, cmd)) return '`gh pr create` e `gh pr merge` são do dono: a entrega é `HUB entregar` (o hub faz o merge ou o push e a PR, com os gates).';
   // Escrita por shell (redirecionamento, tee, cp, mv, sed -i, Set-Content, node -e...): cada alvo passa pelo MESMO limite da ferramenta de arquivo
   // (limite da persona e regras do hub e do dono). Alvo que não dá para ler é negado: no Windows o Codex roda sem sandbox e a ponte é a trava.
-  const { alvos, crus, inseguro } = alvosDeEscrita(cmd, cwd || raiz, { comCrus: true });
+  const alvos = []; const crus = []; let inseguro = null;
+  for (const p of emPartes(cmd)) { const r = alvosDeEscrita(p, cwd || raiz, { comCrus: true }); alvos.push(...r.alvos); crus.push(...r.crus); inseguro ||= r.inseguro; }
   // Alvo ilegível: negado na política (sempre: a ponte é a trava, sem sandbox no Windows). O hook do Claude, que nunca leu o alvo (`rm -rf dist/*`), segue como era.
   if (inseguro && sempre) return `o comando escreve em arquivo e a política não consegue ler o alvo (${inseguro}): escreva pela ferramenta de arquivo ou por um comando com o caminho explícito.`;
   for (const [i, alvo] of alvos.entries()) {

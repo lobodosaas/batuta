@@ -13,7 +13,8 @@ const POR_EXTENSO = /^(?:\/[\w-][\w.-]*)+\/?$/;
 /** Motivo (texto) quando o comando alcança a pasta do hub na casa do usuário de um jeito que não dá para conferir, ou null. */
 export function leituraAmplaDoHub(cmd, { casa = homedir(), hub = process.env.AGY_SDLC_HOME || join(casa, '.agy-sdlc') } = {}) {
   // Aspas e barra invertida o shell tira antes de abrir o arquivo.
-  const texto = String(cmd || '').replace(/["'\\]/g, '');
+  // `{a,b}` no lugar de uma pasta inteira do caminho são só duas pastas escritas por extenso; no nome do arquivo, não passa.
+  const texto = String(cmd || '').replace(/["'\\]/g, '').replace(/\/\{([\w-]+)(?:,[\w-]+)+\}(?=\/)/g, '/$1');
   const casas = `(?:~|\\$HOME|\\$\\{HOME\\}|${escapar(casa)})`;
   const pasta = new RegExp(`(?:${casas}/[/.]*\\.agy-sdlc|${escapar(hub)})(?![\\w.-])([^\\s;&|<>()]*)`, 'g');
   for (const m of texto.matchAll(pasta)) {

@@ -18,6 +18,8 @@ import { lerTextoVisao, SECOES } from '../plugin/hub/lib/visao.mjs';
 import { decidir } from '../plugin/hub/lib/policy.mjs';
 import { PAPEIS } from '../plugin/hub/lib/papeis.mjs';
 import { lerJsonl } from '../plugin/hub/lib/util.mjs';
+import { evento } from '../plugin/hub/lib/pipeline.mjs';
+import { hashDoConteudo } from '../plugin/hub/lib/plano.mjs';
 import { comandoDoDono } from '../plugin/hooks/dono.mjs';
 
 const HUB = join(dirname(fileURLToPath(import.meta.url)), '..', 'plugin', 'hub', 'agy-hub.mjs');
@@ -546,6 +548,13 @@ test('hub init: com a fundação aprovada pelo dono a feature abre sem aviso', a
   mkdirSync(join(repo, 'specs', 'feat-z', 'tarefas'), { recursive: true });
   writeFileSync(join(repo, 'specs', 'feat-z', 'SPEC.md'), '# SPEC\n\nZ.\n');
   writeFileSync(join(repo, 'specs', 'feat-z', 'tarefas', 'dev-1.md'), '# dev-1\n\nArquivos seus (só estes): src/z.js\n');
+  assert.match(hub(repo, ['init', 'feat-z']).erro, /falta o plano/, 'com arquitetura aprovada, o arquiteto confere antes');
+  const plano = '<!doctype html><html><body data-slug="feat-z" data-intent="intent/feat-z.md"><h1>Z</h1><div class="phase" data-fase="1" data-status="approved"><ul><li data-id="T1" data-tipo="tarefa" data-dono="dev-1" data-arquivos="src/z.js"><code class="status">[]</code> Z</li><li data-id="A1" data-tipo="aceite" data-prova="tela"><code class="status">[]</code> abrir Z</li></ul></div></body></html>';
+  mkdirSync(join(repo, 'docs', 'planos', 'feat-z'), { recursive: true });
+  writeFileSync(join(repo, 'docs', 'planos', 'feat-z', 'plano.html'), plano);
+  const gerado = hub(repo, ['plano', 'gerar', 'feat-z']);
+  assert.equal(gerado.ok, true, JSON.stringify(gerado));
+  evento(repo, { tipo: 'plano_conferido', slug: 'feat-z', ok: true, plano: hashDoConteudo(plano) });
   const r = hub(repo, ['init', 'feat-z']);
   assert.equal(r.ok, true, JSON.stringify(r));
   assert.equal(r.aviso_fundacao, undefined);

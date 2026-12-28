@@ -14,6 +14,7 @@ import { retomarDemanda } from './retomar.mjs';
 import { arquivosDaSpec, cruzam, fusoDe, lerParada, lerPausa, limitesAtingidos, sobreposicao, tocados, usoDoDia } from './freios.mjs';
 import { adwDoIntent, lerTeam } from './pipeline.mjs';
 import { conferirFundacao } from './fundacao.mjs';
+import { faltaConferencia } from './plano-papeis.mjs';
 import { retomarInfra } from './retomar-infra.mjs';
 import { pendenciaNegacao } from './negacoes.mjs';
 import { ESTAGIOS } from './stages.mjs';
@@ -293,7 +294,9 @@ function proximaParaAbrir(repo, team, lista, laco, opts) {
   for (const i of semPipeline(repo)) {
     if (i.spec !== 'approved' || abrindo.includes(i.slug)) continue;
     if (laco.naoAbre[i.slug]?.hash === hashDoPlano(repo, i.slug)) continue;
-    if (!conferirFundacao(repo, team, adwDoIntent(lerBruto(join(repo, 'intent', `${i.slug}.md`)) ?? '')).ok) continue; // W4: fundação por aprovar é do dono; o init recusaria
+    const adw = adwDoIntent(lerBruto(join(repo, 'intent', `${i.slug}.md`)) ?? '');
+    if (!conferirFundacao(repo, team, adw).ok) continue; // W4: fundação por aprovar é do dono; o init recusaria
+    if (faltaConferencia(repo, i.slug, adw)) continue; // quem pede a conferência ao arquiteto é o orquestrador; feita, o laço abre
     const texto = lerTextoSpec(repo, i.slug);
     const meus = texto === null ? [] : arquivosDaSpec(texto);
     if (!meus.length || !tarefasDe(repo, i.slug).length) continue;
@@ -404,7 +407,7 @@ export function matarArvore(pid) {
 }
 
 const arqAbrir = fileURLToPath(new URL('./abrir-demanda.mjs', import.meta.url));
-const PASSAGEIRO = /parada|pausa|dreno|fundação não aprovada/i; // freio e fundação por aprovar passam (o dono resolve sem mexer no plano); o resto (limite do dia, tarefa faltando, SPEC) vale até o plano mudar
+const PASSAGEIRO = /parada|pausa|dreno|fundação não aprovada|o arquiteto|do arquiteto/i; // freio, fundação por aprovar e conferência do arquiteto passam sem mexer no plano; o resto (limite do dia, tarefa faltando, SPEC) vale até o plano mudar
 
 /**
  * F9: abre uma demanda sem segurar o laço. Reserva a trava do slug (wx, como o iniciarStage; `abrindo: true`) e entrega o

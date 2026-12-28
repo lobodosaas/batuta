@@ -118,7 +118,7 @@ async function fecharTerminaisDoEstudio(repo, slug) {
 
 const comandos = {
   async doctor() {
-    const r = doctor({ fix: !!flags.fix });
+    const r = doctor({ fix: !!flags.fix, repo: typeof flags.repo === 'string' ? flags.repo : process.cwd() });
     saida(r, r.ok ? 0 : 1);
   },
 
@@ -187,6 +187,8 @@ const comandos = {
     const slug = exigirSlug(pos[1]);
     if (flags.rodar && (acao === 'stories' || acao === 'conferir')) {
       // O hub roda o papel (produto ou arquiteto); o orquestrador não faz o trabalho deles nem aciona o agente por fora.
+      const barra = barrarInicio(repo, lerTeam(repo), 'stage'); // parada, pausa e limite do dia valem para todo agente
+      if (barra) return saida({ ok: false, slug, erro: barra }, 1);
       const { rodarStoriesProduto, conferirPlanoRodando } = await import('./lib/plano-papeis.mjs');
       const r = acao === 'stories' ? await rodarStoriesProduto(repo, lerTeam(repo), slug) : await conferirPlanoRodando(repo, lerTeam(repo), slug);
       return saida(r, r.ok ? 0 : 1);

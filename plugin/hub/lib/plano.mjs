@@ -125,6 +125,9 @@ export function hashDoPlano(html) {
   return createHash('sha256').update(neutro, 'utf8').digest('hex').slice(0, 12);
 }
 
+/** Hash do que o arquiteto julga: o do plano sem a marca de aprovação das fases (`data-status`), que o procedimento põe depois da conferência. */
+export const hashDoConteudo = (html) => hashDoPlano(String(html || '').replace(/(\bdata-status\s*=\s*)(?:"[^"]*"|'[^']*')/gi, '$1""'));
+
 const todosItens = (plano) => (plano?.fases || []).flatMap((f) => f.itens || []);
 export function pendenciasDoPlano(plano) {
   return todosItens(plano).filter((i) => i.status !== '[x]' || !i.evid?.length).map((i) => i.id).filter(Boolean);
@@ -151,7 +154,9 @@ export function gerarDoPlano(plano, hash) {
   const tarefasPlano = itensPorTipo(plano, 'tarefa');
   const donos = [...new Set(tarefasPlano.map((t) => t.dono).filter((d) => /^dev-\d+$/.test(d)))].sort((a, b) => Number(a.slice(4)) - Number(b.slice(4)));
   const linha = `<!-- gerado de docs/planos/${plano.slug}/plano.html em ${hash}; não edite -->`;
-  const arquivos = donos.flatMap((dono) => tarefasPlano.filter((t) => t.dono === dono).flatMap((t) => t.arquivos.map((arquivo) => ({ arquivo, dono, texto: t.texto }))));
+  // A tarefa do arquiteto entra na tabela: sem ela a revisão lia a mudança na arquitetura como fora do pedido e reprovava.
+  const naTabela = [...donos, ...(tarefasPlano.some((t) => t.dono === 'arquiteto') ? ['arquiteto'] : [])];
+  const arquivos = naTabela.flatMap((dono) => tarefasPlano.filter((t) => t.dono === dono).flatMap((t) => t.arquivos.map((arquivo) => ({ arquivo, dono, texto: t.texto }))));
   const objetivo = semTituloRepetido(plano.objetivo, 'Objetivo');
   const contrato = semTituloRepetido(plano.contrato, 'Contrato');
   const comportamento = semTituloRepetido(plano.comportamento, 'Comportamento');

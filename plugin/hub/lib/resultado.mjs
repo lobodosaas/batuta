@@ -1,6 +1,7 @@
 // Resultado de um agente: o resultado.json que ele grava na pasta do run ou, se ele não puder gravar (regra do projeto,
 // sandbox), o mesmo JSON num bloco ```json``` da resposta final. Validado pelo papel nos dois caminhos.
 // Recusa explícita de gravar (pt, en, es) não é infra: o hub não repete em laço.
+import { PROVAS } from './stories.mjs';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -56,7 +57,7 @@ function recusaTecnica(papel, r) {
       const id = s && typeof s === 'object' && s.id ? String(s.id) : `#${i + 1}`;
       const aceite = s && typeof s === 'object' ? s.aceite : null;
       if (!ehLista(aceite) || !aceite.length || aceite.some((a) => !a || typeof a !== 'object' || !String(a.id ?? '').trim() || !String(a.criterio ?? '').trim())) return `story ${id} sem criterio verificavel (aceite com id e criterio)`;
-      if (aceite.some((a) => a.prova !== undefined && !['teste', 'tela'].includes(a.prova))) return `story ${id}: prova do aceite deve ser teste ou tela`;
+      if (aceite.some((a) => a.prova !== undefined && !PROVAS.includes(a.prova))) return `story ${id}: prova do aceite deve ser ${PROVAS.join(', ')}`;
     }
   }
   if (papel === 'arquiteto' && r.adrs !== undefined && (!ehLista(r.adrs) || r.adrs.some((a) => typeof a !== 'string'))) return 'campo adrs deve ser uma lista de caminhos';

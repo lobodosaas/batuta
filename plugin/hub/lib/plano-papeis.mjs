@@ -9,7 +9,8 @@ import { evento } from './pipeline.mjs';
 import { lerJsonl } from './util.mjs';
 import { promptConferirPlano, promptStoriesProduto } from './prompts.mjs';
 import { conferirPlano, contextoDoArquiteto } from './arquitetura-lei.mjs';
-import { hashDoPlano, lerPlano } from './plano.mjs';
+import { hashDoConteudo, lerPlano } from './plano.mjs';
+import { PROVAS } from './stories.mjs';
 import { limparTexto } from './revisao.mjs';
 
 const str = (v, max = 400) => limparTexto(String(v ?? ''), max);
@@ -49,14 +50,15 @@ async function rodar(repo, team, slug, { papel, etapa, prompt, escrita = [], exe
   return { ok: true, resultado: r.resultado };
 }
 
-/** Confere o stories.md: existe, não vazio e todo aceite (`- A1 [prova: teste|tela] ...`) declara a forma de prova. Devolve a lista de erros. */
+/** Confere o stories.md: existe, não vazio e todo aceite (`- A1 [prova: teste|tela|regressao] ...`) declara a forma de prova. Devolve a lista de erros. */
 export function errosDoArquivoDeStories(texto) {
   const t = String(texto ?? '');
   if (!t.trim()) return ['o arquivo de stories está vazio'];
   const aceites = t.split(/\r?\n/).filter((l) => /^\s*[-*]\s*A\d+\b/.test(l));
-  if (!aceites.length) return ['nenhum critério de aceite (- A1 [prova: teste|tela] ação -> resultado)'];
-  const sem = aceites.filter((l) => !/\[prova:\s*(teste|tela)\s*\]/i.test(l)).map((l) => /A\d+/.exec(l)[0]);
-  return sem.length ? [`aceite sem forma de prova (teste ou tela): ${sem.join(', ')}`] : [];
+  if (!aceites.length) return [`nenhum critério de aceite (- A1 [prova: ${PROVAS.join('|')}] ação -> resultado)`];
+  const prova = new RegExp(`\\[prova:\\s*(?:${PROVAS.join('|')})\\s*\\]`, 'i');
+  const sem = aceites.filter((l) => !prova.test(l.replace(/ã/gi, 'a'))).map((l) => /A\d+/.exec(l)[0]);
+  return sem.length ? [`aceite sem forma de prova (${PROVAS.join(', ')}): ${sem.join(', ')}`] : [];
 }
 
 /** `plano stories <slug> --rodar`: o produto escreve as stories. Devolve { ok, slug, arquivo, resumo } ou { ok:false, slug, erro }. */
@@ -104,12 +106,20 @@ export async function conferirPlanoRodando(repo, team, slug, { executar } = {}) 
     evento(repo, { tipo: 'plano_conferido', slug, ok: false, erro: r.erro, conflitos: det.conflitos.length });
     return { ok: false, slug, erro: `o arquiteto não conferiu o plano: ${r.erro}`, conflitos: det.conflitos, declara_adr: det.declaraAdr };
   }
+  // Só vale veredito dado, sobre este texto: resposta sem ele, ou plano trocado enquanto o arquiteto lia, não aprova.
+  const hash = hashDoConteudo(html);
+  const falhou = !['aprovado', 'reprovado'].includes(r.resultado.veredito) ? 'o arquiteto não deu veredito (aprovado ou reprovado)'
+    : !existsSync(caminho) || hashDoConteudo(readFileSync(caminho, 'utf8')) !== hash ? 'o plano mudou enquanto o arquiteto conferia' : null;
+  if (falhou) {
+    evento(repo, { tipo: 'plano_conferido', slug, ok: false, erro: falhou, conflitos: det.conflitos.length });
+    return { ok: false, slug, erro: `${falhou}: confira de novo`, conflitos: det.conflitos, declara_adr: det.declaraAdr };
+  }
   const gaps = Array.isArray(r.resultado.gaps) ? r.resultado.gaps : [];
-  const veredito = r.resultado.veredito === 'reprovado' ? 'reprovado' : 'aprovado';
+  const veredito = r.resultado.veredito;
   const doArquiteto = gaps.map(conflitoDoGap);
   if (veredito === 'reprovado' && !doArquiteto.length) doArquiteto.push({ item: 'plano', regra: 'arquitetura do projeto', descricao: str(r.resultado.resumo, 500) || 'o arquiteto reprovou sem apontar o gap' });
   const conflitos = [...det.conflitos, ...doArquiteto];
-  evento(repo, { tipo: 'plano_conferido', slug, ok: !conflitos.length, plano: hashDoPlano(html), veredito, conflitos: conflitos.length, do_arquiteto: doArquiteto.length });
+  evento(repo, { tipo: 'plano_conferido', slug, ok: !conflitos.length, plano: hash, veredito, conflitos: conflitos.length, do_arquiteto: doArquiteto.length });
   return { ok: !conflitos.length, slug, veredito, conflitos, declara_adr: det.declaraAdr, resumo: str(r.resultado.resumo, 600) };
 }
 
@@ -119,12 +129,12 @@ export async function conferirPlanoRodando(repo, team, slug, { executar } = {}) 
  * Devolve o motivo da recusa, ou null.
  */
 export function faltaConferencia(repo, slug, adw) {
+  if (!['feature', 'enxame'].includes(adw) || !contextoDoArquiteto(repo).json.trim()) return null;
   const caminho = join(repo, 'docs', 'planos', slug, 'plano.html');
-  if (!['feature', 'enxame'].includes(adw) || !existsSync(caminho) || !contextoDoArquiteto(repo).json.trim()) return null;
-  const hash = hashDoPlano(readFileSync(caminho, 'utf8'));
-  const ultima = lerJsonl(join(repo, '.agy-sdlc', 'eventos.jsonl')).filter((e) => e.tipo === 'plano_conferido' && e.slug === slug).at(-1);
-  if (ultima?.ok && ultima.plano === hash) return null;
   const como = `rode "plano conferir ${slug} --rodar" (o hub chama o arquiteto) e depois o init`;
+  if (!existsSync(caminho)) return `falta o plano (docs/planos/${slug}/plano.html): neste projeto o arquiteto confere o plano antes da obra. Escreva o plano, rode "plano gerar ${slug}", ${como}`;
+  const ultima = lerJsonl(join(repo, '.agy-sdlc', 'eventos.jsonl')).filter((e) => e.tipo === 'plano_conferido' && e.slug === slug).at(-1);
   if (!ultima) return `o arquiteto ainda não conferiu este plano contra a arquitetura do projeto: ${como}`;
-  return ultima.ok ? `o plano mudou depois da conferência do arquiteto: ${como}` : `o arquiteto não aprovou este plano: resolva os conflitos no plano, ${como}`;
+  if (!ultima.ok) return `o arquiteto não aprovou este plano: resolva os conflitos no plano, ${como}`;
+  return ultima.plano === hashDoConteudo(readFileSync(caminho, 'utf8')) ? null : `o plano mudou depois da conferência do arquiteto: ${como}`;
 }

@@ -167,7 +167,7 @@ function rodarCli(repo, args) {
 const dormir = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 const vivo = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
 
-export const AVISO_ESTAGIO_INICIADO = 'só este estágio foi iniciado; o seguinte precisa de outro hub_stage. Marque hub_despertar e confira hub_status.';
+export const AVISO_ESTAGIO_INICIADO = 'só este estágio foi iniciado; o seguinte precisa de outro hub_stage. O hub te acorda quando ele terminar: encerre o turno. Marque hub_despertar (nota "ver stage <slug>") só como rede de segurança, e confira hub_status ao acordar.';
 
 /** Estágio destacado: o filho segue sozinho, a chamada volta em ~1,5 s. Falha de partida (plano alterado, freio, trava) aparece no retorno. */
 function iniciarEstagio(repo, slug) {
@@ -214,7 +214,7 @@ function planoPeloCanal(repo, slug, acao) {
   let filho;
   try { filho = spawn(process.execPath, [HUB, 'plano', acao, slug, '--rodar', '--repo', repo], { cwd: repo, env: { ...envSemCanal(process.env), AGY_SDLC_ORQ: '1' }, detached: true, stdio: ['ignore', fd, fd], windowsHide: true }); filho.unref(); } finally { closeSync(fd); }
   gravarJson(reg, { pid: filho.pid, acao, inicio: new Date().toISOString() });
-  return ok({ ok: true, slug, acao, iniciado: true, em_segundo_plano: true, aviso: 'marque hub_despertar para +2m, encerre o turno e leia com acao "resultado"' });
+  return ok({ ok: true, slug, acao, iniciado: true, em_segundo_plano: true, aviso: `o hub te acorda quando terminar: encerre o turno e depois leia com acao "resultado". Como rede de segurança, hub_despertar para +10m com a nota "ver plano ${slug}"` });
 }
 
 const ligar = (args, flag, valor) => { if (valor !== undefined && valor !== null && valor !== '') args.push(`--${flag}`, String(valor)); };
@@ -237,6 +237,12 @@ function recusaDeIntentDeFora(repo, slug, novo) {
 
 // ---------------------------------------------------------------- escrita de planejamento (o hub confere o caminho)
 const EXTRA_ESCREVE = ['docs/planos/*/plano.html'];
+/** SPEC gerada do plano.html e demanda ainda não aberta: o plano é a fonte. Depois do init as caixas do plano são do hub, e aí a SPEC aceita ajuste. */
+const specDoPlano = (repo, slug) => {
+  const spec = join(repo, 'specs', slug, 'SPEC.md');
+  return !existsSync(join(repo, 'specs', slug, 'pipeline.json')) && existsSync(spec) && readFileSync(spec, 'utf8').startsWith('<!-- gerado de docs/planos/');
+};
+
 export function escreverPlanejamento(repo, rel, texto, maximo = MAX_TEXTO) {
   if (typeof texto !== 'string') return erro('o conteúdo deve ser texto');
   if (Buffer.byteLength(texto) > maximo) return erro(`conteúdo acima de ${maximo} bytes`);
@@ -361,7 +367,7 @@ export function chamarFerramentaOrquestrador(ctx, nome, args = {}) {
       case 'hub_cronograma': return rodarCli(repo, ['cronograma']);
       case 'hub_controle': { const x = ['controle', a.slug, a.agente, a.acao]; ligar(x, 'texto', a.texto); return rodarCli(repo, x); }
       case 'escrever_intent': { const nega = typeof a.texto === 'string' ? recusaDeIntentDeFora(repo, a.slug, a.texto) : null; return nega ? erro(nega) : escreverPlanejamento(repo, `intent/${a.slug}.md`, a.texto); }
-      case 'escrever_spec': return escreverPlanejamento(repo, `specs/${a.slug}/SPEC.md`, a.texto);
+      case 'escrever_spec': return specDoPlano(repo, a.slug) ? erro(`a SPEC de "${a.slug}" é gerada do plano: mude docs/planos/${a.slug}/plano.html (escrever_plano) e rode hub_plano com acao "gerar". Para aprovar, ponha data-status="approved" em todas as fases do plano; isso não pede outra conferência do arquiteto`) : escreverPlanejamento(repo, `specs/${a.slug}/SPEC.md`, a.texto);
       case 'escrever_tarefa': return Number.isInteger(a.n) && a.n >= 1 ? escreverPlanejamento(repo, `specs/${a.slug}/tarefas/dev-${a.n}.md`, a.texto) : erro('n deve ser inteiro >= 1');
       case 'escrever_orientacao': return escreverPlanejamento(repo, `specs/${a.slug}/orientacao.md`, a.texto);
       case 'escrever_aprovacao': return escreverPlanejamento(repo, `specs/${a.slug}/aprovacao.md`, a.texto, 16384);

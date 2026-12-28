@@ -249,7 +249,7 @@ export function conferirPlano(plano) {
     if (tocados.length) conflitos.push({ item: t.id, regra: 'o dev nunca altera a arquitetura nem as ADRs (docs/arquitetura/**, docs/adr/**)', descricao: `a tarefa ${t.id} (${t.dono}) lista ${tocados.join(', ')}. Mudança de estrutura é tarefa do arquiteto: declare uma ADR (tarefa com dono arquiteto) e tire estes arquivos do dev.` });
   }
   for (const t of doArq) {
-    if (t.arquivos.some(ehDaLei) && !declaraAdr) conflitos.push({ item: t.id, regra: 'a arquitetura só muda por decisão (ADR)', descricao: `a tarefa ${t.id} muda docs/arquitetura/** sem declarar a ADR (tarefa do arquiteto com arquivo em docs/adr/).` });
+    if (t.arquivos.some(ehDaLei) && !declaraAdr) conflitos.push({ item: t.id, regra: 'a arquitetura só muda por decisão (ADR)', descricao: `a tarefa ${t.id} muda docs/arquitetura/** sem declarar a ADR: na tarefa do arquiteto, o data-arquivos traz o arquivo dela por extenso (docs/adr/NNNN-<tema>.md), não só a pasta.` });
   }
   return { ok: !conflitos.length, declaraAdr, conflitos };
 }

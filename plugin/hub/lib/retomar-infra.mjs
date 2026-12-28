@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { alertarRepo } from './alertas.mjs';
 import { sondarSaude } from './ambiente.mjs';
 import { evento, lerTeam } from './pipeline.mjs';
+import { portaDaDemanda } from './porta-app.mjs';
 import { gravarJson } from './util.mjs';
 import { travaOcupada } from './verify-trava.mjs';
 
@@ -21,7 +22,7 @@ function configInfra(team) {
 export async function saudeDe(repo, slug, { buscar = fetch } = {}) {
   const team = lerTeam(repo);
   if (!team.run) return { ok: false, erro: 'team.json sem run' };
-  const port = team.run.port || 8765;
+  const port = portaDaDemanda(repo, slug) || team.run.port || 8765;
   const url = (team.run.health || `http://127.0.0.1:${port}/`).replaceAll('{port}', String(port));
   const r = await sondarSaude(url, { buscar });
   return { ok: r.ok, status: r.status, url, ...(r.erro ? { erro: r.erro } : {}) };

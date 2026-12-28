@@ -63,6 +63,15 @@ export function resolverConta(repo, team, env = process.env) {
   return { configurada: true, ok: faltando.length === 0, usuario, senha, url_login: conta.url_login || null, seed: conta.seed || null, faltando, erros: [] };
 }
 
+/**
+ * Endereços de fora que o navegador do tester alcança além do app (`e2e.origens`, só o dono grava): a API de que o app depende. Só origem
+ * https exata (`https://api.exemplo.com`), sem caminho nem curinga; o resto é ignorado.
+ */
+export function origensDoE2e(team) {
+  const lista = Array.isArray(team?.e2e?.origens) ? team.e2e.origens : [];
+  return lista.filter((o) => { try { const u = new URL(o); return u.protocol === 'https:' && u.origin === o && /^[a-z0-9.-]+$/.test(u.hostname); } catch { return false; } });
+}
+
 /** A conta está pronta para o tester usar? */
 export const contaPronta = (repo, team, env = process.env) => resolverConta(repo, team, env).ok;
 

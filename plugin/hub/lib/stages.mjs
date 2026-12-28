@@ -46,7 +46,8 @@ import { devolverReprovados, marcasDoBuild, marcasDoE2e, marcasDoReview, marcasD
 import { comandoValido, contestaReproducao, devolverAReproducao, DICA_REPRODUCAO, marcarProva, provarCorrecao, provarReproducao, soDocs } from './reproducao.mjs';
 import { objetoSemSegredos, removerArquivoDeSegredos, varrerSegredos } from './segredos.mjs';
 import { comTravaDeVerify, comTravaDeVerifyAsync } from './verify-trava.mjs';
-import { ehPedidoDeLogin, resolverConta } from './e2e-conta.mjs';
+import { ehPedidoDeLogin, origensDoE2e, resolverConta } from './e2e-conta.mjs';
+import { reservarPortaDoApp } from './porta-app.mjs';
 import { execucoesDoTester, MOTIVO_SEM_EXECUCAO } from './evidencia-e2e.mjs';
 import { ARQUIVO_ARQUITETURA, atribuirDonos, checarDiff, contextoDoArquiteto, eventoLeiPulada } from './arquitetura-lei.mjs';
 import { conferirTdd, suiteDeAceite } from './tdd-build.mjs';
@@ -1046,9 +1047,6 @@ export async function e2e(repo, p, team) {
   encerrarProcessosEm(c.integracao); // app de e2e anterior ou servidor esquecido ainda de pé
   let commitTestado = null; // o commit que este e2e testa: lido antes de subir o app, é o que a aprovação grava
   try { commitTestado = head(c.integracao); } catch { /* sem commit legível: a aprovação não é gravada */ }
-  const port = team.run.port || 8765;
-  const cmd = team.run.cmd.replaceAll('{port}', String(port));
-  const url = (team.run.health || `http://127.0.0.1:${port}/`).replaceAll('{port}', String(port));
   // E1: conta de teste (e2e.conta, só nomes de variável). Configurada e sem valor: pedido ao orquestrador, não bloqueio do agente.
   const conta = resolverConta(repo, team);
   if (conta.configurada && !conta.ok) return { resultado: 'erro', pedido_conta: true, motivo: `e2e.conta do team.json não está pronta: ${conta.erros.concat(conta.faltando.length ? [`faltam as variáveis ${conta.faltando.join(', ')} (ambiente ou ${team.e2e?.conta?.env_arquivo || '.env'})`] : []).join('; ')}`, inicio };
@@ -1056,6 +1054,12 @@ export async function e2e(repo, p, team) {
     const s = spawnSync(conta.seed, { cwd: c.integracao, shell: true, encoding: 'utf8', timeout: (team.e2e?.seed_timeout_s || 300) * 1000, windowsHide: true, env: envSemEstudio() });
     evento(repo, { slug: p.slug, tipo: 'e2e_seed', status: s.status === 0 ? 'ok' : 'falhou', codigo: s.status });
   }
+  let reserva;
+  try { reserva = await reservarPortaDoApp(repo, p.slug, team.run); } catch (e) { return { resultado: 'erro', motivo: e.message, inicio }; }
+  const port = reserva.porta;
+  const cmd = team.run.cmd.replaceAll('{port}', String(port));
+  const url = (team.run.health || `http://127.0.0.1:${port}/`).replaceAll('{port}', String(port));
+  const origens = origensPermitidas([url, ...origensDoE2e(team)]);
   const run = novoRun(c, 'e2e', p.tentativa_build);
   const soltosAntes = naoRastreados(c.integracao); // F32: o que já estava solto antes do e2e não é do e2e
   const appDir = runDirDe(c, run, 'app');
@@ -1079,6 +1083,8 @@ export async function e2e(repo, p, team) {
   const arquivoSegredos = join(repo, '.agy-sdlc', 'segredos', `${p.slug}-${run}-tester.txt`);
   try {
     if (!(await esperarHealth(url, team.run.timeout_s || 60))) return { resultado: 'erro', motivo: `app não respondeu em ${url} (cmd: ${cmd})`, inicio };
+    // Saúde ok com o comando morto com erro: quem respondeu é outro programa. (Código 0 é de quem sobe em segundo plano, como o docker.)
+    if (app.exitCode) return { resultado: 'erro', motivo: `app não respondeu em ${url}: o comando terminou com o código ${app.exitCode}, e outro programa atende nesse endereço (cmd: ${cmd})`, inicio };
     estudio = await urlDoEstudio(c.integracao, port, subiuEm); // D-10: o Estúdio como app do e2e só abre com o token
     sentinela = sentinelaDoApp({ url, intervaloS: team.infra?.sentinela_s || 10, arquivo: join(appDir, 'app.jsonl') });
     const tarefas = lerTarefas(repo, p.slug);
@@ -1091,7 +1097,7 @@ export async function e2e(repo, p, team) {
     const delta = deltaDoE2e(p, team, plano, fase);
     const montarPrompt = ({ c: cc, runDir, resultado }, notaQueda = '') => promptTester({ slug: p.slug, repo, wt: cc.integracao, spec: cc.spec, url: estudio?.url || url, criterios: criteriosDoPrompt, tarefas, licoes: licoesDaDemanda(repo, p.slug, team), resultado, orientacao, tmp: join(runDir, 'tmp'), notaQueda, delta, conta: conta.ok ? conta : null });
     let a = await agenteUnico(repo, p, team, 'tester', (o) => montarPrompt(o),
-      { run, escrita: [tmp], origens: origensPermitidas([url]), segredos: segredosDoE2e(), arquivoSegredos, aoTerminar: (runDir) => guardarPlaywright(c.integracao, runDir, segredosVarridos()) });
+      { run, escrita: [tmp], origens, segredos: segredosDoE2e(), arquivoSegredos, aoTerminar: (runDir) => guardarPlaywright(c.integracao, runDir, segredosVarridos()) });
     a = ocultarSegredos(a);
     if (!a.r && a.resultado === 'erro' && a.resultado_agente?.status === 'bloqueado' && ehPedidoDeLogin(`${a.resultado_agente.bloqueio || ''} ${a.resultado_agente.resumo || ''} ${a.motivo || ''}`)) return { ...a, pedido_conta: true };
     if (!a.r) return a;
@@ -1104,7 +1110,7 @@ export async function e2e(repo, p, team) {
     if (voltou) {
       const hora = new Date(sentinela.primeiraQueda() || Date.now()).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
       a = await agenteUnico(repo, p, team, 'tester', (o) => montarPrompt(o, `O app caiu às ${hora} e voltou; refaça os critérios depois desse horário.`),
-        { run, escrita: [tmp], origens: origensPermitidas([url]), segredos: segredosDoE2e(), arquivoSegredos, aoTerminar: (runDir) => guardarPlaywright(c.integracao, runDir, segredosVarridos()) });
+        { run, escrita: [tmp], origens, segredos: segredosDoE2e(), arquivoSegredos, aoTerminar: (runDir) => guardarPlaywright(c.integracao, runDir, segredosVarridos()) });
       a = ocultarSegredos(a);
       if (!a.r) return a;
     }
@@ -1132,6 +1138,7 @@ export async function e2e(repo, p, team) {
     appLog.end();
     matarArvore(app);
     encerrarProcessosEm(c.integracao); // filhos do app (next dev) que sobrevivem ao shell
+    reserva.soltar();
     // Sobra (agente que nem rodou até o fim): vai para o último run do e2e.
     if (existsSync(join(c.integracao, '.playwright-mcp'))) {
       const ultimo = readdirSync(c.runs).filter((d) => d.startsWith(`e2e-${p.tentativa_build}`)).sort().pop();

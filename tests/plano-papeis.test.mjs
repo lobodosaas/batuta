@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { conferirPlanoRodando, errosDoArquivoDeStories, rodarStoriesProduto } from '../plugin/hub/lib/plano-papeis.mjs';
+import { conferirPlanoRodando, errosDoArquivoDeStories, faltaConferencia, rodarStoriesProduto } from '../plugin/hub/lib/plano-papeis.mjs';
 import { decidir } from '../plugin/hub/lib/policy.mjs';
 import { lerJsonl } from '../plugin/hub/lib/util.mjs';
 
@@ -137,4 +137,20 @@ test('errosDoArquivoDeStories: vazio, sem aceite e aceite sem prova', () => {
   assert.match(errosDoArquivoDeStories('')[0], /vazio/);
   assert.match(errosDoArquivoDeStories('## S1\nnada')[0], /nenhum critério/);
   assert.match(errosDoArquivoDeStories('- A1 [prova: teste] a -> b\n- A2 c -> d')[0], /A2/);
+});
+
+// Visto na demanda media-lista do projeto de teste: o orquestrador chamou produto e qualidade e pulou o arquiteto.
+test('init: função nova só abre com este plano conferido pelo arquiteto', async () => {
+  const repo = repoCom({ arquitetura: true });
+  const arquiteto = (veredito, gaps = []) => falso(() => ({ ok: true, resultado: { status: 'ok', veredito, gaps, resumo: 'r' } }));
+  assert.match(faltaConferencia(repo, 'cad', 'feature'), /ainda não conferiu.*plano conferir cad --rodar/);
+  assert.match(faltaConferencia(repo, 'cad', 'enxame'), /ainda não conferiu/);
+  assert.equal(faltaConferencia(repo, 'cad', 'bug'), null, 'bug, hotfix e docs não esperam');
+  await conferirPlanoRodando(repo, {}, 'cad', arquiteto('reprovado', [{ descricao: 'camada errada' }]));
+  assert.match(faltaConferencia(repo, 'cad', 'feature'), /não aprovou/);
+  await conferirPlanoRodando(repo, {}, 'cad', arquiteto('aprovado'));
+  assert.equal(faltaConferencia(repo, 'cad', 'feature'), null);
+  writeFileSync(join(repo, 'docs', 'planos', 'cad', 'plano.html'), plano('src/b.mjs'));
+  assert.match(faltaConferencia(repo, 'cad', 'feature'), /mudou depois/);
+  assert.equal(faltaConferencia(repoCom(), 'cad', 'feature'), null, 'projeto sem arquitetura.json segue como era');
 });

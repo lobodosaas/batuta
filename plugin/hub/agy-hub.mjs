@@ -297,6 +297,9 @@ const comandos = {
       const semQualidade = faltaQualidadeParaAceite(planoStories, adw, team);
       if (semQualidade) { evento(repo, { slug, tipo: 'config_faltando', chave: 'qualidade.cmd', motivo: semQualidade.slice(0, 400) }); return saida({ ok: false, slug, config: true, erro: semQualidade }, 1); }
     }
+    const { faltaConferencia } = await import('./lib/plano-papeis.mjs');
+    const semArquiteto = faltaConferencia(repo, slug, adw);
+    if (semArquiteto) return saida({ ok: false, slug, erro: semArquiteto }, 1);
     // Freios: parada geral, pausa e limites do dia barram demanda nova.
     const barra = barrarInicio(repo, team, 'init');
     if (barra) return saida({ ok: false, slug, erro: barra }, 1);

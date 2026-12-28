@@ -7,6 +7,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { executar, lerLaco, marcarOcioso, OCIOSO_MAX, passo, registrarEntrega } from '../plugin/hub/lib/laco.mjs';
 import { pendencias } from '../plugin/hub/lib/ausente.mjs';
+import { gravarModoAutonomia } from '../plugin/hub/lib/autonomia.mjs';
+import { gates } from '../plugin/hub/lib/entrega.mjs';
 import { aprovadoPeloDono } from '../plugin/hub/lib/aprovacao.mjs';
 import { lerTeam, transicionar } from '../plugin/hub/lib/pipeline.mjs';
 import { pausar } from '../plugin/hub/lib/freios.mjs';
@@ -107,6 +109,28 @@ test('A14: concluída na base dev é entregue pelo laço; main, área protegida,
   // freio: pausa bloqueia
   pausar(repo, { tipo: 'bloqueios', motivo: 'x', escopo: 'entregas' }, AGORA);
   assert.deepEqual(acoes(repo).map((x) => [x.slug, x.acao]), [['a', 'nada']]);
+});
+
+test('main só é entregue sem o dono quando ele libera: gates, laço e pendências concordam', () => {
+  const p = { slug: 'principal', estado: 'concluido', estagios: [], historico: [] };
+  const barra = (team) => gates(p, { base: 'main', plano: true, team }).filter((f) => /main\/master/.test(f)).length;
+  const liberado = { modo: 'escura', main: true };
+  assert.deepEqual([barra({ autonomia: 'escura' }), barra({ autonomia: { modo: 'escura' } }), barra({ autonomia: { modo: 'escura', main: 'sim' } }), barra({ autonomia: liberado })], [1, 1, 1, 0]);
+  for (const [autonomia, esperado] of [['escura', []], [liberado, [['principal', 'entregar']]]]) {
+    const repo = repoNovo({ autonomia });
+    demanda(repo, 'principal', concluida({ base: 'main' }));
+    assert.deepEqual(acoes(repo).map((x) => [x.slug, x.acao]), esperado);
+    assert.equal(pendencias(repo, null, { plano: true }).some((i) => /entregar/.test(i.instrucao)), esperado.length > 0);
+  }
+  // Só o dono liga e desliga, e trocar o modo não mexe na liberação.
+  const repo = repoNovo({ autonomia: 'plano' }); const arq = join(repo, '.agy-sdlc', 'team.json');
+  const ler = () => JSON.parse(readFileSync(arq, 'utf8'));
+  gravarModoAutonomia(repo, 'escura', ler(), { main: true });
+  assert.deepEqual(ler().autonomia, { modo: 'escura', main: true });
+  gravarModoAutonomia(repo, 'plano', ler());
+  assert.deepEqual(ler().autonomia, { modo: 'plano', main: true });
+  gravarModoAutonomia(repo, 'escura', ler(), { main: false });
+  assert.equal(ler().autonomia.main, false);
 });
 
 test('A14: duas entregas sem sucesso acordam o orquestrador; no modo plano o laço não entrega', () => {

@@ -327,7 +327,7 @@ const comandos = {
     const branch = `feat/${slug}`;
     // F23: o planejamento (intent, SPEC, tarefas, orientação) entra na base antes da branch, senão fica não rastreado nela e o merge da entrega falha.
     const gitignoreNaBase = gitignoreAtualizado ? commitarIgnorados(repo, base) : { status: 'nada' };
-    commitarDecisoes(repo, base); // a branch nasce com as decisões: na entrega por PR elas vão junto
+    commitarDecisoes(repo, base, team); // a branch nasce com as decisões: na entrega por PR elas vão junto
     const planejamentoNaBase = commitarPlanejamentoNaBase(repo, slug, base);
     garantirWorktree(repo, c.integracao, branch, base);
     const prep = await prepararWorktree(repo, c.integracao, team);
@@ -825,9 +825,11 @@ const comandos = {
     if (pos.length) throw new Error(`autonomia não aceita argumento posicional ("${pos.join(' ')}"): use autonomia --status, autonomia --parar --motivo "..." ou autonomia --modo plano|manual`);
     const arqTeam = join(repo, '.agy-sdlc', 'team.json');
     const team = lerJson(arqTeam);
+    if (!flags.modo && (flags['permitir-main'] || flags['sem-main'])) throw new Error('use com --modo: autonomia --modo escura --permitir-main');
     if (flags.modo) {
       const { gravarModoAutonomia } = await import('./lib/autonomia.mjs');
-      return saida({ ok: true, autonomia: gravarModoAutonomia(repo, flags.modo, team) });
+      const main = flags['permitir-main'] ? true : flags['sem-main'] ? false : null;
+      return saida({ ok: true, autonomia: gravarModoAutonomia(repo, flags.modo, team, { main }), main: lerTeam(repo).autonomia?.main === true });
     }
     registrarJaNaBase(repo);
     const a = lerAutonomia(repo);
@@ -901,7 +903,7 @@ const comandos = {
       revisarLimites(repo, team);
       const pausa = flags.confirmado ? null : lerPausa(repo);
       const parada = flags.confirmado ? null : lerParada(repo);
-      const falhas = gates(p, { base, ausente, confirmado: !!flags.confirmado, plano, commits, protegidos, pausa, parada });
+      const falhas = gates(p, { base, ausente, team, confirmado: !!flags.confirmado, plano, commits, protegidos, pausa, parada });
       if ((protegidos === null || protegidos.length) && !flags.confirmado) {
         const { alertarRepo } = await import('./lib/alertas.mjs');
         await alertarRepo(repo, 'protegido', protegidos ? `${slug} toca ${protegidos.slice(0, 8).join(', ')}` : `não consegui conferir as áreas protegidas de ${slug} (git)`, slug);
@@ -970,7 +972,7 @@ const comandos = {
       if (pontaDe(repo, p) !== conferido) return await devolver([mudou]);
       // O que a demanda mudou, antes do merge (depois, base...ponta fica vazio): o verify da base usa para a regra de carga.
       const tocados = arquivosDaEntrega(repo, base, conferido);
-      const r = mergear(repo, p, base, conferido, team);
+      const r = mergear(repo, p, base, conferido, team, { confirmado: !!flags.confirmado });
       delete p.espera_dono;
       p.entrega = { ...(p.entrega || {}), quando: agora(), via: r.via, pr: r.pr, commit: r.commit, base, por: flags.confirmado ? 'dono' : ausente?.merge ? 'modo ausente' : 'plano aprovado', ...(r.aviso_remoto ? { aviso_remoto: r.aviso_remoto } : {}), ...(protegidos?.length ? { protegidos: protegidos.slice(0, 20) } : {}) };
       p.atualizado = agora();

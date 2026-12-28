@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ehSpecAprovada, foraDeDocs, git, head } from './git.mjs';
-import { PROTEGIDAS } from './ausente.mjs';
+import { PROTEGIDAS, soDoDono } from './autonomia.mjs';
 import { raizWorktrees } from './worktrees.mjs';
 import { exigirDono } from './dono-sessao.mjs';
 import { mascarar } from './mascarar.mjs';
@@ -48,7 +48,7 @@ export const TOCA_PROTEGIDO = 'toca área protegida: só o dono entrega';
  * `protegidos`: arquivos protegidos que a demanda toca (freios.mjs; null = não deu para conferir, barra); `pausa`: pausa do hub
  * em vigor; `parada`: parada geral (dreno, imediata ou parado). Os três só o dono passa.
  */
-export function gates(p, { base, ausente, confirmado, plano = false, commits = null, protegidos = [], pausa = null, parada = null }) {
+export function gates(p, { base, ausente, confirmado, plano = false, team = null, commits = null, protegidos = [], pausa = null, parada = null }) {
   if (confirmado) exigirDono('entregar com --confirmado');
   const falhas = [];
   if (p.estado !== 'concluido') falhas.push(`demanda não está concluída (estado: ${p.estado})`);
@@ -66,7 +66,7 @@ export function gates(p, { base, ausente, confirmado, plano = false, commits = n
     const s = p.slug || '<slug>';
     falhas.push(`sem autorização: SPEC não aprovada. A entrega passa sem o dono quando specs/${s}/SPEC.md tem a linha "Status: approved" no cabeçalho, ou quando docs/planos/${s}/plano.html tem todas as fases com data-status="approved" e o hash registrado pelo hub (init, marca ou "plano gerar") intacto, e a autonomia do time não é manual. Saídas: o dono entrega com --confirmado; ou corrija a marca que falta (sem editar o plano.html à mão) e rode entregar de novo; ou ligue o modo ausente com merge`);
   }
-  if (PROTEGIDAS.includes(base) && !(confirmado || ausente?.permitir_main)) falhas.push(`a base é ${base}: merge automático nunca vai para main/master`);
+  if (soDoDono(team, base) && !(confirmado || ausente?.permitir_main)) falhas.push(`a base é ${base}: merge automático não vai para main/master sem o dono liberar (autonomia --modo escura --permitir-main, no terminal dele)`);
   if (protegidos === null && !confirmado) falhas.push(`${TOCA_PROTEGIDO}: não consegui conferir as áreas protegidas (git falhou ao comparar ${p.branch} com ${base})`);
   if (protegidos?.length && !confirmado) falhas.push(`${TOCA_PROTEGIDO} (${protegidos.slice(0, 8).join(', ')}${protegidos.length > 8 ? ` e mais ${protegidos.length - 8}` : ''})`);
   if (parada && !confirmado) falhas.push(`parada geral (${parada.modo}): só o dono entrega (--confirmado) ou retoma (agy-hub retomar)`);
@@ -148,12 +148,15 @@ export function avisoDeOrigem(repo, team = null) {
 }
 
 /** Faz o merge do commit `sha` (o conferido pelos gates). Devolve { via, pr?, commit }. Lança erro com motivo claro se não der. */
-export function mergear(repo, p, base, sha, team = null) {
+export function mergear(repo, p, base, sha, team = null, { confirmado = false } = {}) {
   const remoto = git(repo, ['remote', 'get-url', 'origin'], { permitirFalha: true });
   let avisoRemoto = null;
   let permitido = null;
-  if (remoto && /github\.com/i.test(remoto) && temGh()) {
-    permitido = conferirRemoto(repo, team);
+  const noGithub = !!remoto && /github\.com/i.test(remoto);
+  if (noGithub && temGh()) permitido = conferirRemoto(repo, team);
+  // Sem o dono, main só recebe por PR: gh fora do ar ou remoto recusado não vira merge direto na cópia local.
+  if (noGithub && !permitido?.ok && !confirmado && PROTEGIDAS.includes(base)) throw new Error(`a base ${base} só recebe por PR, e a PR não dá para abrir: ${permitido?.motivo || 'o gh não está instalado'}`);
+  if (permitido) {
     if (!permitido.ok) {
       avisoRemoto = `entrega local, sem push nem PR: ${permitido.motivo}`;
       try { evento(repo, { slug: p.slug, tipo: 'remoto_nao_permitido', motivo: permitido.motivo, remoto: permitido.repo || null }); } catch { /* sem registro */ }
@@ -201,7 +204,7 @@ export function mergear(repo, p, base, sha, team = null) {
     // Planejamento editado na base não é "sujeira": o baseLimpa o ignora e o hub só o move (aplicar) depois de a base passar por
     // ele, para a recusa por outro arquivo sujo não deixar o planejamento do orquestrador mexido.
     unirHistorico(repo);
-    const decisoes = commitarDecisoes(onde, base);
+    const decisoes = commitarDecisoes(onde, base, team);
     if (decisoes) evento(repo, { slug: p.slug, tipo: 'decisoes_na_base', base, commit: decisoes });
     const plan = soltosDoPlanejamento(repo, onde, base, p.slug, sha);
     baseLimpa(repo, onde, base, p.slug, plan.tratados);

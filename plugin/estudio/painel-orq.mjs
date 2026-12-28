@@ -2,7 +2,8 @@
 // agentes mandaram e as decisões registradas. Só lê arquivos do projeto; nada aqui muda estado.
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { demandas, lerAusente, modoAutonomia, pendencias, PROTEGIDAS } from '../hub/lib/ausente.mjs';
+import { demandas, lerAusente, modoAutonomia, pendencias } from '../hub/lib/ausente.mjs';
+import { soDoDono } from '../hub/lib/autonomia.mjs';
 import { listarAlertas } from '../hub/lib/alertas.mjs';
 import { lerTeam } from '../hub/lib/pipeline.mjs';
 import { protegidosDaBranch } from '../hub/lib/freios.mjs';
@@ -43,7 +44,7 @@ export function suaVez(repo, lista = demandas(repo)) {
   }
   for (const d of lista) {
     if (d.estado !== 'concluido' || d.entrega) continue;
-    if (PROTEGIDAS.includes(d.base)) { itens.push({ slug: d.slug, tipo: 'entrega-protegida', base: d.base }); continue; }
+    if (soDoDono(lerTeam(repo), d.base)) { itens.push({ slug: d.slug, tipo: 'entrega-protegida', base: d.base }); continue; }
     // Área protegida (freios): a entrega também é do dono.
     let area = null;
     try { area = protegidosDaBranch(repo, d.base, d.branch || `feat/${d.slug}`, lerTeam(repo)); } catch { area = null; }

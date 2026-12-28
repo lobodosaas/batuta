@@ -69,7 +69,7 @@ const reason = plano
   ? `[agy-sdlc · autonomia do plano] O dono aprovou a SPEC: isso autoriza conduzir o plano inteiro. Não pergunte se pode prosseguir e não espere confirmação entre etapas; siga e mande no máximo uma linha de progresso.
 Ainda falta:
 ${passos}
-Regras: nada sai sem revisão; merge só por "entregar" (o hub confere os gates e nunca vai para main/master); nunca push forçado, nunca apagar dados.
+Regras: nada sai sem revisão; merge só por "entregar" (o hub confere os gates, e main/master só com a liberação do dono); nunca push forçado, nunca apagar dados.
 Escale só pela lista fechada (credencial, acesso, cota, regra de negócio ambígua, escopo novo, esgotado depois de replanejar): uma mensagem consolidada e node "${hub}" autonomia --parar --motivo "<por quê>".`
   : `[agy-sdlc · modo ausente desde ${aus.desde}] O dono não está na tela e autorizou você a seguir sozinho. Não pare e não pergunte: decida pelo caminho seguro e registre a decisão em docs/decisions.md.
 Ainda falta:

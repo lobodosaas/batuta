@@ -307,6 +307,7 @@ export function alvosDeEscrita(comando, cwd = process.cwd(), { comCrus = false }
       if (nome === 'unzip') { alvo(valorDa(args, /^-d$/) ?? '.'); return; }
       if (nome === 'expand-archive') { alvo(valorDa(args, /^-destinationpath$/i) ?? '.'); return; }
       if (nome === 'find') {
+        if (args.some((x) => /^-[^\s]*\{|^\{/.test(x))) return nega('chave que pode virar uma ação do find'); // `-{delete,print}`
         if (args.includes('-delete')) return nega('find -delete apaga o que casar');
         for (let k = 0; k < args.length; k++) {
           if (/^-(?:exec|execdir|ok|okdir)$/.test(args[k])) { const fim = args.findIndex((a, j) => j > k && (a === '+' || a === ';')); verbo(args.slice(k + 1, fim < 0 ? undefined : fim)); }

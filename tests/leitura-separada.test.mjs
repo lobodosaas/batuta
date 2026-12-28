@@ -56,6 +56,7 @@ test('o que grava, ou o que não dá para provar que só lê, segue negado', () 
 "rg \\' --pre=./x.sh \\' .agy-sdlc/team.json",
     // Chave que vira opção.
     'find .agy-sdlc/runs -{delete,print}', 'find .agy-sdlc/runs {-delete,-print}', 'git diff --{output=VISION.md,stat} VISION.md', 'rg --{pre=./x.sh,hidden} a .agy-sdlc/team.json', 'rg {--pre=./x.sh,a} .agy-sdlc/team.json',
+    'echo x > VISIO{N,X}.md', 'ls; echo x > .agy-sdl{c,x}/a', 'x/cd .agy-sdlc; ls', 'find .agy-sdlc/runs -name $A -{delete,print}',
     './git status VISION.md', 'docs/git diff .agy-sdlc/team.json', '/bin/../tmp/cat VISION.md', '/usr/bin/../../tmp/git diff VISION.md', 'git grep -nO./x.sh a VISION.md', 'git grep --open-files-in-pag=./x.sh a VISION.md', 'git grep --op=./x.sh a VISION.md',
     'ls .agy-sdlc/team.json | xargs -I cat ./x.sh cat', 'ls .agy-sdlc/team.json | xargs -I cat node -e "1" cat', 'echo .agy-sdlc/team.json |\nxargs -I cat node -e "1" cat', 'docs/cat .agy-sdlc/team.json', './grep a VISION.md',
   ]) assert.notEqual(comandoDoDono(c), null, c);
@@ -66,7 +67,7 @@ test('emPartes: corta onde uma parte acaba, leva o cd junto e mantém o cano int
   assert.deepEqual(p('ls; cat a | head && rm x'), ['ls', 'cat a | head', 'rm x']); assert.deepEqual(p('cd a && ls; cat b'), ['cd a', 'cd a && ls', 'cd a && cat b']);
   assert.deepEqual(p('a 2>&1; b &> c & d'), ['a 2>&1', 'b &> c', 'd']); assert.deepEqual(p('until ! a; do sleep 5; done; c'), ['a', 'sleep 5', 'c']);
   assert.deepEqual(p('grep "\\"x;y\\"" f; ls'), ['grep "\\"x;y\\"" f', 'ls']); assert.deepEqual(p('"$ANDROID_HOME/x" a; ls'), ['"$ANDROID_HOME/x" a', 'ls']); assert.deepEqual(p('a ||\nb'), ['a', 'b']);
-  for (const c of ['ls |\nxargs x', 'ls |& x', 'X=1; b', 'X=intent/x b; c', 'export A=1; b', 'e"x"port A=1; b', '\\export A; b', 'alias a=b; a', 'a() { b; }; a', 'source x; b', 'read x; b', 'printf -v x a; b', 'for f in a; do b $f; done', 'while a; do b; done | c', 'while a; do b; done < c', 'a | if b; then c; fi', 'a | while b; do c; done', 'a |& until b; do c; done', 'a | ! b; c',
+  for (const c of ['ls |\nxargs x', 'ls |& x', 'X=1; b', 'X=intent/x b; c', 'export A=1; b', 'e"x"port A=1; b', '\\export A; b', 'alias a=b; a', 'a() { b; }; a', 'source x; b', 'read x; b', 'printf -v x a; b', 'for f in a; do b $f; done', 'while a; do b; done | c', 'while a; do b; done < c', 'a | if b; then c; fi', 'a | while b; do c; done', 'a |& until b; do c; done', 'a | ! b; c', 'if a; then b; fi|xargs c; d', 'while a; do b; done>f; c', 'while a; do b; done|c', 'export>f A=1; b', '>f export A=1; b', '2>f cd x; b', 'cd>f x; b', 'a || cd x; b', 'if a; then cd x; fi; b', 'echo a | read FILE; b "$FILE"', 'a | source x; b', 'a {b,c}; d', 'a -{b,c}; d', 'a x{b,c}/d; e', 'a > VISIO{N,X}.md; b', 'a "$HOME"{b,c}; d',
     'echo "$_"; b', 'echo $x; b', 'echo "$BASH_EXECUTION_STRING"; b', 'echo $(a); b', 'echo `a`; b', '(a; b)', '{ a; b; }', 'a # x; b', "a '; b", 'a "; b', 'cat <<E\n;\nE\nb', 'a <(b); c', 'cd - ; b', 'cd; b', 'pushd a; b', 'git config a b; c', 'git -c a=b d; c', '$X a; b', 'eval a; b', '. a; b', 'r* a; b']) assert.deepEqual(p(c), [c], c);
 });
 
@@ -80,6 +81,7 @@ test('dividir não libera nada novo: cada parte do que passa também passa sozin
   const nega = (cmd) => shellDoOrquestrador({ cmd, raiz, cwd: raiz, sempre: true });
   for (const c of ['cd specs/x; cat pipeline.json; rm *.json', 'cat intent/x.md; cp a.md intent/x.md', 'ls; cp a.md src/x.ts', 'ls; git push', 'ls; echo a > src/x.ts', 'cd src && echo a > x.ts; ls', 'ls; cat docs/a.md > VISION.md', 'ls; rm -rf .agy-sdlc/runs', 'cd .agy-sdlc; rm parada.json', 'ls; cat .agy-sdlc/estudio-servidor.json',
     "echo 'echo a > src/x.ts' | if true; then bash; fi", "echo 'echo a > src/x.ts' | while true; do bash; done", 'find .agy-sdlc -{delete,print}; ls',
+    'find src -{delete,print}', 'find src {-delete,-print}',
     'ls; gh pr merge 3', 'ls && tee src/a.ts < b', "ls; python3 -c \"open('src/a.ts','w')\"", 'cat ~/.agy-sdlc/{portal,x}.json; ls', "cat <<cat\n'\ncat\n./x.sh .agy-sdlc/team.json\ncat <<cat\n'\ncat"]) assert.notEqual(nega(c), null, c);
   for (const c of ['ls; echo a > docs/a.md', 'P="/a/b"; ls', 'cd docs && echo a > x.md; ls', 'grep -rn motor docs --include=*.md; ls "$HOME/x"']) assert.equal(nega(c), null, c);
 });

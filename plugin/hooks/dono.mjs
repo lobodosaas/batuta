@@ -11,7 +11,7 @@
 //   e o hub em posição de comando (lista de permitidos), sem envelope (-c, iex, crase, $(...), [Tipo]::...).
 // O dono usa o Estúdio (painel Freios) e o portal, por HTTP, ou o próprio terminal: hook só vale dentro da sessão do Claude.
 // Não é sandbox: barra o caminho óbvio, e o que escapar (um script que grava o arquivo) fica no registro de eventos.
-import { CHAVE, emPartes, neutralizar } from './partes.mjs';
+import { emPartes, neutralizar } from './partes.mjs';
 import { leituraAmplaDoHub } from '../hub/lib/pasta-do-hub.mjs';
 import { normalizarShell } from '../hub/lib/shell-literal.mjs';
 import { donoNoHub, indirecaoNoHub } from './indirecao.mjs';
@@ -116,9 +116,7 @@ const doSistema = (c) => /^([^\\/]+|(\/usr)?\/bin\/[^\\/]+|[a-z]:[\\/]windows[\\
 const semOpcaoPerigosa = new Set(['cat', 'ls', 'head', 'tail', 'wc', 'cut', 'echo', 'grep', 'jq']);
 // find só lista, sem as ações que executam, apagam ou gravam.
 const findLista = (c) => c.nome === 'find' && !c.t.some((x) => /^-(exec|ok|delete|fprint|fls)/.test(semAspas(x)));
-// Chave numa opção, ou no começo da palavra, pode virar uma opção que grava ou executa.
-const semOpcaoEmChave = (c) => !c.t.some((x) => x.startsWith(CHAVE) || (x.startsWith('-') && x.includes(CHAVE)));
-const leitor = (c) => doSistema(c) && semOpcaoEmChave(c) && (!c.xargs || semOpcaoPerigosa.has(c.nome)) && (sedMostra(c) || findLista(c) || (LEITORES.has(c.nome) && !(INERTES.has(c.nome) && c.t.length > 1) && !(c.nome === 'rg' && c.t.some((x) => /^--(pre(-glob)?|hostname-bin)(=|$)/i.test(semAspas(x))))));
+const leitor = (c) => doSistema(c) && (!c.xargs || semOpcaoPerigosa.has(c.nome)) && (sedMostra(c) || findLista(c) || (LEITORES.has(c.nome) && !(INERTES.has(c.nome) && c.t.length > 1) && !(c.nome === 'rg' && c.t.some((x) => /^--(pre(-glob)?|hostname-bin)(=|$)/i.test(semAspas(x))))));
 /**
  * git que só lê (diff, log, show, status, grep), sem opção que grava (--output) ou executa (-c, --config-env,
  * --exec-path, --ext-diff, --textconv; no grep, -O/--open-files-in-pager abre um programa). Os que reescrevem
@@ -126,7 +124,7 @@ const leitor = (c) => doSistema(c) && semOpcaoEmChave(c) && (!c.xargs || semOpca
  */
 const GIT_LE = new Set(['diff', 'log', 'show', 'status', 'grep', 'ls-files', 'check-ignore', 'blame']);
 function gitLeitor(c) {
-  if (c.nome !== 'git' || c.xargs || !doSistema(c) || !semOpcaoEmChave(c)) return false;
+  if (c.nome !== 'git' || c.xargs || !doSistema(c)) return false;
   const t = c.t.map(semAspas);
   if (t.some((x) => /^-c/.test(x) || /^--(conf|exec|out|ext|textc|op)/i.test(x) || /^-[^-]*O/.test(x))) return false;
   for (let i = 1; i < t.length; i++) {
@@ -138,6 +136,7 @@ function gitLeitor(c) {
   return false;
 }
 const NAVEGA = new Set(['cd', 'pushd', 'popd', 'set-location', 'sl', 'chdir']);
+const navega = (c) => NAVEGA.has(String(c.t[0]).toLowerCase()); // `x/cd` é um programa, não o cd do shell
 /**
  * O hub: `node <caminho>/agy-hub.mjs <sub>` (o caminho logo depois do node, sem opção do node nem outro script antes)
  * ou `agy-hub <sub>`. O atalho HUB das instruções é o caminho do hub escrito por
@@ -389,7 +388,7 @@ function regrasDoDono(comando, { pastasWt = [], cwdRel = '' } = {}) {
     const soLeAusente = ms.length > 0 && ms.every((m) => m[1].toLowerCase() === 'ausente')
       && !verbosEmComando(cmd).length && !redirecionaPara(cmd).length
       && !ENVELOPES.some(([re]) => re.test(lido)) && !comVariavel(lido)
-      && comandosEmPosicao(lido).every((c) => leitor(c) || gitLeitor(c) || NAVEGA.has(c.nome) || ehHub(c));
+      && comandosEmPosicao(lido).every((c) => leitor(c) || gitLeitor(c) || navega(c) || ehHub(c));
     if (!soLeAusente) return 'pausa.json, parada.json e ausente.json são do hub e do dono: leia com `HUB freios` ou `HUB ausente --status`; só o dono retoma (Estúdio → Freios).';
   }
   // team-origem.json (D4) pelo nome, sem precisar citar a pasta (`find . -name ... -delete`, `gci -r ... | ri`,
@@ -401,7 +400,7 @@ function regrasDoDono(comando, { pastasWt = [], cwdRel = '' } = {}) {
   }
   if (ARQ_HUB_SPECS.test(cmd) || ARQ_HUB_SPECS.test(cmd.replace(/["'`+\s]/g, ''))) {
     const envelope = ENVELOPES.find(([re]) => re.test(lido));
-    const estranho = comandosEmPosicao(lido).find((c) => !leitor(c) && !gitLeitor(c) && !NAVEGA.has(c.nome) && !ehHub(c));
+    const estranho = comandosEmPosicao(lido).find((c) => !leitor(c) && !gitLeitor(c) && !navega(c) && !ehHub(c));
     if (envelope || estranho || alvos.some((a) => ARQ_HUB_SPECS.test(a)) || comVariavel(lido)) return 'pipeline.json, revisao.json e rubrica-revisao.md são do hub (estado da demanda, checklist e teto da revisão): pelo shell, só se leem (cat, type, Get-Content, jq).';
   }
   const pastaSpecs = pastaDaDemanda(cmd);
@@ -419,7 +418,7 @@ function regrasDoDono(comando, { pastasWt = [], cwdRel = '' } = {}) {
   if (/\/api\/mcps\b/i.test(rota) || mexeNoCadastroMcp(cmd)) return MSG_CADASTRO_MCP;
   if (ARQ_CADASTRO_MCP.test(cmd) || ARQ_CADASTRO_MCP.test(normalizarShell(cmd)) || ARQ_CADASTRO_MCP.test(cmd.replace(/["'`+\s]/g, ''))) {
     const envelope = ENVELOPES.find(([re]) => re.test(lido));
-    const estranho = comandosEmPosicao(lido).find((c) => !leitor(c) && !gitLeitor(c) && !NAVEGA.has(c.nome) && !ehHub(c));
+    const estranho = comandosEmPosicao(lido).find((c) => !leitor(c) && !gitLeitor(c) && !navega(c) && !ehHub(c));
     if (envelope || estranho || alvos.length || comVariavel(lido)) return MSG_CADASTRO_MCP;
   }
   // Caixa de entrada: Visto, Retomar e Descartar são botões do dono. O orquestrador retoma com `HUB retomar <slug>`.
@@ -441,7 +440,7 @@ function regrasDoDono(comando, { pastasWt = [], cwdRel = '' } = {}) {
     if (envelope) return `a pasta .agy-sdlc é do hub e do dono: ${envelope[1]} não passa num comando que a cita. Leia com cat, ls, grep, tail ou o HUB.`;
     // Variável na frente do comando (PAGER=, GIT_EXTERNAL_DIFF=, GIT_CONFIG_*...) ou $env:X = muda o que ele executa.
     if (comVariavel(lido)) return 'a pasta .agy-sdlc é do hub e do dono: variável de ambiente na frente do comando (VAR=..., $env:X=) não passa num comando que a cita.';
-    const estranho = comandosEmPosicao(lido).find((c) => !leitor(c) && !gitLeitor(c) && !NAVEGA.has(c.nome) && !ehHub(c));
+    const estranho = comandosEmPosicao(lido).find((c) => !leitor(c) && !gitLeitor(c) && !navega(c) && !ehHub(c));
     if (estranho) return `a pasta .agy-sdlc é do hub e do dono: lá só leitores (cat, type, Get-Content, ls, grep, rg, head, tail, jq, wc...) e o HUB; \`${estranho.nome}\` não está na lista.`;
     if (alvos.some((a) => AGY.test(semWorktrees(a, pastasWt)) || ((entraNaPasta || porCaminho === true) && !/^([a-z]:)?[\\/]/i.test(a)) || (SOBE.test(a) && porCaminho !== false))) return 'a pasta .agy-sdlc é do hub e do dono: nada se grava nela por redirecionamento.';
   }
@@ -450,7 +449,7 @@ function regrasDoDono(comando, { pastasWt = [], cwdRel = '' } = {}) {
   if (citaVisao(fora)) {
     const envelope = ENVELOPES.find(([re]) => re.test(lido));
     if (envelope) return `VISION.md é do dono: ${envelope[1]} não passa num comando que o cita. Leia com cat, grep ou \`HUB visao\`; ele edita pelo Estúdio (botão Visão).`;
-    const estranho = comandosEmPosicao(lido).find((c) => !leitor(c) && !gitLeitor(c) && !NAVEGA.has(c.nome) && !ehHub(c));
+    const estranho = comandosEmPosicao(lido).find((c) => !leitor(c) && !gitLeitor(c) && !navega(c) && !ehHub(c));
     if (estranho) return `VISION.md é do dono: num comando que o cita só passam leitores (cat, type, Get-Content, grep, head...), git que lê e o HUB; \`${estranho.nome}\` não está na lista.`;
     if (alvos.some((a) => citaVisao(a))) return 'VISION.md é do dono: nada se grava nele por redirecionamento. Ele edita pelo Estúdio (botão Visão).';
   }

@@ -7,8 +7,8 @@ const WIN = process.platform === 'win32';
 const DE_FORA = /^\$(?:\{([A-Z][A-Z0-9_]+)\}|([A-Z][A-Z0-9_]+)|\?)/;
 const DO_SHELL = /^(?:BASH|ZSH|OLDPWD|REPLY|OPTARG|OPTIND|MAPFILE|COPROC|PIPESTATUS|HISTCMD|DIRSTACK|FUNCNAME|IFS$)/;
 
-/** No lugar da chave de uma expansão `{a,b}`: quem confere opções não sabe em que ela vira (`-{delete,print}`). */
-export const CHAVE = '¤';
+/** `/{a,b}/` no lugar de uma pasta: a única expansão de chaves aceita. Em outro lugar ela pode virar opção (`-{delete,print}`) ou o nome de um arquivo protegido. */
+const PASTAS = /^\{[\w-]+(?:,[\w-]+)+\}(?=\/)/;
 
 /**
  * O comando com o que está entre aspas neutralizado: separador, redirecionamento e escape viram espaço ou `·`. As aspas ficam. null = não dá para
@@ -35,9 +35,14 @@ export function neutralizar(comando, { win = WIN } = {}) {
       saida += /[\w./-]/.test(p) ? p : '·'; i++; continue;
     }
     if (aspa) { if (c === '"') aspa = ''; saida += /[;&|(){}<>\n]/.test(c) ? ' ' : c; continue; }
-    if (/[#()]/.test(c) || (win && /[@{}]/.test(c)) || (c === '<' && /[<(]/.test(s[i + 1] || '')) || (/[{}]/.test(c) && !/[^\s;&|]/.test(c === '{' ? s[i + 1] || '' : s[i - 1] || ''))) return null;
+    if (/[#()]/.test(c) || (win && /[@{}]/.test(c)) || (c === '<' && /[<(]/.test(s[i + 1] || ''))) return null;
+    if (/[{}]/.test(c)) {
+      const m = s[i - 1] === '/' && PASTAS.exec(s.slice(i, i + 300));
+      if (!m) return null;
+      saida += m[0].replace(/[{},]/g, '·'); i += m[0].length - 1; continue;
+    }
     if (c === '"' || c === "'") aspa = c;
-    saida += /[{}]/.test(c) ? CHAVE : c; // `{a,b}` dentro da palavra é expansão, não grupo
+    saida += c;
   }
   return aspa ? null : saida;
 }
@@ -48,8 +53,6 @@ const DE_ESTADO = new Set(('export declare typeset local readonly integer float 
   + 'sv set-variable new-variable nv sal set-alias new-alias nal ipmo import-module iex invoke-expression param if( { }').split(' '));
 const CD = new Set(['cd', 'chdir', 'sl', 'set-location']);
 const ABRE = new Set(['if', 'then', 'elif', 'else', 'while', 'until', 'do', '!', 'time']);
-const FECHA = new Set(['fi', 'done']);
-const palavra = (x) => String(x || '').replace(/["']/g, '');
 
 /**
  * As partes de `comando`, cada uma com os `cd` que vieram antes dela, ou `[comando]` quando não se divide.
@@ -63,23 +66,41 @@ export function emPartes(comando, opcoes = {}) {
   if (!cortes.length) return inteiro;
   const partes = []; let ini = 0;
   for (const [a, b] of [...cortes, [cru.length, cru.length]]) { partes.push(cru.slice(ini, a)); ini = b; }
-  const saida = []; let pastas = '';
-  for (const parte of partes) {
-    let w = parte.trim().match(/(?:"(?:\\.|[^"\\])*"|'[^']*'|\\.|[^\s"'])+/g) || [];
-    let texto = parte.trim();
-    while (w.length && ABRE.has(w[0])) { texto = texto.slice(w[0].length).trim(); w = w.slice(1); }
-    if (!w.length) continue;
-    if (FECHA.has(w[0])) { if (w.length > 1) return inteiro; continue; } // `done | x`, `done < x`: a saída do laço inteiro vai junto
-    const nome = palavra(w[0]).toLowerCase();
-    if (/^printf?$/.test(nome) && /^-v/.test(palavra(w[1]))) return inteiro;
-    if (!/^\[\[?$/.test(w[0]) && /[\\*?[\]{}~=]/.test(w[0]) && !/^[^=]*\//.test(w[0])) return inteiro; // atribuição, curinga ou escape no lugar do comando
-    if (/^\$/.test(nome) && !nome.includes('/')) return inteiro;
-    if (DE_ESTADO.has(nome)) return inteiro;
-    if (nome === 'git' && w.slice(1).some((x) => /^(config|-c|--config-env)/.test(palavra(x)))) return inteiro;
-    if (CD.has(nome)) { if (w.length !== 2 || /^-/.test(palavra(w[1])) || /[<>|]/.test(texto)) return inteiro; pastas += `${texto} && `; saida.push(pastas.slice(0, -4)); continue; }
+  const saida = []; let pastas = ''; let bloco = false;
+  for (const [i, parte] of partes.entries()) {
+    let texto = parte.trim(); let w;
+    for (;;) { // `if a`, `then b`, `do c`: a parte é o comando
+      w = /^\S*/.exec(texto)[0];
+      if (!ABRE.has(w)) break;
+      texto = texto.slice(w.length).trim(); bloco = true;
+    }
+    if (!texto) continue;
+    const fecha = /^(?:fi|done|esac|end)(?![\w./-])/.exec(texto);
+    if (fecha) { if (texto.length > fecha[0].length) return inteiro; continue; } // `done | x`, `done < x`: a saída do laço inteiro vai junto
+    // Cada etapa do cano: no zsh a última roda no próprio shell (`echo x | read VAR`).
+    const etapas = neutralizar(texto, opcoes)?.split(/\|&?/) ?? [];
+    if (!etapas.length || etapas.some(mudaOShell)) return inteiro;
+    const [nome, pasta, ...resto] = palavras(etapas[0]);
+    if (CD.has(nome.toLowerCase())) {
+      // `a || cd x`, `if a; then cd x; fi`: pode não ter trocado de pasta.
+      if (bloco || (i && cru.slice(...cortes[i - 1]) === '||') || etapas.length > 1 || resto.length || !pasta || /^-|[<>]/.test(pasta)) return inteiro;
+      pastas += `${texto} && `; saida.push(pastas.slice(0, -4)); continue;
+    }
     saida.push(pastas + texto);
   }
   return saida.length ? saida : inteiro;
+}
+
+const palavras = (s) => (s.match(/(?:"[^"]*"|'[^']*'|[^\s"'])+/g) || []).map((x) => x.replace(/["']/g, ''));
+/** A etapa (texto neutralizado) pode deixar algo no shell para a parte seguinte, ou não dá para saber que comando ela roda. */
+function mudaOShell(etapa) {
+  const t = palavras(etapa); const p = t[0] || '';
+  if (!p || /[<>]/.test(p) || p.includes('·')) return true; // redirecionamento na frente (`>f export A=1`) ou colado (`export>f`)
+  if (!/^\[\[?$/.test(p) && /[*?[\]~=]/.test(p) && !/^[^=]*\//.test(p)) return true; // atribuição ou curinga no lugar do comando
+  if (p.startsWith('$') && !p.includes('/')) return true;
+  const nome = p.toLowerCase();
+  if (DE_ESTADO.has(nome) || (/^printf?$/.test(nome) && /^-v/.test(t[1] || ''))) return true;
+  return nome === 'git' && t.slice(1).some((x) => /^(config|-c|--config-env)/.test(x));
 }
 
 /** Onde cortar o texto cru: [começo, fim] de cada separador fora das aspas. Só depois de `neutralizar` aceitar o comando. */

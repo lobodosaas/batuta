@@ -1,5 +1,7 @@
 // Servidor do Estúdio: página + API + SSE + terminal real do orquestrador (node-pty) por WebSocket.
 // Só escuta em 127.0.0.1 e exige token em tudo (o terminal é um shell: nenhuma página de fora pode usá-lo).
+import { catalogoOpencode, modelosDoClaude, nomesDoAgy, nomesDoCodex, nomesDosApelidos } from './catalogo-modelos.mjs';
+import { motoresDeInicio, nomeDoModelo, orquestradorCom, teamDoDono } from './inicio-motores.mjs';
 import { esperarTerminal } from './espera-envio.mjs';
 import { ultimoTurnoDaPonte } from './turno-ponte.mjs';
 import { createServer } from 'node:http';
@@ -160,29 +162,34 @@ export function nomeAnexo(bruto) {
 // Modelos que cada motor oferece, em cache de 10 min: só aparece o que a conta tem.
 // Devolve { agy: [base...], opencode: [id...], niveis: { agy: { base: [nível...] }, opencode: { id: [nível...] } } }.
 // agy: o esforço vem no fim do id ("gemini-4-hydrogen-high"), então a lista junta os ids por modelo base.
-// OpenCode: os níveis são as "variants" de `opencode models --verbose`.
+// OpenCode: os níveis são as "variants" da API dele (2.x) ou de `opencode models --verbose` (antes).
+// `nomes`: { motor: { id: nome que a ferramenta mostra } }; `provedores`: { id: nome } do OpenCode; `agyCompletos`: ids do agy com o nível.
 // Assíncrono: `agy models` e `opencode models` levam segundos (dezenas na primeira vez). Síncrono, travava o servidor
 // inteiro (SSE, terminal, painel Time preso em "carregando"). O Estúdio esquenta o cache ao subir.
 const cacheModelos = { em: 0, lista: null, pendente: null };
 function modelosDisponiveis() {
   if (cacheModelos.lista && Date.now() - cacheModelos.em < 600000) return Promise.resolve(cacheModelos.lista);
   if (cacheModelos.pendente) return cacheModelos.pendente;
-  const rodar = (cmd, extra = []) => new Promise((ok) => {
+  const rodar = (cmd, args = ['models']) => new Promise((ok) => {
     const [bin, ...pre] = cmd;
-    execFile(bin, [...pre, 'models', ...extra], { encoding: 'utf8', windowsHide: true, timeout: 60000, maxBuffer: 64 * 1024 * 1024 }, (e, out) => ok(String(out || '')));
+    execFile(bin, [...pre, ...args], { encoding: 'utf8', windowsHide: true, timeout: 60000, maxBuffer: 64 * 1024 * 1024 }, (e, out) => ok(String(out || '')));
   });
   const ids = (out) => [...new Set(out.split(/\r?\n/).map((l) => l.trim().split(/\s+/)[0]).filter((m) => MODELO.test(m) && !/^fetching/i.test(m)))];
   cacheModelos.pendente = (async () => {
-    const [outAgy, outOcV] = await Promise.all([rodar(agyBin()), rodar(opencodeBin(), ['--verbose'])]);
+    const [outAgy, ocModelos, ocProvedores] = await Promise.all([rodar(agyBin()), rodar(opencodeBin(), ['api', 'GET', '/api/model']), rodar(opencodeBin(), ['api', 'GET', '/api/provider'])]);
+    const oc = catalogoOpencode(ocModelos, ocProvedores);
     const idsAgy = ids(outAgy);
     const basesAgy = [...new Set(idsAgy.map((id) => separarSufixoAgy(id).base))];
     const niveisAgyPorBase = Object.fromEntries(basesAgy.map((b) => [b, niveisAgy(b, idsAgy)]));
-    const niveisOc = lerVariantesOpencode(outOcV);
+    const niveisOc = oc.ids.length ? oc.niveis : lerVariantesOpencode(await rodar(opencodeBin(), ['models', '--verbose']));
     const idsOc = Object.keys(niveisOc).length ? Object.keys(niveisOc) : ids(await rodar(opencodeBin()));
-    // Claude Code: apelidos (o próprio Claude Code os resolve para o modelo mais novo). Codex: os modelos que o Codex
+    // Claude Code: os modelos que ele conhece e os apelidos (que ele resolve para o mais novo). Codex: os modelos que o Codex
     // desta máquina lista para a conta (o cache dele); sem esse arquivo, vale a lista conhecida.
-    const idsCodex = modelosDoCodex();
-    cacheModelos.lista = { agy: basesAgy, opencode: idsOc, ...MODELOS_CONHECIDOS, ...(idsCodex.length ? { codex: idsCodex } : {}), niveis: { agy: niveisAgyPorBase, opencode: niveisOc } };
+    const idsCodex = modelosDoCodex(); const claude = modelosDoClaude();
+    cacheModelos.lista = {
+      agy: basesAgy, agyCompletos: idsAgy, opencode: idsOc, ...MODELOS_CONHECIDOS, claude: [...claude.map((m) => m.id), ...MODELOS_CONHECIDOS.claude], ...(idsCodex.length ? { codex: idsCodex } : {}), niveis: { agy: niveisAgyPorBase, opencode: niveisOc },
+      nomes: { agy: nomesDoAgy(outAgy), opencode: oc.nomes, codex: nomesDoCodex(), claude: { ...nomesDosApelidos(), ...Object.fromEntries(claude.map((m) => [m.id, m.nome])) } }, provedores: oc.provedores,
+    };
     cacheModelos.em = Date.now();
     return cacheModelos.lista;
   })().finally(() => { cacheModelos.pendente = null; });
@@ -846,9 +853,15 @@ export async function iniciarEstudio(repo, porta = 4710, { novoToken = false, pa
   /** Pedido de início pela tela: grava perfil e "conversa nova" e inicia. Erro (perfil sem chave) volta ao navegador. */
   orq.aoPedirInicio = (m) => {
     if (orq.trocando) throw new Error(TROCA_COTA_MS);
+    // Começar com outra IA: vira a principal (a mesma linha Orquestrador do painel Time), e a reserva em curso acaba.
+    if (m.motor) {
+      const escolha = orquestradorCom(teamDoDono(repo), String(m.motor));
+      if (escolha) salvarTime(repo, { orquestrador: escolha });
+      gravarRegOrq({ emReserva: null });
+    }
     const recusa = recusaOrq();
     if (recusa) throw new Error(recusa); // volta ao navegador: motor que não é de orquestrador
-    const perfil = m.perfil ? String(m.perfil) : null;
+    const perfil = m.perfil && configOrq(lerTeam(repo)).motor === 'claude' ? String(m.perfil) : null;
     envDoPerfil(perfil); // valida antes de iniciar
     gravarRegOrq({ perfil });
     orq.novaConversa = m.nova === true;
@@ -1397,7 +1410,7 @@ export async function iniciarEstudio(repo, porta = 4710, { novoToken = false, pa
       if (url.pathname === '/api/orq/perfis' && req.method === 'GET') {
         const reg = lerRegOrq();
         const cfgO = configOrq(equipeComOrquestradorEfetivo(lerTeam(repo), reg));
-        return json(res, 200, { perfis: listarPerfis(), atual: orq.vivo ? (orq.perfil || null) : (reg.perfil || null), reserva: reg.reserva || null, vivo: orq.vivo, esforco: cfgO.esforco, motor: cfgO.motor });
+        return json(res, 200, { motores: motoresDeInicio(repo, cacheModelos.lista?.nomes), nomeModelo: nomeDoModelo(cacheModelos.lista?.nomes, cfgO.motor, cfgO.modelo), perfis: listarPerfis(), atual: orq.vivo ? (orq.perfil || null) : (reg.perfil || null), reserva: reg.reserva || null, vivo: orq.vivo, esforco: cfgO.esforco, motor: cfgO.motor });
       }
       if (req.method === 'POST' && url.pathname === '/api/orq/reserva') {
         const b = await lerCorpo(req);

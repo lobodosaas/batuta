@@ -163,6 +163,11 @@ code { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 12px; 
 .card.marca-claude .orq-iniciar { background: rgba(11, 15, 21, .82); }
 .card.marca-claude .orq-iniciar > .botao.primario { background: linear-gradient(135deg, #e08a6c, var(--claude) 55%, #c4643f); color: #fff; }
 .orq-iniciar .orq-atual { margin: 0; color: var(--mut); font-size: 12px; }
+.orq-iniciar .orq-ou { margin: 4px 0 0; color: var(--mut); font-size: 12px; }
+.orq-iniciar .orq-motores { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; width: 100%; }
+.orq-iniciar .orq-motor { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 6px; height: auto; white-space: normal; line-height: 1.25; }
+.orq-iniciar .orq-motor span { color: var(--mut); font-size: 11px; font-weight: 400; }
+.orq-iniciar .orq-motor:disabled { opacity: .45; }
 .orq-iniciar .orq-perfis { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
 .orq-iniciar .orq-perfis .botao:disabled { opacity: .45; }
 .orq-iniciar .orq-nova { display: inline-flex; align-items: center; gap: 6px; color: var(--mut); font-size: 12px; cursor: pointer; }

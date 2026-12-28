@@ -11,7 +11,7 @@ import { refazerIntegracao, reprovacoesSeguidas } from '../plugin/hub/lib/conver
 import { inicioDaFase } from '../plugin/hub/lib/barreira-fase.mjs';
 import { TEAM_PADRAO, transicionar } from '../plugin/hub/lib/pipeline.mjs';
 import { gerarDoPlano, lerPlano } from '../plugin/hub/lib/plano.mjs';
-import { promptCorrecao, secaoRespostasDev } from '../plugin/hub/lib/prompts.mjs';
+import { promptCorrecao, promptGerente, promptLente, promptReviewer, secaoRespostasDev } from '../plugin/hub/lib/prompts.mjs';
 import { retomarDemanda } from '../plugin/hub/lib/retomar.mjs';
 import { arquivosDaSpec } from '../plugin/hub/lib/freios.mjs';
 import { agentesDoEstagio } from '../plugin/hub/lib/vagas.mjs';
@@ -154,6 +154,14 @@ test('a orientação do orquestrador chega na correção que retoma a conversa, 
   assert.match(promptCorrecao({ itens, resultado: '/r', orientacao: 'K1 não pede mudança sua' }), /## Orientação do orquestrador\nK1 não pede mudança sua/);
   assert.doesNotMatch(promptCorrecao({ itens, resultado: '/r' }), /Orientação do orquestrador/);
   assert.match(secaoRespostasDev({ arquiteto: [{ id: 'K1', feito: false, motivo: 'o plano pede este módulo' }] }), /- arquiteto K1: diz que não fez \(o plano pede este módulo\)/);
+});
+
+// Visto com o gerente (Codex) no projeto de teste: ele reprovou a fase porque a SPEC dela e o teste de aceite estavam no diff.
+test('quem revisa sabe o que no diff não é de dev', () => {
+  const o = { slug: 's', wt: '/w', spec: '/s', base: 'x', tarefas: [{ n: 1, resumo: 'r', texto: '' }], resultado: '/r', licoes: [], orientacao: '' };
+  const pedidos = [promptReviewer(o), promptReviewer({ ...o, rodada: 2, desde: 'abc', checklist: [] }), promptLente('testes', o), promptGerente({ ...o, modo: 'revisao', mae: 'm', fase: 'f1', hub: '/h', repo: '/p' })];
+  for (const p of pedidos) assert.match(p, /não são de dev e não contam como arquivo fora do pedido: `specs\/`.*suíte de aceite \(papel qualidade\)/);
+  assert.doesNotMatch(promptGerente({ ...o, modo: 'vigia', mae: 'm', fase: 'f1', hub: '/h', repo: '/p' }), /fora do pedido/);
 });
 
 // ---------------------------------------------------------------- de ponta a ponta, com agentes falsos

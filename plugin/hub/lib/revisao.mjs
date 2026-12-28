@@ -13,7 +13,6 @@ import { criarIntentRascunho } from './gatilhos.mjs';
 import { git } from './git.mjs';
 import { origemExterna } from './licoes.mjs';
 import { mascarar } from './mascarar.mjs';
-import { arquivosDoGap } from './dono-do-gap.mjs';
 import { MOTORES, MOTORES_ADAPTADOR, modeloDe, motorDe, motorForaDoAr, motorReserva, opencodeBin } from './motores.mjs';
 import { adaptadorInstalado } from './adaptadores.mjs';
 import { evento } from './pipeline.mjs';
@@ -138,8 +137,9 @@ const CRASH = [
   /process\.exit|\bprocess exit\b/,
   /denial of service|negacao de servico/,
 ];
-// DoS só com a grafia da sigla: em minúsculas é o "dos" do português, e toda sugestão que o tivesse reprovava a demanda.
-const SIGLA_DOS = /\bD?DoS\b/;
+// DoS só com a grafia da sigla: em minúsculas é o "dos" do português, e toda sugestão que o tivesse reprovava a demanda. "DOS" vale, menos em
+// título em maiúsculas ("NOME DOS CAMPOS").
+const SIGLA_DOS = /\bDoS\b|\bDOS\b(?!\s+[A-ZÀ-Ý]{2})|\b[Dd][Dd][Oo][Ss]\b/;
 export function descreveCrash(texto) {
   if (SIGLA_DOS.test(String(texto ?? ''))) return true;
   const t = String(texto ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
@@ -147,19 +147,13 @@ export function descreveCrash(texto) {
 }
 const gapPromovido = (lente, texto, evidencia) => ({ dono: '*', lente, evidencia, descricao: `crash ou travamento por entrada externa (o hub promoveu a sugestão a gap): ${texto}`, promovido_pelo_hub: true });
 
-/** A sugestão só aponta arquivo de teste? Teste não recebe entrada externa: fica sugestão. */
-const soDeTeste = (evidencia) => {
-  const arquivos = arquivosDoGap({ evidencia: typeof evidencia === 'string' ? evidencia : '' });
-  return arquivos.length > 0 && arquivos.every((a) => /(^|\/)(tests?|__tests__|specs?|e2e)\//i.test(a) || /\.(test|spec)\.[^/]+$/i.test(a));
-};
-
 /** Revisor único: tira das sugestões as que descrevem crash e devolve como gaps promovidos. → { sugestoes, gaps } */
 export function promoverCrashes(sugestoes, lente = 'conformidade') {
   const gaps = [];
   const resto = [];
   for (const s of itensDe(sugestoes)) {
     const texto = limparTexto(typeof s === 'string' ? s : s?.texto, 600);
-    if (texto && descreveCrash(texto) && !soDeTeste(s?.evidencia)) gaps.push(gapPromovido(lente, texto, limparTexto(s?.evidencia, 300)));
+    if (texto && descreveCrash(texto)) gaps.push(gapPromovido(lente, texto, limparTexto(s?.evidencia, 300)));
     else resto.push(s);
   }
   return { sugestoes: resto, gaps };
@@ -201,7 +195,7 @@ export function consolidar(resultados, donos = null) {
       vistas.add(normal(texto));
       const evidencia = limparTexto(s?.evidencia, 300);
       // W4d (LB7): crash, travamento ou DoS por entrada externa nunca é só sugestão: o hub promove a gap, com a origem marcada.
-      if (descreveCrash(texto) && !soDeTeste(evidencia)) { const g = gapPromovido(lente, texto, evidencia); somar(g); promovidas.push(g); continue; }
+      if (descreveCrash(texto)) { const g = gapPromovido(lente, texto, evidencia); somar(g); promovidas.push(g); continue; }
       sugestoes.push({ lente, texto, evidencia });
     }
   }

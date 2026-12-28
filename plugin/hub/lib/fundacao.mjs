@@ -19,7 +19,7 @@ import { promptTecnico } from './prompts.mjs';
 import { lerArquitetura } from './arquitetura-schema.mjs';
 import { PAPEIS_TECNICOS } from './papeis.mjs';
 import { limparTexto } from './revisao.mjs';
-import { areasIgnoradasDaVisao, avisoAreasIgnoradas } from './freios.mjs';
+import { areasAmplas, areasDaVisao, areasIgnoradasDaVisao, avisoAreasIgnoradas } from './freios.mjs';
 import { mascarar } from './mascarar.mjs';
 import { agora, gravarJson, gravarTexto, lerJson } from './util.mjs';
 import { arqVisao, blocoVisao, lerTextoVisao, MAX_BYTES, SECOES, salvarVisao, TITULOS } from './visao.mjs';
@@ -304,7 +304,7 @@ ${bloco('decisoes', resumoDecisoes(decisoes))}${blocoPendencias(pendencias, pape
 ${falhas?.length ? `\nA tentativa anterior foi recusada:\n${falhas.map((f) => `- ${f}`).join('\n')}\n` : ''}
 Além do campo "arquivos" (use []), acrescente ao JSON do resultado:
 "secoes": { ${chaves.map((k) => `"${k}": "texto em markdown, itens de lista com '- '"`).join(', ')} }
-${papel === 'produto' ? '"frase": "uma frase sobre o produto: o que é e para quem"\n' : ''}- Seção vazia ou genérica ("ser bom") é recusada. Escreva o que decide o trabalho do time.${chaves.includes('protegidas') ? '\n- "protegidas": cada item é um caminho ou glob entre crases (ex.: `src/storage/**`), com a explicação depois, entre parênteses ou após " — ", ou um tema (auth, pagamentos, migrações). Regra que não é caminho (rede, dependências, estilo) não entra aqui: vai em "arquitetura".' : ''}`;
+${papel === 'produto' ? '"frase": "uma frase sobre o produto: o que é e para quem"\n' : ''}- Seção vazia ou genérica ("ser bom") é recusada. Escreva o que decide o trabalho do time.${chaves.includes('protegidas') ? '\n- "protegidas": cada item é um caminho ou glob entre crases (ex.: `src/storage/**`), com a explicação depois, entre parênteses ou após " — ", ou um tema (auth, pagamentos, migrações). Regra que não é caminho (rede, dependências, estilo) não entra aqui: vai em "arquitetura".\n- Toda entrega que mexe numa área protegida PARA e espera o dono. Proteja só o que quase nunca muda e custa caro errar (migrações, pagamento, login, deploy, segredos). Nunca o código todo (`src/**`) nem os testes: é onde o time trabalha todo dia, e o hub recusa. Sem nada assim no projeto, escreva "- nenhuma por enquanto".' : ''}`;
 }
 
 function tarefaArquitetura({ descricao, existente, decisoes, proximaAdr, falhas }) {
@@ -542,6 +542,10 @@ async function estagioDeSecoes(repo, team, f, executar, estagio) {
   for (const [papel, r] of resultados) {
     if (!r.ok) { falhas.push(`${papel}: ${r.erro}`); continue; }
     const s = lerSecoes(r.resultado, papel, grupos[papel]);
+    if (s.secoes.protegidas) {
+      const amplas = areasAmplas(areasDaVisao({ secoes: { protegidas: s.secoes.protegidas.texto } }), String(git(repo, ['ls-files'], { permitirFalha: true }) || '').split('\n').filter(Boolean));
+      if (amplas.length) { delete s.secoes.protegidas; s.falhas.push(`${papel}: "protegidas" cobre o código em que o time trabalha (${amplas.join(', ')}): toda entrega pararia no dono. Deixe só o que quase nunca muda, ou "- nenhuma por enquanto"`); }
+    }
     falhas.push(...s.falhas);
     Object.assign(f.secoes, s.secoes);
     if (papel === 'produto' && estagio === 'visao') { const fr = str(r.resultado.frase, 300).trim(); if (fr.length >= 8) f.frase = fr; else falhas.push('produto: "frase" ausente'); }

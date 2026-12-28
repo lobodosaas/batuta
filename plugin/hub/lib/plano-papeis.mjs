@@ -6,9 +6,10 @@ import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { modeloDe } from './motores.mjs';
 import { evento } from './pipeline.mjs';
+import { lerJsonl } from './util.mjs';
 import { promptConferirPlano, promptStoriesProduto } from './prompts.mjs';
 import { conferirPlano, contextoDoArquiteto } from './arquitetura-lei.mjs';
-import { lerPlano } from './plano.mjs';
+import { hashDoPlano, lerPlano } from './plano.mjs';
 import { limparTexto } from './revisao.mjs';
 
 const str = (v, max = 400) => limparTexto(String(v ?? ''), max);
@@ -86,7 +87,8 @@ const conflitoDoGap = (g) => ({ item: str(g?.evidencia, 120) || 'plano', regra: 
 export async function conferirPlanoRodando(repo, team, slug, { executar } = {}) {
   const caminho = join(repo, 'docs', 'planos', slug, 'plano.html');
   if (!existsSync(caminho)) throw new Error(`falta o plano: ${caminho}`);
-  const plano = lerPlano(readFileSync(caminho, 'utf8'));
+  const html = readFileSync(caminho, 'utf8');
+  const plano = lerPlano(html);
   if (plano.erros.length) throw new Error(`plano inválido: ${plano.erros.join('; ')}`);
   const lei = contextoDoArquiteto(repo);
   const det = conferirPlano(plano);
@@ -107,6 +109,22 @@ export async function conferirPlanoRodando(repo, team, slug, { executar } = {}) 
   const doArquiteto = gaps.map(conflitoDoGap);
   if (veredito === 'reprovado' && !doArquiteto.length) doArquiteto.push({ item: 'plano', regra: 'arquitetura do projeto', descricao: str(r.resultado.resumo, 500) || 'o arquiteto reprovou sem apontar o gap' });
   const conflitos = [...det.conflitos, ...doArquiteto];
-  evento(repo, { tipo: 'plano_conferido', slug, ok: !conflitos.length, veredito, conflitos: conflitos.length, do_arquiteto: doArquiteto.length });
+  evento(repo, { tipo: 'plano_conferido', slug, ok: !conflitos.length, plano: hashDoPlano(html), veredito, conflitos: conflitos.length, do_arquiteto: doArquiteto.length });
   return { ok: !conflitos.length, slug, veredito, conflitos, declara_adr: det.declaraAdr, resumo: str(r.resultado.resumo, 600) };
+}
+
+/**
+ * Gate do init: em projeto com arquitetura.json, feature e enxame só abrem com ESTE plano conferido pelo arquiteto. O procedimento já
+ * mandava conferir, mas nada cobrava, e o orquestrador ia do plano direto para a obra. Plano mudado depois pede outra conferência.
+ * Devolve o motivo da recusa, ou null.
+ */
+export function faltaConferencia(repo, slug, adw) {
+  const caminho = join(repo, 'docs', 'planos', slug, 'plano.html');
+  if (!['feature', 'enxame'].includes(adw) || !existsSync(caminho) || !contextoDoArquiteto(repo).json.trim()) return null;
+  const hash = hashDoPlano(readFileSync(caminho, 'utf8'));
+  const ultima = lerJsonl(join(repo, '.agy-sdlc', 'eventos.jsonl')).filter((e) => e.tipo === 'plano_conferido' && e.slug === slug).at(-1);
+  if (ultima?.ok && ultima.plano === hash) return null;
+  const como = `rode "plano conferir ${slug} --rodar" (o hub chama o arquiteto) e depois o init`;
+  if (!ultima) return `o arquiteto ainda não conferiu este plano contra a arquitetura do projeto: ${como}`;
+  return ultima.ok ? `o plano mudou depois da conferência do arquiteto: ${como}` : `o arquiteto não aprovou este plano: resolva os conflitos no plano, ${como}`;
 }

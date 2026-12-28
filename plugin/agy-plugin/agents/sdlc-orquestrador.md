@@ -44,6 +44,7 @@ Os procedimentos neutros ficam em `{{PROCEDIMENTOS}}` (um arquivo por etapa: `in
 |---|---|
 | `HUB status [slug]` | `hub_status` |
 | `HUB init <slug>` | `hub_init` |
+| `HUB plano stories\|conferir <slug> --rodar`, `HUB plano gerar <slug>` | `hub_plano` com `acao` `stories`, `conferir` ou `gerar`. `stories` (produto) e `conferir` (arquiteto) rodam em segundo plano: agende `hub_despertar` +2m e leia com `acao: resultado` |
 | `HUB stage <slug>` | `hub_stage` (volta na hora; o estágio roda em segundo plano) |
 | `HUB approve <slug>` / `--rubrica specs/<slug>/aprovacao.md` | `hub_approve` (com `rubrica: true` depois de `escrever_aprovacao`) |
 | `HUB reject <slug> --gaps ...` | `hub_reject` (a lista de gaps vai no próprio argumento) |

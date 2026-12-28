@@ -21,6 +21,7 @@ O orquestrador no Antigravity não tem shell nem escrita direta (persona `sdlc-o
 | O procedimento diz | No Antigravity |
 |---|---|
 | `HUB <cmd> ...` | a ferramenta `hub_<cmd>` (`hub_status`, `hub_init`, `hub_stage`, `hub_approve`, `hub_reject`, `hub_retomar`, `hub_entregar`, `hub_despertar`, `hub_alerta`...) |
+| `HUB plano stories\|conferir <slug> --rodar` | `hub_plano` com a `acao`; volta na hora, e `acao: resultado` devolve a resposta |
 | `HUB approve --rubrica specs/<slug>/aprovacao.md` | `escrever_aprovacao`, depois `hub_approve` com `rubrica: true` |
 | `HUB reject --gaps <arquivo>` | `hub_reject` com a lista de gaps no argumento |
 | gravar `intent/<slug>.md`, `SPEC.md`, `tarefas/dev-N.md`, `orientacao.md`, plano | `escrever_intent`, `escrever_spec`, `escrever_tarefa`, `escrever_orientacao`, `escrever_plano` |

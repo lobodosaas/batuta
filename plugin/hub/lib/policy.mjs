@@ -13,6 +13,7 @@ import { violaLimite, ehNomeDoResultadoDoRun, ehResultadoDoProprioRun, temTraves
 import { analisarNomeDiretoAgy, nomeDiretoDoPedido, ehCanalBatutaDireto } from './nome-mcp.mjs';
 import { escritaDoOrquestrador, shellDoOrquestrador } from './politica-orq.mjs';
 import { leituraAmplaDoHub } from './pasta-do-hub.mjs';
+import { leituraFora } from './shell-leitura.mjs';
 import { raizAdotada } from '../../hooks/comum.mjs';
 
 // Comandos que nenhum agy roda (git que muda história/remoto, apagar, rede, sistema).
@@ -467,6 +468,12 @@ export function decidir(req, ctx) {
     regra = r.regra;
     if (r.permitir) decisao = 'permitir';
     alvo = texto.slice(0, 300);
+  }
+
+  // Leitura pelo shell vale o mesmo que pela ferramenta: dentro do que o papel pode ler. O Codex lê quase tudo com `cat`.
+  if (decisao === 'permitir' && regra !== 'canal-batuta' && comando(tc) && Array.isArray(ctx.leitura) && ctx.leitura.length) {
+    const lido = leituraFora(comando(tc), { areas: [...ctx.leitura, ...(ctx.escrita || []), ctx.runDir], cwd: ctx.cwd || process.cwd() });
+    if (lido) { decisao = 'negar'; regra = 'leitura-fora-do-projeto'; motivoDaRegra = `o comando lê ${lido}, fora do projeto: leia só dentro de ${ctx.leitura.join(', ')}.`; }
   }
 
   // O canal do hub e as leituras seguem; escrever no plano.html é do hub, de qualquer papel.

@@ -6,6 +6,7 @@
 //   .agy-sdlc/pausa.json   { itens: [{ tipo, motivo, desde, escopo: 'tudo'|'entregas', dia?, ate? }] }   pausa do hub
 //   .agy-sdlc/parada.json  { desde, modo: 'dreno'|'imediata'|'parado', motivo, limite_em?, ficou? }    parada geral
 // O vigia (F2) lê parada.json: paradaBloqueiaReligar diz quando não religar (no dreno, religa).
+import { casaGlob } from './limite-papel.mjs';
 import { existsSync, readdirSync, readFileSync, statSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { demandas, estagioRodando, lerTrava } from './ausente.mjs';
@@ -98,13 +99,23 @@ const temaDe = (t) => {
 const MOTIVO_NAO_CAMINHO = 'não é caminho de arquivo; vale como regra da arquitetura, conferida na revisão';
 const pareceCaminho = (g) => /[/*{]|\.[A-Za-z_]/.test(g) && !/^[\d.]+(?::\d+)?$/.test(g) && !/\s/.test(g) && g.length <= 300;
 
+const RAIZ_DO_CODIGO = /^(?:\.\/)?(?:\*\*|(?:src|app|lib|source|packages|pages|components|server|client|tests?|spec|__tests__)\/\*\*)(?:\/\*)?$/i;
+/**
+ * Áreas que cobrem o código todo: cada entrega que toca área protegida espera o dono, então proteger `src/**` para a fábrica.
+ * Ampla = raiz de código ou de teste inteira, ou glob que pega metade ou mais dos arquivos versionados do projeto (`arquivos`).
+ */
+export function areasAmplas(areas, arquivos = []) {
+  const codigo = arquivos.filter((a) => !/^(?:docs|intent|specs|\.agy-sdlc|\.github)\/|\.md$/i.test(a));
+  return areas.filter((g) => RAIZ_DO_CODIGO.test(g) || (codigo.length >= 6 && codigo.filter((a) => casaGlob(g, a)).length * 2 >= codigo.length));
+}
+
 /** Cada linha da seção vira globs (tema conhecido, caminho entre crases, ou o primeiro token antes da explicação) ou sai como ignorada, com o motivo. */
 function analisarAreas(visao) {
   const areas = [];
   const ignoradas = [];
   for (const bruta of String(visao?.secoes?.protegidas || '').split('\n')) {
     const linha = bruta.replace(/^\s*(?:[-*+]|\d+[.)])\s+/, '').trim();
-    if (!linha) continue;
+    if (!linha || /^nenhuma\b/i.test(linha)) continue; // "nenhuma por enquanto": o projeto não protege nada
     const tema = temaDe(linha.replace(/`/g, ''));
     if (tema) { areas.push(...TEMAS[tema]); continue; }
     const crases = [...linha.matchAll(/`([^`]+)`/g)].map((m) => m[1].trim());

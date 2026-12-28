@@ -59,7 +59,7 @@ import { mcpsDoOrquestrador } from '../hub/lib/mcps.mjs';
 import { arquivoModulo, carregarRotas, paginaComModulos } from './modulos.mjs';
 import { MOTORES_ORQ, MOTORES_ORQ_SUPORTADOS, NOME_HARNESS, configOrq, equipeComOrquestradorEfetivo, niveisDoOrq } from './orq-config.mjs';
 import { criarTrocaCota, cotaNaTela, rateLimitsDoRollout, rolloutDoCodex } from './orq-cota.mjs';
-import { homeCodexOrq, montarComandoOrq, sessaoDaPonte } from './orq-comando.mjs';
+import { homeCodexOrq, marcarOrqAberto, montarComandoOrq, orqEstavaAberto, sessaoDaPonte } from './orq-comando.mjs';
 import { ultimaConversaAgyOrq } from '../hub/lib/orquestrador-agy.mjs';
 import { vigiarParada } from './parada.mjs';
 import { lerParada } from '../hub/lib/freios.mjs';
@@ -851,12 +851,12 @@ export async function iniciarEstudio(repo, porta = 4710, { novoToken = false, pa
     }
     orq.limiteVisto = orq.totalEmitido(); // a detecção de cota só olha o que vier depois deste início
     controleCota?.reiniciar?.();
-    gravarRegOrq({ aberto: true }); // o Estúdio que voltar (atualização, PC reiniciado) reabre este orquestrador
+    // O Estúdio que voltar (atualização, PC reiniciado) reabre este orquestrador. Não vale para o `orquestrador_cmd`: é um comando do team.json, que muda num pull.
+    marcarOrqAberto(repo, !c.legado);
   };
   /** O orquestrador estava aberto quando o Estúdio caiu, e não foi o dono que o fechou: volta na mesma conversa, sem mandar mensagem. */
   const reabrirOrq = () => {
-    const reg = lerRegOrq();
-    if (!reg.aberto || reg.paradoPeloDono || orq.vivo || orq.trocando || lerParada(repo)) return false;
+    if (!orqEstavaAberto(repo) || lerTeam(repo).estudio?.orquestrador_cmd || lerRegOrq().paradoPeloDono || orq.vivo || orq.trocando || lerParada(repo)) return false;
     orq.iniciar();
     return true;
   };
@@ -1431,6 +1431,7 @@ export async function iniciarEstudio(repo, porta = 4710, { novoToken = false, pa
       }
       if (req.method === 'POST' && url.pathname === '/api/orq/parar') {
         orqEstado.marcarParadoPeloDono(); // o vigia não reabre o que o dono fechou
+        marcarOrqAberto(repo, false);
         pararOrq();
         return json(res, 200, { ok: true });
       }

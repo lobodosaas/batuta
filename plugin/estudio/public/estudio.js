@@ -2043,13 +2043,18 @@
   const alertasVistos = new Set();
   let primeiraCarga = true;
   let conexao = 'conexao.conectando';
+  let deNovo = null;
   function reconectar() {
+    clearTimeout(deNovo);
     fonte?.close();
     const q = new URLSearchParams({ t: token });
     if (estado.slug) q.set('slug', estado.slug);
     fonte = new EventSource(`api/sse?${q}`);
     fonte.onopen = () => { $('#ponto-conexao').className = 'ponto on pulsa'; conexao = 'conexao.aoVivo'; $('#conexao').textContent = t(conexao); };
-    fonte.onerror = () => { $('#ponto-conexao').className = 'ponto vermelho'; conexao = token ? 'conexao.reconectando' : 'conexao.semToken'; $('#conexao').textContent = t(conexao); };
+    fonte.onerror = () => { $('#ponto-conexao').className = 'ponto vermelho'; conexao = token ? 'conexao.reconectando' : 'conexao.semToken'; $('#conexao').textContent = t(conexao);
+      // Resposta de erro (o portal devolve 503 enquanto o Estúdio reinicia) encerra o EventSource de vez: sem isto a tela congela até um F5.
+      if (fonte.readyState === 2) { clearTimeout(deNovo); deNovo = setTimeout(reconectar, 3000); }
+    };
     fonte.onmessage = (m) => {
       let s; try { s = JSON.parse(m.data); } catch (e) { return; }
       if (s.erro) return;

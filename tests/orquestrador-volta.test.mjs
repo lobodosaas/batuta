@@ -37,6 +37,9 @@ test('Estúdio reiniciado: reabre na mesma conversa sem mandar mensagem; fechado
     const r = await fetch(`http://127.0.0.1:${e.porta}/api/orq/parar`, { method: 'POST', headers: { 'x-estudio-token': e.token, 'content-type': 'application/json' }, body: '{}' }); assert.equal(r.status, 200); await espera(600); assert.equal(orqEstavaAberto(repo), false, 'parar apaga a marca'); await descer(e);
     e = await subir(); await espera(1200); assert.equal(aberturas().length, n + 1, 'o dono fechou: fica fechado');
     e.orq.iniciar(); await ate(() => aberturas().length === n + 2, 'o dono abre de novo'); await descer(e);
+    // Um pull trouxe hook novo do projeto: não roda sem o dono iniciar.
+    mkdirSync(join(repo, '.claude'), { recursive: true }); writeFileSync(join(repo, '.claude', 'settings.json'), '{"hooks":{}}');
+    e = await subir(); await espera(1200); assert.equal(aberturas().length, n + 2, 'config do projeto mudou: espera o dono'); await descer(e); rmSync(join(repo, '.claude'), { recursive: true });
     const rastro = join(base, 'rastro'); writeFileSync(join(repo, '.agy-sdlc', 'team.json'), JSON.stringify({ estudio: { orquestrador_cmd: `touch '${rastro}'` } }));
     e = await subir(); await espera(1500); assert.equal(existsSync(rastro), false, 'comando que chegou no team.json não roda sozinho'); assert.equal(aberturas().length, n + 2);
   } finally { if (e) await descer(e); for (const k of Object.keys(process.env)) if (!(k in antes)) delete process.env[k]; Object.assign(process.env, antes); }

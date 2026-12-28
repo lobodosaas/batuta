@@ -26,10 +26,12 @@ export const runDoOrq = (repo) => join(raizTui(), `orquestrador-${hash16(repo)}`
 export const homeCodexOrq = (repo) => join(dirname(raizTui()), 'codex-orquestrador', hash16(repo));
 /** Marca "o orquestrador estava aberto". Fora do projeto: um repositório baixado não pode fazer nada iniciar sozinho nesta máquina. */
 const marcaAberto = (repo) => join(dirname(raizTui()), 'orq-aberto', hash16(repo));
-export const orqEstavaAberto = (repo) => existsSync(marcaAberto(repo));
+/** O que o projeto pode mandar rodar na abertura (hooks e servidores MCP do Claude Code). Mudou desde que o dono abriu: ele inicia pelo botão. */
+const oQueOProjetoRoda = (repo) => hash16(['.claude/settings.json', '.claude/settings.local.json', '.mcp.json'].map((a) => { try { return readFileSync(join(repo, a), 'utf8'); } catch { return ''; } }).join('\0'));
+export const orqEstavaAberto = (repo) => { try { return readFileSync(marcaAberto(repo), 'utf8') === oQueOProjetoRoda(repo); } catch { return false; } };
 export function marcarOrqAberto(repo, aberto) {
   const arq = marcaAberto(repo);
-  try { if (aberto) { mkdirSync(dirname(arq), { recursive: true, mode: 0o700 }); writeFileSync(arq, `${repo}\n`, { mode: 0o600 }); } else rmSync(arq, { force: true }); } catch { /* sem a marca, o dono inicia pelo botão */ }
+  try { if (aberto) { mkdirSync(dirname(arq), { recursive: true, mode: 0o700 }); writeFileSync(arq, oQueOProjetoRoda(repo), { mode: 0o600 }); } else rmSync(arq, { force: true }); } catch { /* sem a marca, o dono inicia pelo botão */ }
 }
 
 /**

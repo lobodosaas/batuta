@@ -275,3 +275,18 @@ test('W8 GAP3: o log do estágio destacado fica fora do git (adopt ignora .agy-s
   assert.equal(JSON.parse(r.stdout.trim().split('\n').pop()).ok, true, r.stdout + r.stderr);
   assert.match(readFileSync(join(t.repo, '.gitignore'), 'utf8'), /^\.agy-sdlc\/mcp\/$/m);
 });
+
+test('hub_plano: o orquestrador sem shell chama produto e arquiteto e gera a SPEC', async () => {
+  const { t, chamar } = cenario();
+  assert.match(chamar('hub_plano', { slug: 'nova', acao: 'resultado' }).texto, /nenhum "stories"/);
+  assert.equal(chamar('hub_plano', { slug: 'nova', acao: 'aprovar' }).ok, false, 'ação fora da lista');
+  assert.equal(chamar('hub_plano', { slug: '../x', acao: 'gerar' }).ok, false, 'slug inválido');
+  assert.match(chamar('hub_plano', { slug: 'nova', acao: 'gerar' }).texto, /falta o plano/);
+  // Sem plano, o conferir do hub responde na hora: serve para provar o vaivém sem agente.
+  const i = chamar('hub_plano', { slug: 'nova', acao: 'conferir' });
+  assert.equal(i.ok, true, i.texto); assert.equal(json(i).em_segundo_plano, true);
+  let r;
+  for (let n = 0; n < 60; n++) { r = chamar('hub_plano', { slug: 'nova', acao: 'resultado' }); if (!/"rodando":true/.test(r.texto)) break; await new Promise((ok) => setTimeout(ok, 250)); }
+  assert.equal(r.ok, false); assert.match(r.texto, /falta o plano/);
+  assert.ok(t.repo);
+});

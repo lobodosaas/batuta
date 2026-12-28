@@ -130,6 +130,8 @@ export const FERRAMENTAS_ORQUESTRADOR = [
   { name: 'hub_freios', description: 'Lê pausa, parada, limites e áreas protegidas (só leitura).', inputSchema: obj({}) },
   { name: 'hub_visao', description: 'Lê a visão do projeto (só leitura).', inputSchema: obj({}) },
   { name: 'hub_memoria', description: 'Projeto e caminho da nota de entrega no ai-memory.', inputSchema: obj({ slug: SLUG }) },
+  { name: 'hub_plano', description: 'Fase de plano de uma função nova. "stories": o produto escreve os critérios; "gerar": SPEC e tarefas a partir do plano.html; "conferir": o arquiteto confere o plano (o hub_init de feature exige); "resultado": a resposta do último stories ou conferir. stories e conferir rodam em segundo plano e voltam na hora.',
+    inputSchema: obj({ slug: SLUG, acao: { type: 'string', enum: ['stories', 'gerar', 'conferir', 'resultado'] } }, ['slug', 'acao']) },
   { name: 'hub_cronograma', description: 'Gera docs/cronograma do projeto.', inputSchema: obj({}) },
   { name: 'hub_controle', description: 'Olha ou cutuca um agente da demanda: tela, mensagem, cutucar ou relancar.', inputSchema: obj({ slug: SLUG, agente: str({ maxLength: 60, pattern: '^[\\w.-]+$' }), acao: { type: 'string', enum: ['tela', 'mensagem', 'cutucar', 'relancar'] }, texto: str({ maxLength: 1000 }) }, ['slug', 'agente', 'acao']) },
   { name: 'escrever_intent', description: 'Grava intent/<slug>.md.', inputSchema: obj({ slug: SLUG, texto: { type: 'string', maxLength: MAX_TEXTO } }, ['slug', 'texto']) },
@@ -190,6 +192,29 @@ function iniciarEstagio(repo, slug) {
     return { ok: json ? json.ok !== false : false, texto: mascarar(ultima || 'o estágio terminou sem saída') };
   }
   return ok({ ok: true, slug, iniciado: true, em_segundo_plano: true, pid: filho.pid, estagio: p.estagio, aviso: AVISO_ESTAGIO_INICIADO });
+}
+
+/** `plano stories|conferir --rodar` destacado: o agente leva minutos. O log guarda a resposta, que `acao: "resultado"` devolve. */
+function planoPeloCanal(repo, slug, acao) {
+  if (!['stories', 'gerar', 'conferir', 'resultado'].includes(acao)) return erro('acao deve ser stories, gerar, conferir ou resultado');
+  if (acao === 'gerar') return rodarCli(repo, ['plano', 'gerar', slug]);
+  const pasta = join(repo, '.agy-sdlc', 'mcp'); mkdirSync(pasta, { recursive: true });
+  const log = join(pasta, `plano-${slug}.log`); const reg = join(pasta, `plano-${slug}.json`);
+  const atual = lerJson(reg, null);
+  const rodando = !!atual?.pid && vivo(atual.pid);
+  if (acao === 'resultado') {
+    if (!atual) return erro(`nenhum "stories" ou "conferir" rodou para "${slug}"`);
+    if (rodando) return ok({ ok: true, slug, acao: atual.acao, rodando: true, desde: atual.inicio });
+    const ultima = (existsSync(log) ? readFileSync(log, 'utf8') : '').trim().split('\n').pop() || '';
+    let json = null; try { json = JSON.parse(ultima); } catch { /* o processo caiu sem responder */ }
+    return { ok: !!json && json.ok !== false, texto: mascarar(json ? ultima : `"${atual.acao}" terminou sem resposta: ${ultima.slice(-600) || 'sem saída'}`) };
+  }
+  if (rodando) return erro(`"${atual.acao}" ainda roda para "${slug}" (pid ${atual.pid}): espere e use acao "resultado"`);
+  const fd = openSync(log, 'w');
+  let filho;
+  try { filho = spawn(process.execPath, [HUB, 'plano', acao, slug, '--rodar', '--repo', repo], { cwd: repo, env: { ...envSemCanal(process.env), AGY_SDLC_ORQ: '1' }, detached: true, stdio: ['ignore', fd, fd], windowsHide: true }); filho.unref(); } finally { closeSync(fd); }
+  gravarJson(reg, { pid: filho.pid, acao, inicio: new Date().toISOString() });
+  return ok({ ok: true, slug, acao, iniciado: true, em_segundo_plano: true, aviso: 'marque hub_despertar para +2m, encerre o turno e leia com acao "resultado"' });
 }
 
 const ligar = (args, flag, valor) => { if (valor !== undefined && valor !== null && valor !== '') args.push(`--${flag}`, String(valor)); };
@@ -332,6 +357,7 @@ export function chamarFerramentaOrquestrador(ctx, nome, args = {}) {
       case 'hub_freios': return rodarCli(repo, ['freios']);
       case 'hub_visao': return rodarCli(repo, ['visao']);
       case 'hub_memoria': return rodarCli(repo, ['memoria', ...(a.slug ? [a.slug] : [])]);
+      case 'hub_plano': return planoPeloCanal(repo, a.slug, a.acao);
       case 'hub_cronograma': return rodarCli(repo, ['cronograma']);
       case 'hub_controle': { const x = ['controle', a.slug, a.agente, a.acao]; ligar(x, 'texto', a.texto); return rodarCli(repo, x); }
       case 'escrever_intent': { const nega = typeof a.texto === 'string' ? recusaDeIntentDeFora(repo, a.slug, a.texto) : null; return nega ? erro(nega) : escreverPlanejamento(repo, `intent/${a.slug}.md`, a.texto); }

@@ -99,7 +99,7 @@ export function comandosEmPosicao(comando, fundo = 0) {
 const LEITORES = new Set('cat type get-content gc ls dir get-childitem gci grep rg findstr select-string sls head tail jq wc cut echo convertfrom-json true :'.split(' '));
 // true e : são inofensivos só como comando simples, sem argumento nem redirecionamento.
 const INERTES = new Set(['true', ':']);
-const leitor = (c) => (LEITORES.has(c.nome) && !(INERTES.has(c.nome) && c.t.length > 1) && !(c.nome === 'rg' && c.t.some((x) => /^--pre(-glob)?(=|$)/i.test(x))));
+const leitor = (c) => (LEITORES.has(c.nome) && !(INERTES.has(c.nome) && c.t.length > 1) && !(c.nome === 'rg' && c.t.some((x) => /^--(pre(-glob)?|hostname-bin)(=|$)/i.test(x))));
 /**
  * git que só lê (diff, log, show, status, grep), sem opção que grava (--output) ou executa (-c, --config-env,
  * --exec-path, --ext-diff, --textconv; no grep, -O/--open-files-in-pager abre um programa). Os que reescrevem
@@ -357,16 +357,26 @@ function semSeparadorCitado(comando) {
   }
   return aspa ? null : saida;
 }
+// Fora da parte que cita, só o que não muda o shell nem o git para as seguintes: leitores, git que lê, `git branch` listando e um interpretador.
+const INTERPRETA = new Set(['node', 'nodejs', 'python', 'python3', 'py']);
+const gitLista = (c) => c.nome === 'git' && c.t[1] === 'branch' && c.t.slice(2).every((x) => /^(-[arv]+|--(all|remotes|list|show-current))$/.test(x));
 /**
  * Comando composto em que só leitores tocam no que `cita` reconhece, e o resto roda à parte (`git log --grep="Merge"; head intent/x.md`)?
- * Cada parte vai até `;`, `&`, `&&`, `||` ou quebra de linha; o cano fica dentro dela. Na dúvida, false: vale a regra do comando inteiro.
+ * Cada parte vai até `;`, `&`, `&&`, `||` ou quebra de linha; o cano fica dentro dela. Lista fechada, pela primeira palavra como está escrita: prefixo
+ * (`env`, `.`, `xargs`), caminho (`./cat`), atribuição, `export`, `alias` e cano solto (`|&`, `|` no fim da linha) não estão nela. Na dúvida, false.
  */
 function leituraSeparada(comando, cita) {
   const limpo = semSeparadorCitado(comando)?.replace(/\d*>&\d+/g, ' ').replace(/\d*>>?\s*\/dev\/null(?=\s|[;&|]|$)/g, ' ');
-  if (!limpo || /[<>]/.test(limpo) || comVariavel(limpo) || verbosEmComando(limpo).length || ENVELOPES.some(([re]) => re.test(comando))) return false;
-  const partes = limpo.split(/&&|\|\||[;&\n]/).filter((p) => p.trim());
-  const citam = partes.filter((p) => cita(p) || cita(p.replace(/["'+\s]/g, '')));
-  return citam.length > 0 && citam.every((p) => comandosEmPosicao(p).every((c) => leitor(c) || gitLeitor(c)));
+  if (!limpo || /[<>]/.test(limpo)) return false;
+  let citou = false;
+  for (const parte of limpo.split(/&&|\|\||[;&\n]/).filter((x) => x.trim())) {
+    const citada = cita(parte) || cita(parte.replace(/["'+\s]/g, '')); citou ||= citada;
+    for (const etapa of parte.split('|')) {
+      const t = palavras(etapa.trim()); const c = { nome: (t[0] || '').toLowerCase(), t };
+      if (!leitor(c) && !gitLeitor(c) && (citada || !(INTERPRETA.has(c.nome) || gitLista(c)))) return false;
+    }
+  }
+  return citou;
 }
 
 /**

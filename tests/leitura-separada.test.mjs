@@ -27,5 +27,11 @@ test('o que grava, ou o que não dá para provar que só lê, segue negado', () 
     'cat "intent/x.md\\"; node -e "1"',
     // Leitor que executa outro programa, por opção, variável ou envelope.
     'rg --pre ./x.sh a intent/; node -e "1"', 'PAGER=./x.sh git log intent/; node -e "1"', 'bash -c "ls"; cat intent/x.md; node -e "1"',
+    'rg --hostname-bin ./x.sh a specs/x/pipeline.json', './cat specs/x/pipeline.json; git branch', '. cat specs/x/pipeline.json; git branch',
+    // Cano que continua na linha de baixo ou leva o erro junto, e xargs com opção que parece leitor.
+    'ls intent/* |\nxargs node -e "1"', 'ls intent/* |& xargs node -e "1"', 'ls specs/x/pipeline.json |\nxargs node -e "1"', 'ls specs/x/pipeline.json |& node -e "1"', 'ls intent/* | xargs -I cat node -e "1" cat', 'xargs -a cat node -e "1" intent/x.md',
+    // Uma parte muda o que a seguinte executa.
+    'export GIT_EXTERNAL_DIFF=./x.sh; git diff specs/x/pipeline.json', 'export PATH=./bin; cat specs/x/pipeline.json', 'git config diff.external ./x.sh; git diff specs/x/pipeline.json', 'alias cat=./x.sh; cat specs/x/pipeline.json',
+    'source x.sh; cat specs/x/pipeline.json', 'hash -p ./x.sh cat; cat specs/x/pipeline.json', 'git branch nova; cat specs/x/pipeline.json', 'git branch -D x; cat specs/x/pipeline.json',
   ]) assert.notEqual(comandoDoDono(c), null, c);
 });

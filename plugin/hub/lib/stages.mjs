@@ -645,7 +645,8 @@ async function construir(repo, p, team, estadoTarefas) {
   if (gapsConfig.length) return resultadoDeConfig({ motivo: `a tarefa do dev não lista arquivo que a SPEC/o plano pedem (${gapsConfig.map((g) => g.arquivo).join(', ')})`, gaps: gapsConfig, inicio, run, detalhes });
   if (gapsNovos.length) return comBloqueio({ resultado: 'fail', motivo: `${gapsNovos.length} problema(s) no build`, gaps: gapsNovos, inicio, run, detalhes });
 
-  for (const tar of tarefas) {
+  // Só conferência: nenhum dev entregou nada agora (e, na mãe do enxame, a branch do dev da correção pode nem existir).
+  for (const tar of soConferir ? [] : tarefas) {
     const m = integrar(c.integracao, c.branchDev(tar.n), `merge dev-${tar.n} (${p.slug}, tentativa ${t})`);
     if (!m.ok) gapsNovos.push({ dono: `dev-${tar.n}`, descricao: `conflito de merge em: ${m.conflitos.join(', ')} — toque só nos seus arquivos` });
   }

@@ -14,6 +14,7 @@ import { fasesDe } from './enxame.mjs';
 import { limparNegacoes } from './negacoes.mjs';
 import { gravarRevisao, lerRevisao } from './rodadas.mjs';
 import { desviarAoDono, limparDesvio } from './dono-do-gap.mjs';
+import { aceiteDaMae } from './aceite-da-mae.mjs';
 
 const erro = (codigo, msg, extra = {}) => Object.assign(new Error(msg), { codigo, ...extra });
 
@@ -106,6 +107,7 @@ export function retomarDemanda(repo, slug, { maisTentativas = 0, motivo = '', do
   p.estado = p.estagio === 'fim' ? 'concluido' : p.estagio === 'aprovar' ? 'aguardando_aprovacao' : 'rodando';
   if (maisTentativas) p.tentativa_extra = (p.tentativa_extra || 0) + Number(maisTentativas);
   // O que ficou para corrigir pode não ser do dev (arquitetura, teste de aceite): vai a quem escreve o arquivo.
+  if (p.estado === 'rodando' && p.estagio === 'build') aceiteDaMae(repo, p);
   if (p.estado === 'rodando' && p.estagio === 'build') desviarAoDono(p, lerJson(join(repo, '.agy-sdlc', 'team.json'), {}).qualidade?.pasta || null);
   if (auto) { p.retomadas_auto = (p.retomadas_auto || 0) + 1; delete p.infra; } // E1: a retomada automática do laço tem teto por demanda
   // Com a trava viva há processo do hub na integração (stage, entrega, verify): não mexe nela agora.

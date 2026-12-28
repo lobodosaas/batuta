@@ -29,7 +29,7 @@ export function donoDoGap(gap, pastaAceite = null) {
  * `gaps_aceite`, `gaps_pendentes` (só o que é do dev) e `volta_dono` (o que falta na volta). Devolve o estágio do desvio, ou null.
  */
 export function desviarAoDono(p, pastaAceite = null) {
-  const comAceite = (p.estagios || []).includes('aceite');
+  const comAceite = (p.estagios || []).includes('aceite') || (p.adw === 'enxame' && !!p.aceite); // na mãe do enxame o aceite vem das fases (aceite-da-mae.mjs)
   const por = { arquiteto: [], qualidade: [], dev: [] };
   for (const g of p.gaps_pendentes || []) { const d = donoDoGap(g, pastaAceite); por[d === 'qualidade' && !comAceite ? 'dev' : d].push(g); }
   if (!por.arquiteto.length && !por.qualidade.length) return null;
@@ -50,7 +50,7 @@ export function desviarAoDono(p, pastaAceite = null) {
  */
 export function proximoDaVolta(p) {
   delete p.gaps_arquitetura;
-  if (p.volta_dono?.aceite?.length) { p.gaps_aceite = p.volta_dono.aceite; p.volta_dono = { aceite: [] }; p.estagio = 'aceite'; return p.estagio; }
+  if (p.volta_dono?.aceite?.length) { p.gaps_aceite = p.volta_dono.aceite; p.volta_dono = { aceite: [] }; if (!p.estagios.includes('aceite')) p.estagios = ['aceite', ...p.estagios]; p.estagio = 'aceite'; return p.estagio; }
   delete p.volta_dono;
   if (!p.gaps_pendentes?.length) p.so_conferir = true;
   p.estagio = 'build';

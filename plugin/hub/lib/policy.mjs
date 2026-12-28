@@ -177,7 +177,8 @@ const FERRAMENTA_DE_PASTA = /move|rename|delete|remove/i;
 const escaparRe = (t) => String(t).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 export function hubDoGerente(texto, ctx) {
   if (ctx?.papel !== 'gerente' || !ctx.gerente?.mae || !ctx.gerente?.fase) return false;
-  const m = new RegExp(String.raw`${HUB_NO_SHELL}\s+gerente\s+${escaparRe(ctx.gerente.mae)}\s+${escaparRe(ctx.gerente.fase)}\s+(?:status|(?:cutucar|relancar)\s+dev-\d+)${REPO_NO_SHELL}`, 'i').exec(String(texto || ''));
+  // A vigia espera entre uma consulta e outra: `sleep 60 && <consulta>` numa linha só também vale.
+  const m = new RegExp(String.raw`^\s*(?:sleep\s+\d{1,3}s?\s*(?:&&|;)\s*)?${HUB_NO_SHELL.slice(1)}\s+gerente\s+${escaparRe(ctx.gerente.mae)}\s+${escaparRe(ctx.gerente.fase)}\s+(?:status|(?:cutucar|relancar)\s+dev-\d+)${REPO_NO_SHELL}`, 'i').exec(String(texto || ''));
   if (!m) return false;
   // --repo, se vier, é o projeto do contexto (o gerente não aponta o hub para outro repositório).
   const repo = m[1]?.replace(/^(["'])([\s\S]*)\1$/, '$2').replace(/\\ /g, ' ');

@@ -7,6 +7,9 @@ const WIN = process.platform === 'win32';
 const DE_FORA = /^\$(?:\{([A-Z][A-Z0-9_]+)\}|([A-Z][A-Z0-9_]+)|\?)/;
 const DO_SHELL = /^(?:BASH|ZSH|OLDPWD|REPLY|OPTARG|OPTIND|MAPFILE|COPROC|PIPESTATUS|HISTCMD|DIRSTACK|FUNCNAME|IFS$)/;
 
+/** No lugar da chave de uma expansão `{a,b}`: quem confere opções não sabe em que ela vira (`-{delete,print}`). */
+export const CHAVE = '¤';
+
 /**
  * O comando com o que está entre aspas neutralizado: separador, redirecionamento e escape viram espaço ou `·`. As aspas ficam. null = não dá para
  * saber onde as aspas ou as partes terminam (aspas abertas, comentário, subshell, substituição, here-doc e, no Windows, barra invertida ou aspas curvas,
@@ -34,7 +37,7 @@ export function neutralizar(comando, { win = WIN } = {}) {
     if (aspa) { if (c === '"') aspa = ''; saida += /[;&|(){}<>\n]/.test(c) ? ' ' : c; continue; }
     if (/[#()]/.test(c) || (win && /[@{}]/.test(c)) || (c === '<' && /[<(]/.test(s[i + 1] || '')) || (/[{}]/.test(c) && !/[^\s;&|]/.test(c === '{' ? s[i + 1] || '' : s[i - 1] || ''))) return null;
     if (c === '"' || c === "'") aspa = c;
-    saida += /[{}]/.test(c) ? '·' : c; // `{a,b}` dentro da palavra é expansão, não grupo
+    saida += /[{}]/.test(c) ? CHAVE : c; // `{a,b}` dentro da palavra é expansão, não grupo
   }
   return aspa ? null : saida;
 }
@@ -54,7 +57,9 @@ const palavra = (x) => String(x || '').replace(/["']/g, '');
  */
 export function emPartes(comando, opcoes = {}) {
   const cru = String(comando || ''); const inteiro = [cru];
-  const cortes = neutralizar(cru, opcoes) === null ? [] : cortesDe(cru);
+  const limpo = neutralizar(cru, opcoes);
+  // `echo x | if true; then bash; fi`: o laço ou a condição inteira recebe o cano.
+  const cortes = limpo === null || /(?<!\|)\|&?\s*(?:if|while|until|for|foreach|repeat|case|select|time|coproc|function|!)(?=\s|$)/.test(limpo) ? [] : cortesDe(cru);
   if (!cortes.length) return inteiro;
   const partes = []; let ini = 0;
   for (const [a, b] of [...cortes, [cru.length, cru.length]]) { partes.push(cru.slice(ini, a)); ini = b; }

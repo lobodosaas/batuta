@@ -11,7 +11,7 @@
 //   e o hub em posição de comando (lista de permitidos), sem envelope (-c, iex, crase, $(...), [Tipo]::...).
 // O dono usa o Estúdio (painel Freios) e o portal, por HTTP, ou o próprio terminal: hook só vale dentro da sessão do Claude.
 // Não é sandbox: barra o caminho óbvio, e o que escapar (um script que grava o arquivo) fica no registro de eventos.
-import { emPartes, neutralizar } from './partes.mjs';
+import { CHAVE, emPartes, neutralizar } from './partes.mjs';
 import { leituraAmplaDoHub } from '../hub/lib/pasta-do-hub.mjs';
 import { normalizarShell } from '../hub/lib/shell-literal.mjs';
 import { donoNoHub, indirecaoNoHub } from './indirecao.mjs';
@@ -116,7 +116,9 @@ const doSistema = (c) => /^([^\\/]+|(\/usr)?\/bin\/[^\\/]+|[a-z]:[\\/]windows[\\
 const semOpcaoPerigosa = new Set(['cat', 'ls', 'head', 'tail', 'wc', 'cut', 'echo', 'grep', 'jq']);
 // find só lista, sem as ações que executam, apagam ou gravam.
 const findLista = (c) => c.nome === 'find' && !c.t.some((x) => /^-(exec|ok|delete|fprint|fls)/.test(semAspas(x)));
-const leitor = (c) => doSistema(c) && (!c.xargs || semOpcaoPerigosa.has(c.nome)) && (sedMostra(c) || findLista(c) || (LEITORES.has(c.nome) && !(INERTES.has(c.nome) && c.t.length > 1) && !(c.nome === 'rg' && c.t.some((x) => /^--(pre(-glob)?|hostname-bin)(=|$)/i.test(semAspas(x))))));
+// Chave numa opção, ou no começo da palavra, pode virar uma opção que grava ou executa.
+const semOpcaoEmChave = (c) => !c.t.some((x) => x.startsWith(CHAVE) || (x.startsWith('-') && x.includes(CHAVE)));
+const leitor = (c) => doSistema(c) && semOpcaoEmChave(c) && (!c.xargs || semOpcaoPerigosa.has(c.nome)) && (sedMostra(c) || findLista(c) || (LEITORES.has(c.nome) && !(INERTES.has(c.nome) && c.t.length > 1) && !(c.nome === 'rg' && c.t.some((x) => /^--(pre(-glob)?|hostname-bin)(=|$)/i.test(semAspas(x))))));
 /**
  * git que só lê (diff, log, show, status, grep), sem opção que grava (--output) ou executa (-c, --config-env,
  * --exec-path, --ext-diff, --textconv; no grep, -O/--open-files-in-pager abre um programa). Os que reescrevem
@@ -124,7 +126,7 @@ const leitor = (c) => doSistema(c) && (!c.xargs || semOpcaoPerigosa.has(c.nome))
  */
 const GIT_LE = new Set(['diff', 'log', 'show', 'status', 'grep', 'ls-files', 'check-ignore', 'blame']);
 function gitLeitor(c) {
-  if (c.nome !== 'git' || c.xargs || !doSistema(c)) return false;
+  if (c.nome !== 'git' || c.xargs || !doSistema(c) || !semOpcaoEmChave(c)) return false;
   const t = c.t.map(semAspas);
   if (t.some((x) => /^-c/.test(x) || /^--(conf|exec|out|ext|textc|op)/i.test(x) || /^-[^-]*O/.test(x))) return false;
   for (let i = 1; i < t.length; i++) {

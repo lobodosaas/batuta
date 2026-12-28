@@ -12,11 +12,11 @@ import { projetoEnxame } from './projeto-enxame.mjs';
 const AGORA = Date.parse('2026-12-09T12:00:30Z');
 
 /** Fase gravada à mão (o hub não roda): estado, estágio e o estado de cada dev no pipeline da fase. */
-function fase(repo, id, { estado = 'rodando', estagio = 'build', devs = ['dev-1', 'dev-2'], integrada = false } = {}) {
+function fase(repo, id, { estado = 'rodando', estagio = 'build', devs = ['dev-1', 'dev-2'], integrada = false, estagios = ADW.fase } = {}) {
   const slug = `grande--${id}`;
   mkdirSync(join(repo, 'specs', slug, 'runs'), { recursive: true });
   writeFileSync(join(repo, 'specs', slug, 'pipeline.json'), JSON.stringify({
-    slug, adw: 'fase', fase_de: 'grande', fase_id: id, estado, estagio, tentativa_build: 1, depende_de: [], estagios: ADW.fase, historico: [],
+    slug, adw: 'fase', fase_de: 'grande', fase_id: id, estado, estagio, tentativa_build: 1, depende_de: [], estagios, historico: [],
     tarefas: Object.fromEntries(devs.map((d) => [d, { estado: 'trabalhando', rodada: 1 }])), branch: `feat/${slug}`, base: 'feat/grande', ...(integrada ? { integrada_em: 'x' } : {}),
   }));
   return slug;
@@ -95,4 +95,18 @@ test('enxame: a mãe não mostra card vazio das próprias tarefas (dev-1 da mãe
   const g = grafoDemanda(t.repo, 'grande', AGORA);
   assert.ok(!g.nos.some((n) => n.id === 'dev-1'), 'dev-1 da mãe sem sessão não vira card');
   assert.ok(g.nos.some((n) => n.id === 'a/dev-1'), 'o dev-1 da fase aparece');
+});
+
+test('enxame: fase com aceite próprio mostra a qualidade e o produto trabalhando nela', () => {
+  const t = projetoEnxame({ fases: [{ id: 'a', arquivos: 'src/a/' }, { id: 'b', arquivos: 'src/b/' }] });
+  const slug = fase(t.repo, 'a', { estagio: 'aceite', estagios: ['aceite', ...ADW.fase] });
+  fase(t.repo, 'b');
+  sessao(t.repo, slug, 'aceite-1', 'qualidade');
+  rodando(t.repo);
+  const g = grafoDemanda(t.repo, 'grande', AGORA);
+  const q = g.nos.find((n) => n.id === 'a/qualidade');
+  assert.equal(q?.estado, 'ativo');
+  assert.equal(q.papel, 'qualidade');
+  assert.equal(g.nos.find((n) => n.id === 'a/produto')?.estado, 'fila');
+  assert.equal(g.nos.some((n) => n.id === 'b/qualidade'), false, 'fase sem aceite segue como era');
 });

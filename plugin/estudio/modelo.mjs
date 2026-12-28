@@ -255,7 +255,9 @@ export function grafoDemanda(repo, slug, agora = Date.now()) {
     // Sem sessão ainda: com a fase aberta, o card fica na tela. No build com a mãe rodando, o dev está preparando o
     // worktree (dependências, .env) antes de a sessão abrir; fora disso, na fila.
     const preparando = rodando && pf.estado === 'rodando' && pf.estagio === 'build';
-    const membros = [['gerente', 'gerente', RUNS_GERENTE, { lider: true }], ...nomes.map((d) => [d, 'dev', 'build', preparando && pf.tarefas?.[d]?.estado !== 'aprovada' ? { semSessao: 'preparando' } : {}])];
+    // O teste de aceite da fase é escrito e conferido antes do build dela.
+    const doAceite = (pf.estagios || []).includes('aceite') ? ['qualidade', 'produto'].map((x) => [x, x, 'aceite', {}]) : [];
+    const membros = [['gerente', 'gerente', RUNS_GERENTE, { lider: true }], ...doAceite, ...nomes.map((d) => [d, 'dev', 'build', preparando && pf.tarefas?.[d]?.estado !== 'aprovada' ? { semSessao: 'preparando' } : {}])];
     membros.forEach(([nome, papel, estagio, mais], i) => {
       const id = `${g.id}/${nome}`;
       agente(id, papel, estagio, `fase ${g.id}`, { grupo: g.id, faseAberta: !g.integrada, ...mais }, alvo, nome);

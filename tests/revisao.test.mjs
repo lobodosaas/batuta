@@ -216,7 +216,7 @@ test('layout: até 5 cards na coluna do reviewer, e o que vem depois vai para a 
   const caixas = Object.entries(pos).filter(([k]) => k !== 'orq' && k !== 'hub');
   for (const [a, p] of caixas) for (const [b, q] of caixas) if (a < b) assert.ok(Math.abs(p.x - q.x) >= 460 || Math.abs(p.y - q.y) >= 290, `${a} × ${b}`);
   assert.ok(pos.tester.x > pos.reviewer.x);
-  assert.deepEqual(layoutPadrao(['dev-1'], true, true), { orq: { x: 20, y: 20 }, hub: { x: 620, y: 340 }, 'dev-1': { x: 620, y: 20 }, reviewer: { x: 1160, y: 20 }, tester: { x: 1160, y: 340 }, document: { x: 1160, y: 660 } });
+  assert.deepEqual(layoutPadrao(['dev-1'], true, true), { orq: { x: 20, y: 20 }, hub: { x: 860, y: 340 }, 'dev-1': { x: 860, y: 20 }, reviewer: { x: 1400, y: 20 }, tester: { x: 1400, y: 340 }, document: { x: 1400, y: 660 } });
 });
 
 test('lente que falha por infra repete; esgotada, a revisão é erro de infraestrutura e não aprova nem gasta tentativa', { timeout: 180000 }, () => {

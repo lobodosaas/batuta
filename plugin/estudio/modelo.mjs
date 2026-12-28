@@ -38,8 +38,8 @@ const PAPEL_ESTAGIO = { reviewer: 'review', tester: 'e2e', document: 'document' 
 const comEsforco = (modelo, esforco) => (!modelo ? null : esforco && !String(modelo).endsWith(`-${esforco}`) ? `${modelo} · ${esforco}` : modelo);
 
 export function layoutPadrao(devs, comE2e, comDoc, lentes = []) {
-  // Colunas: orquestrador (520) | devs + hub (460) | reviewer, tester, document (460), com corredor de 80 px para os fios.
-  const colDev = 620, colRev = 1160, passo = 320;
+  // Colunas: orquestrador (760) | devs + hub (460) | reviewer, tester, document (460), com corredor de 80 px para os fios.
+  const colDev = 860, colRev = 1400, passo = 320;
   const pos = { orq: { x: 20, y: 20 }, hub: { x: colDev, y: 20 + devs.length * passo } };
   devs.forEach((d, i) => { pos[d] = { x: colDev, y: 20 + i * passo }; });
   pos.reviewer = { x: colRev, y: 20 };
@@ -49,6 +49,25 @@ export function layoutPadrao(devs, comE2e, comDoc, lentes = []) {
   if (comE2e) pos.tester = { x: colFim, y: 20 + antes * passo };
   if (comDoc) pos.document = { x: colFim, y: 20 + (comE2e ? antes + 1 : antes) * passo };
   return pos;
+}
+
+const FOLGA = 20;
+const seTocam = (a, b) => a.x < b.x + b.w + FOLGA && b.x < a.x + a.w + FOLGA && a.y < b.y + b.h + FOLGA && b.y < a.y + a.h + FOLGA;
+/**
+ * Tira um card de cima do outro. Fica onde está o que o dono pôs nesta demanda (`presos`), o orquestrador e o time. O resto volta ao lugar padrão se
+ * bater em alguém (o lugar herdado do projeto era de outra demanda) e, se ainda bater, desce até caber. Mexe nos próprios nós.
+ */
+export function semSobrepor(nos, { padrao = {}, presos = {}, time = [] } = {}) {
+  const firme = (n) => n.id === 'orq' || !!presos[n.id];
+  const postos = [...time, ...nos.filter(firme)];
+  for (const n of nos) {
+    if (firme(n)) continue;
+    const bate = () => postos.find((o) => seTocam(n, o));
+    if (bate() && padrao[n.id]) Object.assign(n, padrao[n.id]);
+    for (let o = bate(); o; o = bate()) n.y = o.y + o.h + FOLGA;
+    postos.push(n);
+  }
+  return nos;
 }
 
 /** Lentes da revisão mais recente (agentes reviewer-<lente> com run nessa tentativa). */
@@ -293,6 +312,8 @@ export function grafoDemanda(repo, slug, agora = Date.now()) {
   const padrao = layoutPadrao(devs, comE2e, comDoc, lentes);
   // Ordem: padrão → arranjo do projeto ('*') → o que foi salvo nesta demanda.
   for (const n of nos) Object.assign(n, padrao[n.id] || (n.grupo ? { x: n.x, y: n.y } : { x: 20, y: 20 }), geral[n.id] || {}, layout[n.id] || {});
+  // Com todos os nós, inclusive os que ainda não apareceram: o card que nasce depois não empurra os outros. A moldura do enxame já tem o seu lugar.
+  semSobrepor(nos.filter((n) => !n.grupo), { padrao, presos: layout, time: timeComLayout(repo, team, nos, geral, layout) });
 
   // Cards nascem com as sessões: o orquestrador sempre; cada agente só quando a sessão dele foi criada;
   // o hub quando o build começou (alguma sessão de dev existe ou já há estágio no histórico).

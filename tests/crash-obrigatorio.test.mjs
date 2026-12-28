@@ -23,6 +23,18 @@ test('descreveCrash: pega crash em português e inglês; estilo e melhoria comum
   ]) assert.equal(descreveCrash(t), false, t);
 });
 
+// Visto na demanda contas-lista do projeto de teste: "ao dos outros dois" virou "DoS", e a sugestão reprovou a revisão.
+test('"dos" em português não é DoS; a sigla continua valendo, e sugestão só sobre teste fica sugestão', () => {
+  for (const t of ['Alinhar o carregador ao dos outros dois', 'Um dos testes repete o critério', 'NOME DOS CAMPOS em maiúsculas']) assert.equal(descreveCrash(t), false, t);
+  for (const t of ['Payload grande permite DoS', 'Sem limite: abre para DDoS', 'permite denial of service']) assert.equal(descreveCrash(t), true, t);
+  const crash = 'Entrada nula derruba o servidor';
+  assert.equal(promoverCrashes([{ texto: crash, evidencia: 'src/api.mjs:3' }]).gaps.length, 1);
+  assert.equal(promoverCrashes([{ texto: crash, evidencia: '' }]).gaps.length, 1, 'sem arquivo, vale a regra');
+  assert.equal(promoverCrashes([{ texto: crash, evidencia: 'tests/api.test.mjs:3; src/api.mjs:9' }]).gaps.length, 1);
+  assert.deepEqual(promoverCrashes([{ texto: crash, evidencia: 'tests/aceite/api.aceite.test.mjs:3' }]).gaps, []);
+  assert.equal(consolidar([{ lente: 'testes', resultado: { veredito: 'aprovado', gaps: [], sugestoes: [{ texto: crash, evidencia: 'src/api.test.ts:3' }] } }]).aprovado, true);
+});
+
 test('consolidar: lente de segurança aprova com a sugestão "GET // derruba o servidor" → reprovado com 1 gap promovido pelo hub', () => {
   const r = consolidar([
     { lente: 'conformidade', resultado: { veredito: 'aprovado', gaps: [], itens: [{ id: 'A1', status: 'ok' }] } },

@@ -44,8 +44,9 @@ test('mergear traduz falha de credencial no push do GitHub', () => {
   } finally { delete process.env.AGY_SDLC_GH_BIN; }
 });
 
-test('mergear atualiza a base local após o merge no GitHub e avisa se estiver suja', () => {
-  for (const suja of [false, true]) {
+// A pasta do dono quase sempre tem arquivo solto: exigir a base sem nenhum deixava a cópia local velha, e a demanda seguinte nascia dela.
+test('mergear atualiza a base local após o merge no GitHub; arquivo solto não impede, e o que seria sobrescrito fica como está', () => {
+  for (const suja of [null, 'nao-rastreado.txt', 'feature.txt']) {
     const dir = mkdtempSync(join(tmpdir(), 'agy-entrega-base-'));
     const repo = join(dir, 'repo'); const bare = join(dir, 'github.com', 'dono', 'origin.git'); mkdirSync(join(dir, 'github.com', 'dono'), { recursive: true });
      execFileSync('git', ['init', '-q', '-b', 'dev', repo], { windowsHide: true });
@@ -62,13 +63,14 @@ test('mergear atualiza a base local após o merge no GitHub e avisa se estiver s
     const mergeSha = git(repo, 'commit-tree', mergeTree, '-p', 'dev', '-p', 'feat/x', '-m', 'merge');
     git(repo, 'reset', '-q', 'feat/x');
     git(repo, 'push', '-q', bare, `${mergeSha}:refs/heads/staged-merge`);
-    if (suja) writeFileSync(join(wt, 'nao-rastreado.txt'), 'local');
+    if (suja) writeFileSync(join(wt, suja), 'local');
     const gh = ghFalso(dir, bare, mergeSha, sha);
     process.env.AGY_SDLC_GH_BIN = `${process.execPath}|${gh}`;
     try {
       const resultado = mergear(repo, { branch: 'feat/x', slug: 'x' }, 'dev', sha);
-      if (suja) {
-        assert.equal(resultado.base_local, 'nao_atualizada'); assert.match(resultado.aviso_base, /alterações locais/);
+      if (suja) assert.equal(readFileSync(join(wt, suja), 'utf8'), 'local', 'o arquivo do dono não muda');
+      if (suja === 'feature.txt') {
+        assert.equal(resultado.base_local, 'nao_atualizada'); assert.match(resultado.aviso_base, /feature\.txt|overwritten|sobrescrit/);
         assert.equal(git(wt, 'rev-parse', 'HEAD'), inicio);
       } else {
         assert.equal(resultado.base_local, 'atualizada', resultado.aviso_base);

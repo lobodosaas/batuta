@@ -9,7 +9,7 @@ import { raizWorktrees } from './worktrees.mjs';
 /**
  * Junta o aceite das fases em `p.aceite`, provado contra o commit de antes de todas elas (`commit_inicial`): o build da mãe confere que ele
  * está intacto e verde, e o estágio aceite pode corrigi-lo. Roda uma vez, no fim do enxame, antes de qualquer dev da mãe. Vale o conteúdo que
- * o hub provou na fase; arquivo que sumiu continua na lista, para o build acusar. Teste que duas fases mudaram vale como ficou na junção.
+ * o hub provou na fase; arquivo que sumiu continua na lista, para o build acusar.
  */
 export function aceiteDaMae(repo, p) {
   const dir = join(repo, 'specs'); const wt = join(raizWorktrees(repo), p.slug, 'integracao');
@@ -18,7 +18,8 @@ export function aceiteDaMae(repo, p) {
     .filter((f) => f?.fase_de === p.slug && f.aceite?.arquivos?.length);
   if (!fases.length) return;
   const junta = (k) => [...new Set(fases.flatMap((f) => f.aceite[k] || []))];
-  const provado = (a) => { const s = [...new Set(fases.map((f) => f.aceite.shas?.[a]).filter(Boolean))]; return s.length === 1 ? s[0] : git(wt, ['hash-object', a], { permitirFalha: true }); };
+  // Se duas fases mudaram o mesmo teste, vale a versão que ficou na junção, desde que seja uma das provadas; senão o build acusa.
+  const provado = (a) => { const s = fases.map((f) => f.aceite.shas?.[a]).filter(Boolean); const atual = git(wt, ['hash-object', a], { permitirFalha: true }); return s.includes(atual) ? atual : s.at(-1); };
   const arquivos = junta('arquivos'); const regressao = junta('regressao');
   p.aceite = {
     chave: 'unica', fase: null, base: p.commit_inicial, pasta: fases[0].aceite.pasta, arquivos, testes: junta('testes'), ...(regressao.length ? { regressao } : {}),

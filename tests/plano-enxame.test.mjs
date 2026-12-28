@@ -103,7 +103,11 @@ test('mãe: vale o teste de aceite que o hub provou na fase; trocado ou apagado 
   aceiteDaMae(repo, p);
   assert.equal(p.aceite.shas['tests/aceite/a.test.mjs'], 'provado-a', 'não é o conteúdo de agora');
   assert.equal(p.aceite.shas['tests/aceite/sumiu.test.mjs'], 'provado-s', 'o que sumiu continua na lista');
-  assert.equal(p.aceite.shas['tests/aceite/junto.test.mjs'], git(wt, 'hash-object', 'tests/aceite/junto.test.mjs').trim(), 'o que duas fases mudaram vale como ficou na junção');
+  assert.equal(p.aceite.shas['tests/aceite/junto.test.mjs'], 'j2', 'nenhuma fase provou o que está ali: o build acusa');
+  const junto = git(wt, 'hash-object', 'tests/aceite/junto.test.mjs').trim();
+  faseCom(1, { 'tests/aceite/junto.test.mjs': junto });
+  aceiteDaMae(repo, p);
+  assert.equal(p.aceite.shas['tests/aceite/junto.test.mjs'], junto, 'das versões provadas, vale a que ficou na junção');
 });
 
 test('fase: o gerente devolve o teste de aceite à qualidade da própria fase, não ao dev', () => {

@@ -10,6 +10,17 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões: 
 - **O orquestrador pode usar os MCPs que o dono liberar.** Em `team.json`, `mcp.orquestrador` lista os servidores remotos (por URL) que o orquestrador recebe além do canal do hub, como a memória do projeto e o gerenciador de issues. Vale para Claude Code, Codex e OpenCode. Servidor local, endereço desta máquina e os nomes `batuta` e `navegador` não entram por essa lista. O dono confere o endereço de cada servidor com `mcp --aprovar-orquestrador` e aprova um por um (`mcp --aprovar-orquestrador <nome> --marca <marca>`); se o endereço mudar depois, o servidor sai até nova aprovação.
 
 ### Corrigido
+- **A revisão devolve cada problema a quem pode escrever o arquivo.** Um problema em `docs/arquitetura/`, nas ADRs ou na suíte de aceite ia para o dev, que é proibido de mexer ali: ele bloqueava e a demanda parava. Agora vai ao arquiteto ou à qualidade, o hub confere de novo e volta à revisão, sem acordar o dev à toa.
+- **O hub confere a entrega do arquiteto na hora.** JSON inválido ou mudado sem ADR só aparecia no build, de novo na mão do dev. Agora volta ao arquiteto, até 3 rodadas.
+- **Recomeçar do zero não apaga mais a decisão do arquiteto nem o teste da qualidade.** Só o código do dev vai fora, e reprovação que não era dele não conta para isso.
+- **A SPEC lista a tarefa do arquiteto.** Ela só trazia as dos devs, e a revisão reprovava a mudança na arquitetura como fora do pedido.
+- **A orientação do orquestrador chega ao dev que retoma a conversa.** Só a sessão nova a recebia.
+- **Abrir o Codex não depende mais de um Enter dar certo.** Quando ele chegava com a tela ainda sendo desenhada, o texto ficava parado na caixa e o hub esperava 90 segundos para tentar de novo.
+- **Função ou tela nova não vira mais mudança de arquitetura.** O arquiteto desenhava um módulo por arquivo e pedia uma ADR a cada função, e mexer na arquitetura sempre espera o dono. A fundação agora pede módulos por camada ou área e recusa um por arquivo, e o arquiteto sabe o que é (e o que não é) mudança de estrutura.
+- **O produto pode usar a prova `regressao`.** O plano aceitava os três tipos, mas a entrega das stories só aceitava `teste` e `tela`: em projeto com código, o critério de "continua igual" era recusado.
+- **A conferência do arquiteto só vale com veredito dado, sobre o texto que ele leu.** Marcar as fases do plano como aprovadas não pede outra conferência, e o laço abre a demanda assim que ela é feita.
+- **A parada geral, a pausa e os limites do dia valem também para o produto e o arquiteto na fase de plano.**
+- **`doctor --repo` confere o projeto pedido**, não a pasta de onde o comando foi chamado.
 - **O orquestrador sem shell (agy e OpenCode) consegue conduzir uma função nova.** Ele não tinha como chamar o produto, gerar a SPEC nem pedir a conferência do arquiteto. A ferramenta nova `hub_plano` faz os três.
 - **O arquiteto confere todo plano de função nova.** O procedimento mandava, mas nada cobrava, e o orquestrador ia do plano direto para a obra. Em projeto com `arquitetura.json`, o `init` de `feature` e `enxame` agora recusa plano que o arquiteto não conferiu, ou que mudou depois da conferência.
 - **A fundação não protege mais o código inteiro.** O arquiteto listava `src/**` e os testes como área protegida, e aí toda entrega parava esperando o dono. O hub agora recusa área que cobre o código em que o time trabalha e explica ao papel o que ela causa.

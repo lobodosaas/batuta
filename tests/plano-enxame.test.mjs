@@ -122,8 +122,12 @@ test('hub: do plano enxame à entrega, com gerente, aceite por fase e todas as c
     time: { run: RUN, verify: { cmd: 'node --test', timeout_s: 60, trava: false, afetados: false }, qualidade: { pasta: 'tests/aceite', cmd: 'node --test "tests/aceite/*.test.mjs"' }, max_agentes: 10, enxame: { vigia_espera_s: 5 } },
     cenario: {
       dev_so_escreve: true, criterios_e2e: ids, tecnico: { produto: { veredito: 'aprovado' } }, gerente: { cutucar_apos_s: 60 },
-      rodadas_reviewer: [{ veredito: 'aprovado', itens: ids.map((id) => ({ id, status: 'ok', evidencia: 'src/soma.mjs:1' })), gaps: [] }],
-      escrever: { ...obra(1, 'soma', 'export const soma = (a, b) => a + b;\n', 'soma(2, 3)', 5), ...obra(2, 'dobro', 'export const dobro = (a) => a * 2;\n', 'dobro(4)', 8), ...obra(3, 'media', "import { soma } from './soma.mjs';\nexport const media = (a, b) => soma(a, b) / 2;\n", 'media(2, 4)', 3) },
+      // A revisão final reprova o teste de aceite de uma fase, e depois aprova.
+      rodadas_reviewer: [
+        { veredito: 'reprovado', itens: ids.map((id) => ({ id, status: 'ok', evidencia: 'src/soma.mjs:1' })), gaps: [{ dono: 'dev-1', descricao: 'falta o caso negativo', evidencia: 'tests/aceite/soma.aceite.test.mjs:5' }] },
+        { veredito: 'aprovado', itens: ids.map((id) => ({ id, status: 'ok', evidencia: 'src/soma.mjs:1' })), checklist: [{ id: 'K1', status: 'feito', evidencia: 'tests/aceite/soma.aceite.test.mjs:5' }], gaps: [] },
+      ],
+      escrever: { 'grande/qualidade': [{ arquivo: 'tests/aceite/soma.aceite.test.mjs', conteudo: TESTE('A1', 'soma', 'soma', 'm.soma(-2, 3)', 1) }], ...obra(1, 'soma', 'export const soma = (a, b) => a + b;\n', 'soma(2, 3)', 5), ...obra(2, 'dobro', 'export const dobro = (a) => a * 2;\n', 'dobro(4)', 8), ...obra(3, 'media', "import { soma } from './soma.mjs';\nexport const media = (a, b) => soma(a, b) / 2;\n", 'media(2, 4)', 3) },
     },
   });
   git(t.repo, 'checkout', '-q', 'dev'); writeFileSync(join(t.repo, 'package.json'), '{"type":"module"}\n'); git(t.repo, 'add', 'package.json'); git(t.repo, 'commit', '-q', '-m', 'pacote'); git(t.repo, 'checkout', '-q', 'main');
@@ -150,9 +154,15 @@ test('hub: do plano enxame à entrega, com gerente, aceite por fase e todas as c
     assert.match(readFileSync(join(t.repo, 'specs', `grande--f${n}`, 'SPEC.md'), 'utf8'), new RegExp(`Critérios da fase: A${n}`));
   }
   assert.ok(Object.keys(t.fake()).some((k) => k.startsWith('gerente_revisao:')), 'o gerente revisou');
-  for (const estagio of ['review', 'e2e', 'document']) { const r = t.hub('stage', 'grande'); assert.equal(r.resultado, 'pass', `${estagio}: ${JSON.stringify(r)}`); }
+  assert.equal(t.hub('stage', 'grande').resultado, 'fail', 'a revisão final reprova o teste');
+  assert.equal(t.p('grande').estagio, 'aceite', 'vai à qualidade, na própria mãe');
+  const corrigido = t.hub('stage', 'grande');
+  assert.equal(corrigido.resultado, 'pass', JSON.stringify(corrigido));
+  assert.equal(t.p('grande').so_conferir, true, 'o dev não é acordado');
+  assert.match(readFileSync(join(t.repo, 'specs', 'grande', 'runs', 'aceite-2', 'qualidade', 'prompt.md'), 'utf8'), /media\.aceite\.test\.mjs[\s\S]*falta o caso negativo/, 'os testes de todas as fases e o que corrigir');
+  for (const estagio of ['build', 'review', 'e2e', 'document']) { const r = t.hub('stage', 'grande'); assert.equal(r.resultado, 'pass', `${estagio}: ${JSON.stringify(r)}`); }
   assert.deepEqual(pendenciasDoPlano(lerPlano(readFileSync(arq, 'utf8'))), [], 'tarefas, critérios e verify fechados pelo hub');
-  const doc = readFileSync(join(t.repo, 'specs', 'grande', 'runs', 'document-1', 'document', 'prompt.md'), 'utf8');
+  const doc = readFileSync(join(t.repo, 'specs', 'grande', 'runs', 'document-2', 'document', 'prompt.md'), 'utf8');
   for (const n of [1, 2, 3]) assert.match(doc, new RegExp(`- f${n}: .*specs/grande--f${n}/runs`), 'o build está nos runs da fase');
   const a = t.hub('approve', 'grande');
   assert.equal(a.ok, true, JSON.stringify(a));

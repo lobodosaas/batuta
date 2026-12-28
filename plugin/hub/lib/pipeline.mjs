@@ -16,6 +16,7 @@ import { alertarRepo } from './alertas.mjs';
 import { tipoDaFalha } from './ambiente.mjs';
 import { ehEscura } from './autonomia.mjs';
 import { desviarAoDono, proximoDaVolta } from './dono-do-gap.mjs';
+import { aceiteDaMae } from './aceite-da-mae.mjs';
 import { limparVolta, marcarVolta, registrarResultado, seguirNaVolta, TESTE_GLOBS } from './rota.mjs';
 
 /** Vezes que o dev pode devolver o teste de aceite ao papel qualidade (reportar_bloqueio) antes de a demanda bloquear (E5/T7). */
@@ -348,6 +349,7 @@ export function transicionar(repo, p, team, r) {
   if (estagio === 'build') delete p.so_conferir;
   if (r.resultado === 'fail' && ['build', 'review', 'gerente', 'e2e', 'aprovar'].includes(estagio) && p.estagio === 'build' && p.estado === 'rodando') {
     // No build, teste de aceite que falha é do código: só o que é do arquiteto (JSON inválido ou sem ADR) sai da mão do dev.
+    aceiteDaMae(repo, p);
     const desvio = desviarAoDono(p, estagio === 'build' ? null : team.qualidade?.pasta || null);
     if (desvio && !p.gaps_pendentes.length) p.historico.at(-1).desviada = true;
     if (desvio) evento(repo, { slug: p.slug, tipo: 'volta_ao_dono', de: estagio, para: desvio, arquitetura: p.gaps_arquitetura?.length || 0, aceite: (p.gaps_aceite?.length || 0) + (p.volta_dono?.aceite?.length || 0), dev: p.gaps_pendentes.length });

@@ -11,6 +11,12 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões: 
 - **O orquestrador pode usar os MCPs que o dono liberar.** Em `team.json`, `mcp.orquestrador` lista os servidores remotos (por URL) que o orquestrador recebe além do canal do hub, como a memória do projeto e o gerenciador de issues. Vale para Claude Code, Codex e OpenCode. Servidor local, endereço desta máquina e os nomes `batuta` e `navegador` não entram por essa lista. O dono confere o endereço de cada servidor com `mcp --aprovar-orquestrador` e aprova um por um (`mcp --aprovar-orquestrador <nome> --marca <marca>`); se o endereço mudar depois, o servidor sai até nova aprovação.
 
 ### Corrigido
+- **O número da caixa de entrada conta só o que espera você.** Sugestões, amostras de entrega e resumos somavam junto, e a bolinha vermelha nunca apagava. Agora ficam no fim da lista, com o título "Opcional".
+- **O gerente e o revisor não reprovam mais o que o hub e a qualidade põem na branch.** A SPEC da fase e o teste de aceite eram lidos como arquivo fora do pedido.
+- **Na fábrica escura e no modo ausente, o plano passa pelo produto e pelo arquiteto.** A instrução ainda mandava escrever a SPEC à mão.
+- **O orquestrador sem shell aprova pelo plano.** Ele editava a SPEC gerada para pôr o `approved`; agora o hub recusa e diz onde marcar.
+- **Codex, agy e OpenCode no comando não ficam parados na fase de plano.** O hub já os acordava no fim de cada estágio; agora também quando o produto entrega as stories e quando o arquiteto termina a conferência.
+- **A recusa do plano sem ADR diz que falta o nome do arquivo.** O texto falava em "arquivo em docs/adr/", e a pasta era o que vinha.
 - **Falha de ambiente não prende mais a demanda.** O hub perguntava pela saúde do app antes de repetir o estágio, mas o app só fica de pé no e2e: a espera nunca acabava, até bloquear. Agora repete, até 3 vezes, e só espera a máquina livre quando o estágio roda a suíte.
 - **O gerente consegue acompanhar a fase quando o Batuta ou o projeto fica numa pasta com espaço no nome** (como `Área de trabalho`). O comando dele era negado, e a fase seguia sem ninguém para cutucar dev parado. O comando de saúde do app, do testador, tinha a mesma falha e nem trazia o caminho.
 - **A demanda com gerente é entregue sem conflito falso.** O hub não reconhecia como dele a SPEC e as tarefas que grava para cada fase.

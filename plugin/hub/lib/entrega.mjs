@@ -14,6 +14,7 @@ import { arqRubrica } from './rodadas.mjs';
 import { traduzirErroGit } from './erros-git.mjs';
 import { timeDoPainel } from './config-origem.mjs';
 import { evento } from './pipeline.mjs';
+import { commitarDecisoes, unirHistorico } from './historico-docs.mjs';
 import { ehPlanejamentoDaDemanda } from './planejamento-base.mjs';
 
 export const SEM_REVISAO = 'há commit novo depois da revisão';
@@ -199,6 +200,9 @@ export function mergear(repo, p, base, sha, team = null) {
   } else {
     // Planejamento editado na base não é "sujeira": o baseLimpa o ignora e o hub só o move (aplicar) depois de a base passar por
     // ele, para a recusa por outro arquivo sujo não deixar o planejamento do orquestrador mexido.
+    unirHistorico(repo);
+    const decisoes = commitarDecisoes(onde, base);
+    if (decisoes) evento(repo, { slug: p.slug, tipo: 'decisoes_na_base', base, commit: decisoes });
     const plan = soltosDoPlanejamento(repo, onde, base, p.slug, sha);
     baseLimpa(repo, onde, base, p.slug, plan.tratados);
     sha = plan.aplicar().sha;
@@ -314,7 +318,7 @@ function atualizarBaseLocal(repo, base) {
     let wt = null;
     for (let i = 0; i < linhas.length; i++) if (linhas[i] === `branch refs/heads/${base}`) wt = linhas.slice(0, i).reverse().find((l) => l.startsWith('worktree '))?.slice(9);
     if (wt) {
-      if (git(wt, ['status', '--porcelain', '--untracked-files=all'])) return aviso(`base ${base} aberta com alterações locais`);
+      // Arquivo solto ou editado que o merge não toca fica como está. Se o merge fosse escrever por cima dele, o git recusa e nada muda.
       git(wt, ['merge', '--ff-only', '-q', `origin/${base}`]);
     } else {
       git(repo, ['fetch', '-q', 'origin', `${base}:${base}`]);
@@ -380,6 +384,7 @@ function desfazerMerge(wt, antes, copia) {
 export function atualizarComBase(wt, base, verificar, copia = null, esperado = null, reaproveitavel = null) {
   const antes = head(wt);
   if (esperado && antes !== esperado) return { status: 'intruso' };
+  unirHistorico(wt);
   const temRemote = (git(wt, ['remote'], { permitirFalha: true }) || '').split('\n').includes('origin');
   if (temRemote) git(wt, ['fetch', '-q', 'origin', base], { permitirFalha: true });
   const ref = temRemote && git(wt, ['rev-parse', '--verify', '-q', `origin/${base}`], { permitirFalha: true }) ? `origin/${base}` : base;

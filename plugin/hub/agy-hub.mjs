@@ -28,6 +28,7 @@ import { podeReaproveitar, verifyComReuso } from './lib/verify-reuso.mjs';
 import { gerarCronograma } from './lib/cronograma.mjs';
 import { ehSobraMovivel, guardarSobras } from './lib/sobras.mjs';
 import { commitarPlanejamentoNaBase, commitarPlanoNaBase } from './lib/planejamento-base.mjs';
+import { commitarDecisoes } from './lib/historico-docs.mjs';
 import { orientacaoDeMemoria, projetoDaMemoria } from './lib/memoria-projeto.mjs';
 import { agora, lerJson, lerJsonl, pipelineDoHub, saida, slugValido } from './lib/util.mjs';
 import { apagarAusente, assinatura, gravarAusente, horaDeRetomar, gravarAutonomia, lerAusente, lerAutonomia, lerTrava, modoAutonomia, pendencias, specAprovada } from './lib/ausente.mjs';
@@ -326,6 +327,7 @@ const comandos = {
     const branch = `feat/${slug}`;
     // F23: o planejamento (intent, SPEC, tarefas, orientação) entra na base antes da branch, senão fica não rastreado nela e o merge da entrega falha.
     const gitignoreNaBase = gitignoreAtualizado ? commitarIgnorados(repo, base) : { status: 'nada' };
+    commitarDecisoes(repo, base); // a branch nasce com as decisões: na entrega por PR elas vão junto
     const planejamentoNaBase = commitarPlanejamentoNaBase(repo, slug, base);
     garantirWorktree(repo, c.integracao, branch, base);
     const prep = await prepararWorktree(repo, c.integracao, team);

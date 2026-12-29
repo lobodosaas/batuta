@@ -12,6 +12,8 @@ const ESCREVEM = new Set(['tee', 'mkdir', 'touch']);
 const OPCAO_NODE = /^--(?:test|test-only|no-warnings|experimental-strip-types|test-(?:name-pattern|reporter|timeout|concurrency|isolation)(?:=.*)?)$/;
 const OPCAO_NPM = /^(?:--|-s|--silent|--run)$/;
 const EXECUTORES = new Set(['vitest', 'jest', 'mocha', 'ava']);
+// Do Jest e do Vitest, só as que não gravam nem carregam arquivo: fora `-u`, `--outputFile`, `--coverage`, `--config`, `--reporters`.
+const OPCAO_EXECUTOR = /^(?:-i|--runInBand|--verbose|--silent|--ci|--bail|--no-cache|--no-coverage|--forceExit|--detectOpenHandles|--runTestsByPath|--passWithNoTests|-t|--(?:testNamePattern|maxWorkers|testTimeout|bail)=[^$`]*)$/;
 const OPCAO_SET = /^[-+][eux]*o?$/;
 // Nomes que mudam como o shell acha arquivo ou comando, ou que ele mesmo preenche (o valor lido não seria o atribuído).
 export const NOME_ESPECIAL = /^(?:_.*|BASH.*|ZSH.*|zsh.*|NODE.*|npm_.*|PATH|path|fpath|FPATH|HOME|IFS|CDPATH|cdpath|PWD|OLDPWD|ENV|ZDOTDIR|SHELLOPTS|GLOBIGNORE|LD_.*|RANDOM|SRANDOM|SECONDS|EPOCH.*|LINENO|REPLY|reply|OPTARG|OPTIND|MATCH|match|argv|ARGC|ARGV0|status|options|prompt|FUNCNAME|DIRSTACK|dirstack|GROUPS|E?UID|E?GID|USERNAME|PPID|TTYIDLE|TRY_BLOCK.*|SHLVL|HIST.*|COLUMNS|LINES|pipestatus|PIPESTATUS)$/;
@@ -135,6 +137,8 @@ export function gravaNaPastaPorShell(cmd, naPasta) {
 
   const conferir = (seg) => {
     seg.destinos.forEach(conferirDestino);
+    // `timeout 500 npx jest ...`: o prazo só envolve o comando, que é conferido como se viesse sozinho.
+    if (/^(?:\/usr)?(?:\/bin\/)?timeout$/.test(seg.palavras[0]?.texto || '') && /^\d+[smh]?$/.test(seg.palavras[1]?.texto || '') && seg.palavras[2] && !seg.palavras[2].atribuicao) seg = { ...seg, palavras: seg.palavras.slice(2), destinos: [] };
     const [bin, ...args] = seg.palavras;
     if (!bin) return;
     if (bin.atribuicao) { atribuir(bin, seg); return; }
@@ -165,7 +169,7 @@ export function gravaNaPastaPorShell(cmd, naPasta) {
       if (!/^test(?::[\w:-]+)?$/.test(script || '') || !opcoes.every((o) => OPCAO_NPM.test(o))) duvida();
       return;
     }
-    if (nome === 'npx' && EXECUTORES.has(args[0]?.texto) && opcoes.every((o) => OPCAO_NPM.test(o))) return;
+    if (nome === 'npx' && EXECUTORES.has(args[0]?.texto) && opcoes.every((o) => OPCAO_NPM.test(o) || (/^(?:jest|vitest)$/.test(args[0].texto) && OPCAO_EXECUTOR.test(o)))) return;
     duvida(); // comando fora da lista
   };
 

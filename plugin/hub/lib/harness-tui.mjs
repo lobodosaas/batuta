@@ -1,6 +1,7 @@
 // Claude Code e Codex como TUI real no card do Estúdio (E4/E6). Aqui fica o que é de cada harness: binário, argumentos de
 // abertura e de retomada, ambiente do pty, os arquivos de configuração do run (fora do projeto) e os padrões de tela.
 // O laço (watchdog, cutucada, cobrança, cota, troca) é o do worker-tui.mjs; a política é a do ACP, pela ponte de hooks.
+import { pastasDeBuild, projetoAndroid } from './celular.mjs';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -172,7 +173,10 @@ export function prepararHarness(o) {
     gravarJson(mcp, { mcpServers: mcps }, { privado: true });
     args = (retomar, sessionId) => [...argsClaude({ sessionId, retomar, settings, mcp, modelo: o.modelo, esforco, nome: o.nome, settingSources: o.settingSources ?? '' }), ...(o.argsExtra || [])];
   } else {
-    const escrita = [o.runDir, ...((o.permissoes?.escrita) || [])];
+    // Gerar APK grava no cache do Gradle, na chave de depuração e no /tmp do Java. É raiz da sandbox, não área de escrita do papel (essa é a do ctx).
+    const android = projetoAndroid(o.cwd);
+    const escrita = [o.runDir, ...((o.permissoes?.escrita) || []), ...(android ? pastasDeBuild() : [])];
+    if (android && (o.plataforma || process.platform) !== 'win32') o = { ...o, excluirTmp: false };
     const porPerfil = !!esforco && temPerfilEmArquivo(binDoHarness('codex'));
     args = (retomar, sessionId) => [...argsCodex({ perfilEsforco: porPerfil, sessionId, retomar, cwd: o.cwd, escrita, modelo: o.modelo, esforco, mcps, hooks: hooksDaPonte('codex', comandoPonte(undefined, undefined, arqPonte)), semMcp: o.semMcp === true, ...(o.confianca ? { confianca: o.confianca } : {}), ...(o.plataforma ? { plataforma: o.plataforma } : {}), ...(o.projetos ? { projetos: o.projetos } : {}), ...(o.excluirTmp ? { excluirTmp: true } : {}), ...(o.sandbox ? { sandbox: o.sandbox } : {}) }), ...(o.argsExtra || [])];
   }

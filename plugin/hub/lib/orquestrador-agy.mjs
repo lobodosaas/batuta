@@ -4,6 +4,7 @@
 // MCP do orquestrador (nenhum servidor MCP global do dono: playwright, agent-desktop e afins seriam um shell por outro caminho),
 // a persona e o login copiado do dono. O token do canal vai só no `env` do servidor MCP, num arquivo privado fora do repo.
 // Quem chama é o Estúdio (W9): `comandoOrquestradorAgy` devolve o que ele precisa para abrir o terminal.
+import { textoDoCelular } from './celular.mjs';
 import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -92,7 +93,8 @@ export function prepararHomeAgyOrq({ repo, token, homeReal = homedir(), pluginDi
   const versao = lerJson(join(pluginDir, 'agy-plugin', 'plugin.json'), {}).version || '0.0.0';
   gravarJson(join(plugin, 'plugin.json'), { name: 'agy-sdlc-orq', displayName: 'agy-sdlc orquestrador', version: versao, description: 'Persona do orquestrador do agy-sdlc no Antigravity (só leitura e canal MCP batuta).' });
   const persona = readFileSync(join(pluginDir, 'agy-plugin', 'agents', 'sdlc-orquestrador.md'), 'utf8').split('{{PROCEDIMENTOS}}').join(join(pluginDir, 'procedimentos').replace(/\\/g, '/'));
-  writeFileSync(join(plugin, 'agents', 'sdlc-orquestrador.md'), persona);
+  const celular = textoDoCelular({ repo, papel: 'orquestrador', shell: false });
+  writeFileSync(join(plugin, 'agents', 'sdlc-orquestrador.md'), celular ? `${persona}\n${celular}\n` : persona);
   try { chmodSync(home, 0o700); chmodSync(mcpConfig, 0o600); } catch { /* Windows */ }
   return { home, mcpConfig, plugin };
 }

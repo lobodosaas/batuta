@@ -1010,7 +1010,7 @@
       return;
     }
     if (n.tipo === 'hub') {
-      for (const h of g.historico) linhas.push(el('div', `t-${h.resultado === 'pass' ? 'ok' : h.resultado === 'fail' ? 'aviso' : 'erro'}`, `${String(h.inicio || '').slice(11, 19)}  ${h.estagio} ${h.tentativa} · ${h.resultado} · ${h.motivo}`));
+      for (const h of g.historico) linhas.push(el('div', `t-${h.resultado === 'pass' ? 'ok' : h.resultado === 'fail' ? 'aviso' : 'erro'}`, `${h.inicio ? new Date(h.inicio).toLocaleTimeString('pt-BR', { hour12: false }) : ''}  ${h.estagio} ${h.tentativa} · ${h.resultado} · ${h.motivo}`));
       caixa.replaceChildren(...(linhas.length ? linhas : [el('div', 't-meta', t('hub.semEstagios'))]));
       return;
     }
@@ -1163,11 +1163,14 @@
     $('#lista-demandas').replaceChildren();
     if (!$('#painel-demandas').hidden) renderPainelDemandas();
     const todos = (g?.nos || []).filter((n) => n.tipo !== 'papel'); // os cards permanentes do time não são sessões
-    const vivos = new Set(todos.map((n) => n.id));
+    // Qualidade, produto e arquiteto trabalham no card permanente, sem card de sessão: entram na lista enquanto trabalham.
+    const papeis = (g?.nos || []).filter((n) => n.tipo === 'papel' && n.estado === 'ativo' && !todos.some((x) => x.papel === n.papel && x.estado === 'ativo'));
+    const vivos = new Set([...todos, ...papeis].map((n) => n.id));
     for (const k of avatares.keys()) if (!vivos.has(k.split('|')[1])) avatares.delete(k);
     // A lateral segue o palco: agentes que já terminaram saem da lista (ficam a um clique, em "N encerradas").
-    const nos = nosDoPalco().filter((n) => n.tipo !== 'papel');
-    const ocultas = todos.length - nos.length;
+    const sessoes = nosDoPalco().filter((n) => n.tipo !== 'papel');
+    const nos = [...sessoes, ...papeis];
+    const ocultas = todos.length - sessoes.length;
     const maisEncerradas = [];
     if (ocultas > 0) {
       const m = el('button', 'sessoes-encerradas', t('lateral.encerradas', { n: ocultas }));

@@ -104,6 +104,17 @@ export function trabalhandoNaFundacao(repo) {
   }));
 }
 
+/**
+ * Papéis sem card de run com sessão aberta num estágio da demanda agora. Quem roda em terminal o Estúdio já vê pelo terminal; por OpenCode e agy não há
+ * terminal, e o card dizia "parado" durante o aceite inteiro. `desde`: início do estágio (ms); sessão mais velha sem fim é sobra de uma queda.
+ */
+export function trabalhandoNosRuns(runsDir, desde = 0) {
+  return PAPEIS_SEM_RUN.filter((papel) => subdirs(runsDir).some((run) => {
+    let s = null; try { s = lerJson(join(runsDir, run, papel, 'sessao.json'), null); } catch { /* sessão sendo gravada */ }
+    return !!s?.inicio && !s.fim && Date.parse(s.inicio) >= desde;
+  }));
+}
+
 const ESTADO_DO_PAPEL = { ativo: 'ativo', preparando: 'ativo', erro: 'erro', bloqueado: 'bloqueado' };
 const STATUS = { ativo: 'trabalhando', erro: 'erro', bloqueado: 'bloqueado', fila: 'parado' };
 
@@ -121,14 +132,15 @@ export const TIME_H = 230;
 /**
  * Cards permanentes do time: um por papel de PAPEIS. `nos`: os cards de run da demanda (para o estado do papel).
  * Cada um: { id: 'time-<papel>', tipo: 'papel', papel, estado, motor, modelo, esforco, identidade, ultimaEntrega, conversa }.
+ * `trabalhando`: papéis com sessão aberta fora dos cards de run (trabalhandoNosRuns).
  * `conversa`: null (papel sem conversa) | { possivel, motivo: null|'agy'|'motor' }.
  */
-export function cardsDoTime(repo, team, nos = [], { cache: usarCache = true } = {}) {
+export function cardsDoTime(repo, team, nos = [], { cache: usarCache = true, trabalhando = [] } = {}) {
   const entregas = existsSync(repo) ? ultimasEntregas(repo, { cache: usarCache }) : {};
-  const naFundacao = existsSync(repo) ? trabalhandoNaFundacao(repo) : [];
+  const agora = [...trabalhando, ...(existsSync(repo) ? trabalhandoNaFundacao(repo) : [])];
   return PAPEIS.map((papel, i) => {
     const m = modeloDe(team, papel);
-    const estado = naFundacao.includes(papel) ? 'ativo' : estadoDoPapel(nos, papel);
+    const estado = agora.includes(papel) ? 'ativo' : estadoDoPapel(nos, papel);
     const motivo = CONVERSAVEIS.includes(papel) ? motivoSemConversa(m.motor) : undefined;
     return {
       id: `time-${papel}`, tipo: 'papel', papel, titulo: papel, sub: '', persona: PERSONA[papel],

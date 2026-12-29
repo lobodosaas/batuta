@@ -16,6 +16,9 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões: 
 - **O orquestrador pode usar os MCPs que o dono liberar.** Em `team.json`, `mcp.orquestrador` lista os servidores remotos (por URL) que o orquestrador recebe além do canal do hub, como a memória do projeto e o gerenciador de issues. Vale para Claude Code, Codex e OpenCode. Servidor local, endereço desta máquina e os nomes `batuta` e `navegador` não entram por essa lista. O dono confere o endereço de cada servidor com `mcp --aprovar-orquestrador` e aprova um por um (`mcp --aprovar-orquestrador <nome> --marca <marca>`); se o endereço mudar depois, o servidor sai até nova aprovação.
 
 ### Corrigido
+- **A qualidade não é mais barrada ao gravar o próprio teste.** Código como `=>(` dentro do arquivo, ou entre aspas, era lido como comando do shell. O que o shell roda de verdade segue barrado.
+- **Qualidade, produto e arquiteto aparecem na lista de sessões enquanto trabalham.** Eles trabalham no card fixo do time, e a lista só olhava os outros. Por OpenCode e Antigravity, o card dizia "parado" durante o aceite inteiro.
+- **As horas nos cards seguem o relógio da máquina.** Saíam em UTC, três horas a mais no Brasil.
 - **No terminal do Codex, `HUB status` não diz mais que o estágio parou enquanto ele roda.** A sandbox do Codex não enxerga os processos de fora, e o hub sugeria iniciar de novo o que já estava rodando.
 - **`hub_plano resultado` mostra também o que rodou pelo terminal.** Antes o aviso de fim mandava ler ali e a resposta era que nada tinha rodado.
 - **Conferência de plano pulada não aparece mais como aprovação do arquiteto.** Sem `arquitetura.json`, o aviso diz que ela foi pulada.

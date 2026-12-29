@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { grafoDemanda, grafoVazio } from '../plugin/estudio/modelo.mjs';
+import { grafoDemanda, grafoVazio, linhasDeEventos } from '../plugin/estudio/modelo.mjs';
 import { CONVERSAVEIS, cardsDoTime, fiosDoTime, papelDoAgente, varrerEntregas } from '../plugin/estudio/time.mjs';
 import { idDaConversa, prepararConversa } from '../plugin/estudio/conversa.mjs';
 import { PAPEIS } from '../plugin/hub/lib/papeis.mjs';
@@ -211,4 +211,24 @@ test('Estúdio: Conversar abre a TUI do papel, recusa qualidade e agy, e Fechar 
     e.fechar();
     delete process.env.AGY_SDLC_CLAUDE_BIN;
   }
+});
+
+// Visto em uso: a qualidade escrevia os testes de aceite e a lista de sessões mostrava só o orquestrador; por OpenCode, até o card dizia "parado".
+test('modelo: papel sem card de run aparece trabalhando no estágio da demanda, sem depender de terminal', () => {
+  const repo = repoCom(); const slug = 'demo'; const agora = Date.now(); const iso = (ms) => new Date(ms).toISOString();
+  gravar(join(repo, 'specs', slug, 'pipeline.json'), { slug, estado: 'rodando', estagio: 'aceite', estagios: ['aceite', 'build', 'review'], historico: [], branch: 'b', base: 'main', tentativa_build: 1 });
+  const lock = join(repo, 'specs', slug, '.lock'); const sessao = (run, papel, x) => gravar(join(repo, 'specs', slug, 'runs', run, papel, 'sessao.json'), x);
+  const estados = () => Object.fromEntries(grafoDemanda(repo, slug).time.map((n) => [n.papel, n.statusChave]));
+  sessao('aceite-1', 'qualidade', { inicio: iso(agora - 60000) }); sessao('aceite-0', 'produto', { inicio: iso(agora - 3600000) });
+  assert.equal(estados().qualidade, 'parado', 'sem estágio rodando, sessão sem fim é sobra');
+  gravar(lock, { pid: process.pid, inicio: agora - 120000, batida: agora });
+  assert.equal(estados().qualidade, 'ativo');
+  assert.equal(estados().produto, 'parado', 'sessão de antes deste estágio');
+  sessao('aceite-1', 'qualidade', { inicio: iso(agora - 60000), fim: iso(agora) });
+  assert.equal(estados().qualidade, 'parado', 'terminou');
+});
+
+test('horas dos cards saem no relógio da máquina, não em UTC', () => {
+  assert.match(linhasDeEventos([{ t: new Date(2026, 11, 29, 16, 0, 7).toISOString(), tipo: 'erro', fase: 'x', erro: 'y' }])[0].t, /^16:00:07 /);
+  assert.match(linhasDeEventos([{ tipo: 'erro', fase: 'x', erro: 'y' }])[0].t, /^\s+✗/, 'evento sem hora não mostra data inválida');
 });

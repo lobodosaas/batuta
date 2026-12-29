@@ -142,7 +142,7 @@ test('passagem: falha ao montar segue com o prompt original e registra', () => {
   const ev = lerJsonl(join(o.runDir, 'eventos.jsonl'));
   assert.equal(ev[0].tipo, 'passagem'); assert.ok(ev[0].erro);
   assert.match(linhasDeEventos(ev)[0].t, /sem resumo/);
-  assert.equal(linhasDeEventos([{ t: '2026-01-01T10:20:30Z', tipo: 'passagem', de: 'agy', para: 'opencode', arquivos: 2, passos: 3 }])[0].t, '10:20:30  ⇄ passagem agy → opencode · 2 arquivo(s), 3 passo(s)');
+  assert.equal(linhasDeEventos([{ t: new Date(2026, 0, 1, 10, 20, 30).toISOString(), tipo: 'passagem', de: 'agy', para: 'opencode', arquivos: 2, passos: 3 }])[0].t, '10:20:30  ⇄ passagem agy → opencode · 2 arquivo(s), 3 passo(s)');
 });
 
 test('passagem: runs interrompidos são os da mesma tentativa, depois do último que terminou', () => {

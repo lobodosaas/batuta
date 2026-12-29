@@ -8,10 +8,10 @@ import { listarEvidencias } from '../hub/lib/evidencias.mjs';
 import { LENTES } from '../hub/lib/revisao.mjs';
 import { acaoDaAtividade, acaoDoEvento, GENERICAS } from '../hub/lib/acao.mjs';
 import { lerParada, lerPausa } from '../hub/lib/freios.mjs';
-import { lerTrava } from '../hub/lib/ausente.mjs';
 import { agentesDoEstagio, categoriaDe } from '../hub/lib/vagas.mjs';
 import { estadoDaFase, fasesDe } from '../hub/lib/enxame.mjs';
-import { cardsDoTime, fiosDoTime } from './time.mjs';
+import { cardsDoTime, fiosDoTime, trabalhandoNosRuns } from './time.mjs';
+import { lerTrava } from '../hub/lib/ausente.mjs';
 import { equipeComOrquestradorEfetivo, rotulosDoOrq } from './orq-config.mjs';
 
 /** E4: as fases da demanda-mãe como grupos (gerente + devs) para o fluxo: [{ id, estado, estagio, dependeDe, devs, gerente, integrada }]. */
@@ -87,11 +87,14 @@ function ultimoRun(runsDir, estagio, agente) {
   return runs.pop() || null;
 }
 
+/** HH:MM:SS no relógio da máquina: os eventos são gravados em UTC e a tela mostrava três horas a mais. */
+const horaDe = (t) => { const d = new Date(t || NaN); return Number.isNaN(d.getTime()) ? '' : [d.getHours(), d.getMinutes(), d.getSeconds()].map((n) => String(n).padStart(2, '0')).join(':'); };
+
 /** Formata eventos do hub como linhas de terminal ({ t, tipo }). */
 export function linhasDeEventos(ev) {
   const out = [];
   for (const e of ev) {
-    const hora = String(e.t || '').slice(11, 19);
+    const hora = horaDe(e.t);
     if (e.tipo === 'inicio') out.push({ t: `${hora}  sessão aberta · ${e.persona || ''}`, tipo: 'meta' });
     else if (e.tipo === 'modelo') out.push({ t: `${hora}  modelo ${e.modelo}`, tipo: 'meta' });
     else if (e.tipo === 'esforco' && e.aplicado) out.push({ t: `${hora}  esforço ${e.aplicado}${e.pedido && e.pedido !== e.aplicado ? ` (pedido ${e.pedido}, o modelo não tem)` : ''}`, tipo: 'meta' });
@@ -169,7 +172,7 @@ export function telaDoAgente(ev, n = 6) {
   const desde = ev.map((e) => e.tipo).lastIndexOf('inicio');
   const raiz = ev[desde]?.cwd || '';
   const out = [];
-  const por = (e, l) => { const h = /^\d\d:\d\d:\d\d$/.test(String(e.t || '').slice(11, 19)) ? String(e.t).slice(11, 19) : ''; const ult = out[out.length - 1]; if (ult && ult.tipo === l.tipo && ult.texto === l.texto && !!ult.falhou === !!l.falhou) ult.h = h; else out.push({ h, ...l }); };
+  const por = (e, l) => { const h = horaDe(e.t); const ult = out[out.length - 1]; if (ult && ult.tipo === l.tipo && ult.texto === l.texto && !!ult.falhou === !!l.falhou) ult.h = h; else out.push({ h, ...l }); };
   for (let i = Math.max(desde, 0); i < ev.length; i++) {
     const e = ev[i];
     if (e.tipo === 'passo' && e.status !== 'pending') {
@@ -322,7 +325,8 @@ export function grafoDemanda(repo, slug, agora = Date.now()) {
   const hubVisivel = p.historico.length > 0 || nos.some((n) => n.papel === 'dev' && n.run);
   const visiveis = nos.filter((n) => n.id === 'orq' || (n.id === 'hub' ? hubVisivel : temSessao(n)));
   const ids = new Set(visiveis.map((n) => n.id));
-  const time = timeComLayout(repo, team, visiveis, geral, layout);
+  const trava = rodando ? lerTrava(join(repo, 'specs', slug, '.lock')) : null;
+  const time = timeComLayout(repo, team, visiveis, geral, layout, trava?.inicio ? trabalhandoNosRuns(runsDir, trava.inicio) : []);
 
   return {
     slug, estado: p.estado, estagio: p.estagio, estagios: p.estagios, tentativa: p.tentativa_build, motivo: p.motivo || null,
@@ -337,8 +341,8 @@ export function grafoDemanda(repo, slug, agora = Date.now()) {
 }
 
 /** Cards permanentes do time com o arranjo salvo do projeto ('*') e da demanda por cima do padrão. */
-function timeComLayout(repo, team, nos, geral = {}, layout = {}) {
-  return cardsDoTime(repo, team, nos).map((n) => Object.assign(n, geral[n.id] || {}, layout[n.id] || {}));
+function timeComLayout(repo, team, nos, geral = {}, layout = {}, trabalhando = []) {
+  return cardsDoTime(repo, team, nos, { trabalhando }).map((n) => Object.assign(n, geral[n.id] || {}, layout[n.id] || {}));
 }
 
 /** Devs que recebem correção agora ("*" = todos). */
@@ -399,7 +403,7 @@ export function detalheAgente(repo, slug, run, agente) {
   const ler = (f) => (existsSync(join(base, f)) ? readFileSync(join(base, f), 'utf8') : null);
   return {
     linhas: linhasDeEventos(ev),
-    permissoes: ev.filter((e) => e.tipo === 'permissao').map((e) => ({ t: String(e.t).slice(11, 19), decisao: e.decisao, regra: e.regra, alvo: String(e.alvo || '').slice(0, 200) })),
+    permissoes: ev.filter((e) => e.tipo === 'permissao').map((e) => ({ t: horaDe(e.t), decisao: e.decisao, regra: e.regra, alvo: String(e.alvo || '').slice(0, 200) })),
     resultado: ler('resultado.json'),
     prompt: ler('prompt.md'),
     evidencias: listarEvidencias(base),

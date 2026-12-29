@@ -32,7 +32,7 @@ test('tela: últimos passos da sessão, com a ação segura do balão, sem argum
     ['rodar', 'Rodar npm test', false], ['rodar', 'Rodar npm test', true], ['editar', 'Editar src/app.js', false],
     ['negado', undefined, false], ['cutucada', undefined, false], ['relancado', undefined, false], ['erro', 'cota', false], ['erro', 'infra', false],
   ], 'sessão anterior, fala, pendente e repetição seguida não entram');
-  assert.equal(tela[2].h, '11:59:21', 'repetição seguida só atualiza a hora');
+  assert.equal(tela[2].h, new Date(ev(39, {}).t).toTimeString().slice(0, 8), 'repetição seguida só atualiza a hora (no relógio da máquina)');
   const json = JSON.stringify(tela);
   for (const segredo of ['segredo123', 'ghp_', 'rm -rf', 'senha', 'sk-ant', 'abc', 'velho']) assert.ok(!json.includes(segredo), segredo);
   assert.equal(telaDoAgente(lista).length, 6, 'padrão: 6 linhas, as mais novas');
@@ -397,7 +397,7 @@ test('B1: só o orquestrador leva o motivo de "esperando você"; os outros ficam
 });
 test('B4: hora fora do formato não vai para a tela', () => {
   const tela = telaDoAgente([{ t: 'lixo<script>', tipo: 'inicio', cwd: RAIZ }, { t: 'lixo<script>', tipo: 'cutucada' }, { t: '2026-12-04T10:11:12.000Z', tipo: 'relancado' }]);
-  assert.deepEqual(tela.map((l) => l.h), ['', '10:11:12']);
+  assert.deepEqual(tela.map((l) => l.h), ['', new Date('2026-12-04T10:11:12.000Z').toTimeString().slice(0, 8)]);
 });
 
 test('custo dos bonecos: 16 devs e o resto do time cabem no orçamento de malhas, com um material só', async () => {

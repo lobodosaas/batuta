@@ -33,3 +33,11 @@ test('política: vale para os papéis do time; o próprio run continua legível'
   assert.equal(pedir('dev', `cat ${H}/outro/a.txt`).regra, 'leitura-fora-do-projeto');
   assert.equal(pedir('dev', `cat "${P}/specs/x/runs/build-1/dev-1/prompt.md"`).decisao, 'permitir');
 });
+
+test('caminho com espaço: a barra antes do espaço vale como as aspas, dentro e fora da área', () => {
+  const casa = '/home/ana'; const area = `${casa}/Área de trabalho/app`; const o = { areas: [area], cwd: `${area}/wt`, casa, temp: '/tmp' };
+  const barra = (p) => p.replace(/ /g, '\\ ');
+  for (const c of [`cat ${barra(area)}/runs/verify.log | tail -120`, `sed -n '1,9p' a.ts; echo ---; cat ${barra(area)}/v.log`, `cd ${barra(area)} && cat v.log`, `grep -n "a b" ${barra(area)}/v.log`, `find ${barra(area)} -name x -exec ls {} \\;`]) assert.equal(leituraFora(c, o), null, c);
+  assert.equal(leituraFora(`cat ${barra(`${casa}/Área de trabalho/outro/.env`)}`, o), `${casa}/Área de trabalho/outro/.env`, 'a recusa cita o caminho inteiro');
+  for (const c of [`cat ${barra(`${casa}/outro projeto/.env`)}`, `cat ${barra(area)}/a.log ${casa}/.env`, `cat ${barra(area)}/a.log; cat ${casa}/.env`, `find . -exec ls {} \\; ; cat ${casa}/.env`, `cat ${barra(area)}/../outro/.env`, `cat "${area}/a\\ b" ${casa}/.env`, `cat a\\\\ ${casa}/.env`, `echo \\" ; cat ${casa}/.env ; echo \\"`]) assert.equal(typeof leituraFora(c, o), 'string', c);
+});

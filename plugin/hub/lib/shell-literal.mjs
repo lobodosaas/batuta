@@ -28,8 +28,27 @@ const SENSIVEL = /\b(git|gh|rm|rmdir|unlink|shred|rimraf|trash|del|erase|curl|wg
 const POS = String.raw`(^|[;&|(\n]\s*)((sudo|nohup|time|nice|command)\s+)*`;
 const SEMPRE = [
   new RegExp(POS + String.raw`(eval|source|exec|iex|invoke-expression|alias)(\s|$)`, 'i'),
-  /(^|[\s;&|(){}])base64(\s|$)|\|\s*(sudo\s+)?(bash|sh|zsh|dash|ksh|fish|cmd|powershell|pwsh)(\.exe)?(\s|$)|<<<|[<>]\(/i,
+  /(^|[\s;&|(){}])base64(\s|$)|\|\s*(sudo\s+)?(bash|sh|zsh|dash|ksh|fish|cmd|powershell|pwsh)(\.exe)?(\s|$)|<<</i,
 ];
+/** O que faz o shell rodar um texto que veio como dado (corpo de arquivo, argumento entre aspas). */
+const RODA_TEXTO = /\b(?:\w{0,4}sh|source|env|xargs|cmd|powershell|pwsh)\b|(?:^|[\s;&|])\.{1,2}(?:\s|\/)/i;
+
+/** Troca por aspas vazias o que está entre aspas e o shell só repassa. Aspas duplas com `$(` ou crase ficam: dentro delas há comando. Aspas sem par: o texto como veio. */
+function semTextoEntreAspas(s) {
+  let saida = '';
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (c === '\\') { saida += c + (s[++i] ?? ''); continue; }
+    if (c !== "'" && c !== '"') { saida += c; continue; }
+    let f = i + 1;
+    while (f < s.length && s[f] !== c) f += c === '"' && s[f] === '\\' ? 2 : 1;
+    if (f >= s.length) return s;
+    const dentro = s.slice(i, f + 1);
+    saida += c === '"' && /\$\(|`/.test(dentro) ? dentro : c + c;
+    i = f;
+  }
+  return saida;
+}
 
 /**
  * Motivo (curto) se o comando do agente monta, por indireção, algo que a política nega: eval, base64 | sh, comando que
@@ -39,11 +58,14 @@ const SEMPRE = [
 export function indirecaoDeAgente(comando) {
   const cru = String(comando || '');
   const norm = normalizarShell(cru);
-  for (const re of SEMPRE) if (re.test(cru) || re.test(norm)) return 'eval-ou-base64-ou-pipe-em-shell';
-  if (/\bxargs\b/i.test(norm) && SENSIVEL.test(norm.slice(norm.search(/\bxargs\b/i)))) return 'xargs-com-comando-sensivel';
   // O corpo de um arquivo gravado (`cat > a.ts <<'E'`) não é comando nem variável do shell, a menos que o resto do comando possa rodá-lo.
   const resto = semHereDoc(cru);
-  const semCorpo = /\b(?:\w{0,4}sh|source|env|xargs|cmd|powershell|pwsh)\b|(?:^|[\s;&|])\.{1,2}(?:\s|\/)/i.test(normalizarShell(resto)) ? cru : resto;
+  const roda = RODA_TEXTO.test(normalizarShell(resto));
+  const semCorpo = roda ? cru : resto;
+  for (const re of SEMPRE) if (re.test(semCorpo) || re.test(normalizarShell(semCorpo))) return 'eval-ou-base64-ou-pipe-em-shell';
+  // `<(cmd)` e `>(cmd)` só rodam fora das aspas: em `node -e 'l.map((x)=>(x+1))'` é código JavaScript.
+  if (/[<>]\(/.test(roda ? cru : semTextoEntreAspas(resto))) return 'eval-ou-base64-ou-pipe-em-shell';
+  if (/\bxargs\b/i.test(norm) && SENSIVEL.test(norm.slice(norm.search(/\bxargs\b/i)))) return 'xargs-com-comando-sensivel';
   for (const texto of new Set([semCorpo, normalizarShell(semCorpo)])) {
     for (const trecho of texto.split(/&&|\|\||[;&|\n]/)) {
       const t = trecho.trim().replace(/\$\?/g, '');

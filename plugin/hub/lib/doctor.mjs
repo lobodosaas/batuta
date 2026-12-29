@@ -1,7 +1,7 @@
 // Confere (e com --fix, instala) o que o agy-sdlc precisa na máquina.
 import { spawnSync } from 'node:child_process';
-import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { agyBin, argsNavegador } from './acp.mjs';
@@ -248,10 +248,21 @@ export function doctor({ fix = false, repo = process.cwd() } = {}) {
   const ehReserva = motorReserva(team) === 'opencode';
   const usaOpencode = ehReserva || PAPEIS.some((p) => motorDe(team, p) === 'opencode');
   const [oc, ...ocPre] = opencodeBin();
-  const ocV = spawnSync(oc, [...ocPre, '--version'], { encoding: 'utf8', timeout: 30000, windowsHide: true, shell: oc === 'opencode' && process.platform === 'win32' });
+  const versaoOc = (env = process.env) => spawnSync(oc, [...ocPre, '--version'], { encoding: 'utf8', timeout: 30000, windowsHide: true, env, shell: oc === 'opencode' && process.platform === 'win32' });
+  let ocV = versaoOc();
+  // Existe e não respondeu. O OpenCode abre o log na pasta de dados antes de tudo: na sandbox do Codex, que não grava ali, até o --version falha.
+  const falhouOc = ocV.status !== 0 && ocV.error?.code !== 'ENOENT' && process.platform !== 'win32' ? ocV : null;
+  let semDados = false;
+  if (falhouOc) {
+    const outra = mkdtempSync(join(tmpdir(), 'agy-doctor-oc-'));
+    try { const r = versaoOc({ ...process.env, XDG_DATA_HOME: outra }); if (r.status === 0) { ocV = r; semDados = true; } } finally { try { rmSync(outra, { recursive: true, force: true }); } catch { /* pasta temporária */ } }
+  }
   const temOc = ocV.status === 0;
-  add('OpenCode (motor opcional)', temOc, temOc ? `versão ${(ocV.stdout || '').trim()}` : 'não encontrado', usaOpencode, temOc ? null : 'npm install -g opencode-ai; depois `opencode providers login`');
-  if (temOc && usaOpencode && !process.env.AGY_SDLC_OPENCODE_BIN) {
+  const erroOc = falhouOc && `instalado, mas \`opencode --version\` falhou (${falhouOc.status === null ? falhouOc.error?.code || 'interrompido' : `código ${falhouOc.status}`}): ${`${falhouOc.stderr || ''}${falhouOc.stdout || ''}`.trim().split('\n')[0].slice(0, 200) || 'sem saída'}`;
+  add('OpenCode (motor opcional)', temOc, temOc ? `versão ${(ocV.stdout || '').trim()}${semDados ? '; este terminal não grava na pasta de dados do OpenCode (é assim na sandbox do Codex; o Estúdio abre os agentes fora dela)' : ''}` : erroOc || 'não encontrado', usaOpencode,
+    temOc ? null : erroOc ? 'rode `opencode --version` no seu terminal e corrija o que ele disser' : 'npm install -g opencode-ai; depois `opencode providers login`');
+  if (semDados && usaOpencode) add('modelos do OpenCode disponíveis', false, 'não conferido: este terminal não abre o OpenCode do usuário', false, 'rode o doctor no seu terminal, fora da sandbox');
+  if (temOc && !semDados && usaOpencode && !process.env.AGY_SDLC_OPENCODE_BIN) {
     // Os modelos que os papéis usam precisam aparecer em `opencode models` (provedor logado).
     const lista = spawnSync(oc, [...ocPre, 'models'], { encoding: 'utf8', timeout: 60000, windowsHide: true }).stdout || '';
     const faltam = [...new Set(PAPEIS.filter((p) => ehReserva || motorDe(team, p) === 'opencode').map((p) => modeloDe({ ...team, motores: { ...(team.motores || {}), [p]: 'opencode' } }, p).modelo))].filter((m) => !lista.split(/\r?\n/).some((l) => l.trim() === m));

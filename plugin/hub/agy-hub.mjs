@@ -32,7 +32,7 @@ import { commitarDecisoes } from './lib/historico-docs.mjs';
 import { atualizarBaseLocal } from './lib/base-local.mjs';
 import { orientacaoDeMemoria, projetoDaMemoria } from './lib/memoria-projeto.mjs';
 import { agora, lerJson, lerJsonl, pipelineDoHub, saida, slugValido } from './lib/util.mjs';
-import { apagarAusente, assinatura, gravarAusente, horaDeRetomar, gravarAutonomia, lerAusente, lerAutonomia, lerTrava, modoAutonomia, pendencias, specAprovada } from './lib/ausente.mjs';
+import { apagarAusente, assinatura, espacoDePids, gravarAusente, horaDeRetomar, gravarAutonomia, lerAusente, lerAutonomia, lerTrava, modoAutonomia, pendencias, specAprovada } from './lib/ausente.mjs';
 import { arquivosDaEntrega, atualizarComBase, avisoDeOrigem, commitsDaBranch, faltaRevisar, gates, mergear, pontaDe, SEM_REVISAO, TOCA_PROTEGIDO } from './lib/entrega.mjs';
 import { conferirPulados } from './lib/rota.mjs';
 import { recusaDaRubrica, rubricaDaEntrega } from './lib/rubrica-entrega.mjs';
@@ -101,7 +101,7 @@ function trava(repo, slug, { doLaco = false } = {}) {
   const doFilho = doLaco && t?.laco === true && (t.pid === process.pid || (!!process.env.AGY_SDLC_LACO_TOKEN && t.token === process.env.AGY_SDLC_LACO_TOKEN));
   if (t?.vivo && !doFilho) throw new Error(`já existe um estágio rodando para "${slug}" (pid ${t.pid})`);
   const inicio = Date.now();
-  const grava = () => writeFileSync(arq, JSON.stringify({ pid: process.pid, inicio, batida: Date.now(), ...(doFilho ? { laco: true, token: t.token } : {}) }));
+  const grava = () => writeFileSync(arq, JSON.stringify({ pid: process.pid, ns: espacoDePids(), inicio, batida: Date.now(), ...(doFilho ? { laco: true, token: t.token } : {}) }));
   grava();
   // Batida: prova de vida do dono da trava (lerTrava). Só renova enquanto a trava ainda é deste processo.
   const batida = setInterval(() => { try { const atual = JSON.parse(readFileSync(arq, 'utf8')); if (atual.pid === process.pid) grava(); } catch { /* sem trava: o dono já soltou */ } }, 30000);
@@ -193,8 +193,9 @@ const comandos = {
       // O hub roda o papel (produto ou arquiteto); o orquestrador não faz o trabalho deles nem aciona o agente por fora.
       const barra = barrarInicio(repo, lerTeam(repo), 'stage'); // parada, pausa e limite do dia valem para todo agente
       if (barra) return saida({ ok: false, slug, erro: barra }, 1);
-      const { rodarStoriesProduto, conferirPlanoRodando } = await import('./lib/plano-papeis.mjs');
+      const { rodarStoriesProduto, conferirPlanoRodando, gravarResultadoDoPlano } = await import('./lib/plano-papeis.mjs');
       const r = acao === 'stories' ? await rodarStoriesProduto(repo, lerTeam(repo), slug) : await conferirPlanoRodando(repo, lerTeam(repo), slug);
+      gravarResultadoDoPlano(repo, slug, acao, r);
       return saida(r, r.ok ? 0 : 1);
     }
     if (acao === 'stories') {
@@ -1245,7 +1246,7 @@ const comandos = {
     // O estágio (hub) com a árvore e tudo que roda nos worktrees da demanda, inclusive pelo cwd (o agente, no Linux).
     const { encerrarDemanda } = await import('./lib/processos.mjs');
     const { raizWorktrees } = await import('./lib/worktrees.mjs');
-    const fim = encerrarDemanda(trava?.vivo ? trava.pid : null, join(raizWorktrees(repo), slug));
+    const fim = encerrarDemanda(trava?.vivo && !trava.outroEspaco ? trava.pid : null, join(raizWorktrees(repo), slug));
     // Sessões que ficaram sem fim (o hub foi morto antes de gravar) não podem contar horas para sempre.
     fecharSessoes(repo, slug);
     const p = lerPipeline(repo, slug);

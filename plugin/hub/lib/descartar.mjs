@@ -50,7 +50,7 @@ export function descartarDemanda(repo, slug, team, { motivo = '', agora = new Da
   // 1. Processos: o estágio vivo (hub) e tudo que roda nos worktrees da demanda e das fases.
   const trava = lerTrava(join(pastaSpec, '.lock'));
   try { unlinkSync(join(pastaSpec, '.lock')); } catch { /* sem trava */ }
-  let fim = encerrarDemanda(trava?.vivo ? trava.pid : null, join(raizWorktrees(repo, team), slug));
+  let fim = encerrarDemanda(trava?.vivo && !trava.outroEspaco ? trava.pid : null, join(raizWorktrees(repo, team), slug));
   avisos.push(...fim.avisos);
   for (const f of fases) { fim = encerrarDemanda(null, join(raizWorktrees(repo, team), f.slug)); avisos.push(...fim.avisos); }
   for (const s of [slug, ...fases.map((f) => f.slug)]) fecharSessoes(repo, s);

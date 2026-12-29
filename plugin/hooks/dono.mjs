@@ -338,11 +338,27 @@ function pastaDaDemanda(cmd) {
 // As palavras como o shell as entrega: pedaços colados são uma só (`--p"re"` é `--pre`, `'1p'';w x'` é `1p;w x`). Aspas sem par ficam no texto.
 const palavras = (s) => (s.match(/(?:"[^"]*"|'[^']*'|[^\s"']|["'])+/g) || []).map((p) => p.replace(/"([^"]*)"|'([^']*)'/g, (_, a, b) => a ?? b));
 
-/** Algum trecho põe variável de ambiente antes do comando (`VAR=x cmd`, `env VAR=x cmd`) ou atribui `$env:X`? */
+// Variável que o shell ou os programas leem sozinhos: atribuir já muda o que roda depois, mesmo sem `export`.
+const MUDA_EXECUCAO = /^(?:(?:cd|f|man|mail|module_|\w+_)?path|pathext|comspec|ifs|env|home|shell\w*|zdotdir|globignore|posixly_correct|ps\d|prompt\w*|\w*nullcmd|visual|browser|\w*(?:pager|editor)|\w*_proxy|(?:bash|less|lang|python|perl|ruby|claude|opencode)\w*|(?:git|ld|dyld|lc|node|npm|java|ssh|xdg|grep|ripgrep|agy|batuta|codex)_\w*|hub)$/i;
+/**
+ * O trecho só guarda valores (`z=caminho;`), sem comando na frente do qual a variável valha, e nada mais no comando os usa? Fora: variável que
+ * muda a execução, a que o shell já recebeu exportada (chega aos programas seguintes) e a citada em `$z` (o valor pode esconder um caminho ou uma opção).
+ */
+const soGuardaValor = (t, comando) => t.every((x) => {
+  const nome = /^([A-Za-z_]\w*)=/.exec(x)?.[1];
+  return Boolean(nome) && !MUDA_EXECUCAO.test(nome) && process.env[nome] === undefined && !new RegExp(`\\$\\{?${nome}\\b`).test(comando);
+});
+
+/**
+ * Algum trecho põe variável de ambiente antes do comando (`VAR=x cmd`, `env VAR=x cmd`) ou atribui `$env:X`? A atribuição sozinha que só guarda
+ * um valor não conta, desde que dê para saber onde cada trecho termina (`neutralizar`): em `z=$(id) cmd` o corte por parênteses separaria os dois.
+ */
 function comVariavel(comando) {
   if (/\$env:\w+\s*=/i.test(comando)) return true;
+  const legivel = neutralizar(comando) !== null;
   for (const trecho of trechos(comando)) {
     let t = palavras(trecho.trim());
+    if (legivel && t.length && soGuardaValor(t, comando)) continue;
     while (t.length) {
       if (/^[A-Za-z_]\w*=/.test(t[0])) return true;
       if (PREFIXOS.has(t[0].toLowerCase())) { t = t.slice(1); continue; }

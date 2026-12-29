@@ -339,13 +339,14 @@ function pastaDaDemanda(cmd) {
 const palavras = (s) => (s.match(/(?:"[^"]*"|'[^']*'|[^\s"']|["'])+/g) || []).map((p) => p.replace(/"([^"]*)"|'([^']*)'/g, (_, a, b) => a ?? b));
 
 // Variável que o shell ou os programas leem sozinhos: atribuir já muda o que roda depois, mesmo sem `export`.
-const MUDA_EXECUCAO = /^(?:(?:cd|f|man|mail|module_|\w+_)?path|pathext|comspec|ifs|env|home|shell\w*|zdotdir|globignore|posixly_correct|ps\d|prompt\w*|\w*nullcmd|visual|browser|\w*(?:pager|editor)|\w*_proxy|(?:bash|less|lang|python|perl|ruby|claude|opencode)\w*|(?:git|ld|dyld|lc|node|npm|java|ssh|xdg|grep|ripgrep|agy|batuta|codex)_\w*|hub)$/i;
+const MUDA_EXECUCAO = /^(?:(?:cd|f|man|mail|module_|\w+_)?path|pathext|comspec|ifs|env|home|shell\w*|zdotdir|globignore|posixly_correct|s?random|seconds|optind|histcmd|ps\d|prompt\w*|\w*nullcmd|visual|browser|\w*(?:pager|editor)|\w*_proxy|(?:bash|less|lang|python|perl|ruby|claude|opencode)\w*|(?:git|ld|dyld|lc|node|npm|java|ssh|xdg|grep|ripgrep|agy|batuta|codex)_\w*|hub)$/i;
 /**
  * O trecho só guarda valores (`z=caminho;`), sem comando na frente do qual a variável valha, e nada mais no comando os usa? Fora: variável que
  * muda a execução, a que o shell já recebeu exportada (chega aos programas seguintes) e a citada em `$z` (o valor pode esconder um caminho ou uma opção).
  */
 const soGuardaValor = (t, comando) => t.every((x) => {
-  const nome = /^([A-Za-z_]\w*)=/.exec(x)?.[1];
+  // Só valor literal: variável numérica do shell calcula o que recebe, e `RANDOM='a[$(cmd)]'` roda o cmd mesmo entre aspas simples.
+  const nome = /^([A-Za-z_]\w*)=[\p{L}\p{N}_ .,:@%+=/~-]*$/u.exec(x)?.[1];
   return Boolean(nome) && !MUDA_EXECUCAO.test(nome) && process.env[nome] === undefined && !new RegExp(`\\$\\{?${nome}\\b`).test(comando);
 });
 

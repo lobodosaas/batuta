@@ -47,3 +47,10 @@ test('caminho protegido escondido na variável segue barrado', () => {
     'OPC=--pre=sh; rg $OPC x .agy-sdlc/team.json', 'z=1; rm .agy-sdlc/team.json', 'z=1; echo x > .agy-sdlc/team.json', 'z=1; bash -c "cat .agy-sdlc/team.json"',
   ]) nega(c);
 });
+
+test('valor que o shell pode executar não é só um valor guardado', () => {
+  for (const n of ['z', 'RANDOM', 'SRANDOM', 'OPTIND', 'HISTCMD', 'SECONDS', 'UID', 'LINES']) {
+    for (const v of ["'a[$(id)]'", "'a[`id`]'", '"a[\\$(id)]"', 'a[1]', "'$(id)'", '$OUTRA']) { nega(`${n}=${v}; cat .agy-sdlc/team.json`); assert.equal(soLe(`${n}=${v}; cat a.txt`), false, `${n}=${v}`); }
+  }
+  for (const n of ['RANDOM', 'SRANDOM', 'OPTIND', 'HISTCMD', 'SECONDS']) nega(`${n}=1; cat .agy-sdlc/team.json`);
+});

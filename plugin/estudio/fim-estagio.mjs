@@ -69,6 +69,7 @@ export function textoFimDoPlano(evento) {
   const erro = String(evento?.erro ?? '').replace(/\s+/g, ' ').trim().slice(0, MOTIVO_MAX);
   const fim = evento?.tipo === 'stories_produto'
     ? (evento.ok ? `O produto escreveu as stories de ${slug}.` : `O produto não entregou as stories de ${slug}.`)
+    : evento?.pulado ? `A conferência do plano de ${slug} foi pulada: o projeto não tem docs/arquitetura/arquitetura.json e o arquiteto não leu o plano.${evento.conflitos ? ` O hub achou ${evento.conflitos} conflito(s).` : ''}`
     : (evento?.ok ? `O arquiteto aprovou o plano de ${slug}.` : `A conferência do plano de ${slug} não passou${evento?.conflitos ? `: ${evento.conflitos} conflito(s)` : ''}.`);
   return `[agy-sdlc · plano] ${fim}${erro ? ` Motivo: ${erro}.` : ''} Leia com hub_plano (acao "resultado") e siga o procedimento de plano.`;
 }
@@ -115,6 +116,11 @@ export function criarFimEstagio({
   const bloqueiaParada = paradaBloqueia || (() => (repo ? paradaBloqueiaReligar(lerParada(repo)) : false));
   const lerDemanda = (slug) => { try { const p = typeof demanda === 'function' ? demanda(slug) : null; return p && typeof p === 'object' ? p : null; } catch { return null; } };
   const estaRodando = (slug) => { try { return !!estagioVivo(slug); } catch { return false; } };
+  /** Os despertadores que só esperavam este fim: marcados com o trabalho em curso (`espera`) e antes de ele acabar. */
+  const esperavam = (slug, de, evento) => {
+    try { return repo ? despertador.listar(repo).filter((d) => d.espera?.slug === slug && d.espera.de === de && !(Date.parse(d.criado) > Date.parse(evento?.t))) : []; } catch { return []; }
+  };
+  const tirar = (lista) => { try { if (repo && lista.length) despertador.remover(repo, lista.map((d) => d.id)); } catch { /* arquivo em uso: o próprio despertador resolve */ } };
   const tirarDespertadores = (slugs) => {
     if (!slugs.length) return;
     try {
@@ -160,7 +166,7 @@ export function criarFimEstagio({
       for (const [slug, item] of [...fila.entries()]) {
         const rodando = estaRodando(slug);
         if (item.encerrado) {
-          if (rodando) { fila.delete(slug); continue; } // estágio novo da mesma demanda já começou: o orquestrador seguiu
+          if (rodando) { fila.delete(slug); tirar(esperavam(slug, 'estagio', item.evento)); continue; } // estágio novo da mesma demanda já começou: o orquestrador seguiu
           const p = lerDemanda(slug);
           if (!p || p.fase_de || assinaturaDemanda(p) !== item.snapshot) { fila.delete(slug); continue; }
           prontos.push([slug, item]);
@@ -187,7 +193,9 @@ export function criarFimEstagio({
       if (r) return 'recusado'; // fica na fila; o relógio tenta de novo em até 5 s
 
       const slugs = [...prontos, ...doPlano].map(([slug]) => slug);
-      const texto = [...prontos.map(([, item]) => textoFimEstagio(item.evento)), ...doPlano.map(([, item]) => textoFimDoPlano(item.evento))].join('\n');
+      const resolvidos = [...prontos.map(([slug, item]) => esperavam(slug, 'estagio', item.evento)), ...doPlano.map(([slug, item]) => esperavam(slug, 'plano', item.evento))].flat();
+      const anotados = resolvidos.filter((d) => !/^ver (?:stage|plano) \S+$/i.test(d.nota)).map((d) => `Despertador retirado, porque era para esperar isto. A nota dele: ${d.nota}`);
+      const texto = [...prontos.map(([, item]) => textoFimEstagio(item.evento)), ...doPlano.map(([, item]) => textoFimDoPlano(item.evento)), ...anotados].join('\n');
       const envioEm = relogio();
       try {
         const envio = await acordar(texto);
@@ -195,7 +203,7 @@ export function criarFimEstagio({
         ultimoEnvioEm = envioEm;
         for (const [slug, item] of prontos) if (fila.get(slug) === item) fila.delete(slug);
         for (const [slug, item] of doPlano) if (planos.get(slug) === item) planos.delete(slug);
-        tirarDespertadores(slugs);
+        tirarDespertadores(slugs); tirar(resolvidos);
         try { registrar({ t: new Date(relogio()).toISOString(), tipo: 'orquestrador_acordado_estagio', slugs, resultado: 'enviado' }); } catch { /* sem eventos */ }
         return 'enviado';
       } catch (e) {

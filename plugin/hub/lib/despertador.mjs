@@ -2,10 +2,10 @@
 // hora. Arquivo: .agy-sdlc/despertadores.json (estado local). Uso: agy-hub despertar --em +20m|17:15 --nota "..."
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { versionado } from './confiados.mjs';
-import { horaDeRetomar } from './ausente.mjs';
+import { estagioRodando, horaDeRetomar } from './ausente.mjs';
 import { gravarJson, lerJson } from './util.mjs';
 
 export const MAX_PENDENTES = 20;
@@ -48,9 +48,26 @@ export function criar(repo, { em, nota }, agora = new Date()) {
   ignorar(repo);
   const lista = ler(repo);
   if (lista.length >= MAX_PENDENTES) throw new Error(`já há ${MAX_PENDENTES} despertadores pendentes (despertar --listar, --cancelar <id>)`);
-  const d = { id: randomBytes(4).toString('hex'), em: quando, nota: texto, criado: agora.toISOString() };
+  const espera = esperaDaNota(repo, texto);
+  const d = { id: randomBytes(4).toString('hex'), em: quando, nota: texto, criado: agora.toISOString(), ...(espera ? { espera } : {}) };
   gravarJson(arqDespertadores(repo), [...lista, d]);
   return d;
+}
+
+/**
+ * O que a nota espera: { slug, de: 'plano' | 'estagio' } quando cita uma demanda que está rodando agora. O texto é livre ("conferir review de x e
+ * seguir"), então quem diz que é uma espera é o trabalho em curso. Sem isso o aviso do fim chegava e o despertador também, minutos depois.
+ */
+function esperaDaNota(repo, nota) {
+  const cita = (slug) => new RegExp(`(?<![\\w-])${slug.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])`, 'i').test(nota);
+  let slugs = [];
+  try { slugs = readdirSync(join(repo, 'specs')).filter(cita); } catch { return null; }
+  for (const slug of slugs) {
+    if (estagioRodando(repo, slug)) return { slug, de: 'estagio' };
+    const p = lerJson(join(repo, '.agy-sdlc', 'mcp', `plano-${slug}.json`), null);
+    if (p?.pid) try { process.kill(p.pid, 0); return { slug, de: 'plano' }; } catch { /* já terminou */ }
+  }
+  return null;
 }
 
 /** Tira da lista pelos ids. Devolve quantos saíram. */

@@ -1,11 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { COTA, MODELOS_CONHECIDOS, acpDe, ajustarEsforco, avisoDeCota, marcarForaDoAr, modeloDe, modelosDoCodex, motorDe, motorForaDoAr, niveisAgy, normalizarModelos, resetDaCota, separarSufixoAgy } from '../plugin/hub/lib/motores.mjs';
+import { COTA, MODELOS_CONHECIDOS, acpDe, ajustarEsforco, avisoDeCota, envOpencodeTime, marcarForaDoAr, modeloDe, modelosDoCodex, motorDe, motorForaDoAr, niveisAgy, normalizarModelos, resetDaCota, separarSufixoAgy } from '../plugin/hub/lib/motores.mjs';
 import { lerEstadoFake } from './estado-fake.mjs';
 
 const AQUI = dirname(fileURLToPath(import.meta.url));
@@ -95,7 +95,8 @@ test('motores: OpenCode do time sem instruções pessoais, com servidor protegid
   assert.equal(a.env.OPENCODE_DISABLE_EXTERNAL_SKILLS, '1');
   const cfg = JSON.parse(a.env.OPENCODE_CONFIG_CONTENT);
   assert.equal(cfg.permission.external_directory, 'ask');
-  assert.ok(Object.values(cfg.mcp).every((m) => m.enabled === false));
+  const { servers = {}, ...soltos } = cfg.mcp;
+  assert.ok(Object.values(soltos).every((m) => m.enabled === false) && Object.values(servers).every((m) => m.disabled === true));
   assert.deepEqual(acpDe('agy', 'sdlc-dev').args, ['--agent', 'sdlc-dev']);
 });
 
@@ -345,4 +346,21 @@ test('modelosDoCodex: lê os modelos que o Codex lista para a conta; sem o cache
   ] }));
   assert.deepEqual(modelosDoCodex(home), ['gpt-6.3-astra', 'gpt-6-luna'], 'só os listados, sem repetição, na ordem do Codex');
   assert.ok(MODELOS_CONHECIDOS.codex.includes('gpt-6.3-astra'), 'a lista conhecida também traz o modelo novo');
+});
+
+// O OpenCode 2 ignora `{ enabled: false }` sozinho e guarda os servidores em `mcp.servers`: cada agente subia os MCPs pessoais do usuário.
+test('OpenCode: os MCPs globais do usuário saem desligados nos dois formatos, com entrada completa e sem copiar nada dele', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'agy-oc-mcp-')); const antes = process.env.AGY_SDLC_OPENCODE_CONFIG_DIR; process.env.AGY_SDLC_OPENCODE_CONFIG_DIR = dir;
+  const com = (cfg, arq = 'opencode.json') => { writeFileSync(join(dir, arq), typeof cfg === 'string' ? cfg : JSON.stringify(cfg)); const env = envOpencodeTime().OPENCODE_CONFIG_CONTENT; rmSync(join(dir, arq)); return [JSON.parse(env).mcp, env]; };
+  const solto = { type: 'local', command: ['true'], enabled: false }; const novo = { type: 'local', command: ['true'], disabled: true };
+  try {
+    const [mcp, env] = com({ mcp: { timeout: 5000, playwright: { type: 'local', command: ['npx', 'x'], environment: { CHAVE: 'segredo-1' } }, servers: { kaneo: { type: 'remote', url: 'https://x', headers: { Authorization: 'segredo-2' } }, 'gemini-media': { type: 'local', command: ['node'], disabled: false } } } });
+    assert.deepEqual(mcp, { playwright: solto, servers: { kaneo: novo, 'gemini-media': novo } });
+    assert.doesNotMatch(env, /segredo|https:/);
+    assert.deepEqual(com({ mcp: { timeout: { startup: 1 }, servers: {} } })[0], {}, 'opções do formato novo não viram servidor');
+    assert.deepEqual(com({ mcp: { a: { type: 'remote', url: 'u' }, servers: { type: 'local', command: ['x'] } } })[0], { a: solto, servers: solto }, 'formato antigo com um MCP chamado servers');
+    assert.deepEqual(com('// meu\n{ "mcp": { "b": { "type": "local", "command": ["x"] } } }', 'opencode.jsonc')[0], { b: solto });
+    assert.deepEqual(com('\uFEFF{ "mcp": { /* x */ "servers": { "c": { "type": "local", }, }, }, }', 'opencode.jsonc')[0], { servers: { c: novo } }, 'vírgula sobrando e BOM');
+    assert.deepEqual(com({})[0], {}); assert.deepEqual(com('{quebrado')[0], {});
+  } finally { if (antes === undefined) delete process.env.AGY_SDLC_OPENCODE_CONFIG_DIR; else process.env.AGY_SDLC_OPENCODE_CONFIG_DIR = antes; }
 });

@@ -18,7 +18,7 @@ export function semComentarios(t) {
   }
   return out;
 }
-const lerJsonc = (arq) => {
+export const lerJsonc = (arq) => {
   const t = ler(arq);
   if (!t) return null;
   const limpo = t.replace(/^﻿/, '');

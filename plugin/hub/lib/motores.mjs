@@ -17,7 +17,7 @@ import { fileURLToPath } from 'node:url';
 import { homedir } from 'node:os';
 import { agyBin } from './acp.mjs';
 import { comandoDoAdaptador, envDoAdaptador, envRemovidoDoAdaptador } from './adaptadores.mjs';
-import { semComentarios } from './detectar.mjs';
+import { lerJsonc } from './detectar.mjs';
 import { comTrava, gravarJson } from './util.mjs';
 import { PAPEIS } from './papeis.mjs';
 import { HARNESSES, harnessesCom } from './capacidades.mjs';
@@ -329,7 +329,7 @@ export function acpDe(motor, persona, servidor = null, { chavesApi = false } = {
 export function envOpencodeTime() {
   const config = {
     permission: { bash: 'ask', edit: 'ask', webfetch: 'ask', websearch: 'ask', external_directory: 'ask' },
-    mcp: Object.fromEntries(mcpsGlobaisOpencode().map((n) => [n, { enabled: false }])),
+    mcp: mcpsGlobaisDesligados(),
   };
   return { OPENCODE_CONFIG_CONTENT: JSON.stringify(config), OPENCODE_DISABLE_CLAUDE_CODE: '1', OPENCODE_DISABLE_EXTERNAL_SKILLS: '1', OPENCODE_DISABLE_SHARE: '1', OPENCODE_DISABLE_AUTOUPDATE: '1' };
 }
@@ -337,14 +337,21 @@ export function envOpencodeTime() {
 /** Arquivo (na pasta do run, fora do que o navegador recebe) com o endereço e a senha do servidor do OpenCode. */
 export const ARQ_SERVIDOR_OC = 'opencode-servidor.json';
 
-/** Nomes dos MCPs na config global do OpenCode do usuário (~/.config/opencode/opencode.json[c]). */
-export function mcpsGlobaisOpencode() {
+/**
+ * Os MCPs da config global do OpenCode do usuário (~/.config/opencode/opencode.json[c]), desligados. O 2.x os guarda em `mcp.servers` (com `disabled`) e
+ * ainda lê os do formato antigo, soltos em `mcp` (com `enabled`). Ele só respeita entrada completa: `{ enabled: false }` sozinho era ignorado, e cada
+ * agente subia todos. O comando `true` nunca roda, e nada da entrada do usuário (chaves, cabeçalhos) vai para o ambiente do agente.
+ */
+export function mcpsGlobaisDesligados() {
   const dir = process.env.AGY_SDLC_OPENCODE_CONFIG_DIR || join(process.env.XDG_CONFIG_HOME || join(homedir(), '.config'), 'opencode');
-  const nomes = new Set();
+  const soltos = {}; const servers = {};
   for (const arq of ['opencode.json', 'opencode.jsonc', 'config.json']) {
-    try { for (const n of Object.keys(JSON.parse(semComentarios(readFileSync(join(dir, arq), 'utf8'))).mcp || {})) nomes.add(n); } catch { /* sem arquivo */ }
+    const mcp = lerJsonc(join(dir, arq))?.mcp; // o OpenCode aceita comentário e vírgula sobrando
+    const novo = !!mcp?.servers && typeof mcp.servers === 'object' && !mcp.servers.type; // no formato antigo, `servers` podia ser o nome de um MCP
+    for (const [n, v] of Object.entries(mcp || {})) if (v && typeof v === 'object' && !(novo && (n === 'servers' || n === 'timeout'))) soltos[n] = { type: 'local', command: ['true'], enabled: false };
+    if (novo) for (const n of Object.keys(mcp.servers)) servers[n] = { type: 'local', command: ['true'], disabled: true };
   }
-  return [...nomes];
+  return { ...soltos, ...(Object.keys(servers).length ? { servers } : {}) };
 }
 
 /** Ferramentas MCP chamadas por um código do `execute` do OpenCode 2.x ("tools.batuta.entregar_resultado(...)" → "tools.batuta.entregar_resultado"): só os nomes, até 3. */

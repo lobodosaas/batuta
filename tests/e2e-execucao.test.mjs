@@ -2,6 +2,7 @@
 import './home-temp.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { aceitesDaFase } from '../plugin/hub/lib/fases.mjs';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -108,4 +109,16 @@ test('F38: o prompt do tester sem app manda executar a suíte e o exemplo do REA
   assert.match(p, /exemplo de uso do README/);
   assert.doesNotMatch(p, /browser_start_tracing/);
   assert.match(promptTester({ ...base, semApp: false, url: 'http://127.0.0.1:1/' }), /browser_start_tracing/);
+});
+
+// Visto em uso: fase só com critério provado por teste (GPS), num app atrás de login. O pedido exigia tudo pela interface e a demanda travou no e2e.
+test('com app: critério que o plano prova por teste e a interface não alcança vale por execução; o de tela só pela tela', () => {
+  const plano = { fases: [{ n: 1, itens: [{ tipo: 'aceite', id: 'A1', texto: 'a', prova: 'teste' }, { tipo: 'aceite', id: 'A2', texto: 'b', prova: 'regressao' }, { tipo: 'aceite', id: 'A3', texto: 'c', prova: 'tela' }, { tipo: 'aceite', id: 'A4', texto: 'd' }, { tipo: 'aceite', id: 'A5', texto: 'e', por: 'e2e' }] }] };
+  assert.deepEqual(aceitesDaFase(plano, 1).map((x) => x.prova), ['teste', 'regressao', 'tela', undefined, 'tela']);
+  const base = { slug: 'x', wt: '/w', spec: 'S', url: 'http://127.0.0.1:1/', criterios: 'A1', tarefas: [], licoes: [], resultado: 'r.json', orientacao: '', tmp: '/t', comandos: { aceite: 'npx jest {arquivos}', pasta: 'tests/aceite' } };
+  const p = promptTester({ ...base, provadosPorTeste: ['A1', 'A2'] });
+  assert.match(p, /`\[prova: tela\]` só vale pela interface\. A1, A2: a prova é um teste automatizado/);
+  assert.match(p, /`npx jest \{arquivos\}`, com os arquivos de tests\/aceite/); assert.match(p, /Isso não é bloqueio/); assert.match(p, /Sem rodar o teste, não dê "ok"/);
+  assert.match(p, /executar CADA critério de aceite pela interface/, 'a interface segue sendo o primeiro caminho');
+  assert.doesNotMatch(promptTester(base), /\[prova: tela\]/, 'plano sem forma de prova: como antes');
 });

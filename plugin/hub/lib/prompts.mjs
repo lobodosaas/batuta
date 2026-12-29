@@ -397,7 +397,7 @@ export function secaoRodadaDeCorrecao(delta) {
   return `\n## Rodada de correção\nExecute por inteiro: ${refazer.join(', ')}.\n${relance.length ? `Confira de relance (só se a tela mudou no que eles usam): ${relance.join(', ')}.\n` : ''}Devolva no resultado todos os critérios, também os conferidos de relance.\n`;
 }
 
-export function promptTester({ slug, repo = '', wt, spec, url, criterios, tarefas, licoes, resultado, orientacao, tmp, notaQueda = '', delta = null, conta = null, semApp = false, comandos = {} }) {
+export function promptTester({ slug, repo = '', wt, spec, url, criterios, tarefas, licoes, resultado, orientacao, tmp, notaQueda = '', delta = null, conta = null, semApp = false, comandos = {}, provadosPorTeste = [] }) {
   if (semApp) return promptTesterSemApp({ slug, wt, spec, criterios, tarefas, licoes, resultado, orientacao, tmp, delta, comandos });
   return `# Teste end-to-end — demanda "${slug}"
 
@@ -413,11 +413,22 @@ curl e wget são negados pela política; o hub já conferiu o health; use o MCP 
 - Health do app pelo hub (sem curl): node "${HUB_CLI}" saude ${slug}${repo ? ` --repo "${repo}"` : ''}. Resposta JSON { ok, status, url }.
 - App fora do ar ou ambiente quebrado: chame reportar_bloqueio com tipo "ambiente" e o erro exato.
 Gravação (evidência para o humano): logo depois de abrir a URL, chame browser_start_tracing e browser_start_video; antes de cada critério, browser_video_chapter com o id e o título dele. No fim, ANTES de gravar o resultado, chame browser_stop_tracing e browser_stop_video. Se essas ferramentas não existirem na sessão, siga sem elas e diga isso no "resumo".
-Leia o console do navegador e registre erros.
+${secaoProvadosPorTeste(provadosPorTeste, comandos)}Leia o console do navegador e registre erros.
 Não edite arquivos do projeto e não conserte nada: só observe e relate, com passos para reproduzir cada falha.
 - Pasta temporária desta sessão (scripts, logs, saídas): ${tmp}. Não use a pasta temporária do sistema.
 - Critério que você não conseguiu executar por ambiente (o comando estourou o tempo do shell, escrita negada, ferramenta indisponível) vai com "status": "nao_executado" e "motivo_ambiente"; não é "falha". Comando longo: rode-o gravando a saída num log em ${tmp} e leia o log.
 ${secaoConta(conta)}${notaQueda ? `\n${notaQueda}\n` : ''}${secaoRodadaDeCorrecao(delta)}${secaoOrientacao(orientacao)}${secaoLicoes(licoes)}${fim('tester', resultado)}`;
+}
+
+/**
+ * Critério que o plano prova por teste (`teste`, `regressao`) e a interface não alcança: gravação de GPS atrás de um login, regra sem tela. O pedido mandava
+ * executar tudo pela interface, e o tester bloqueava a fase por critérios que já tinham prova.
+ */
+function secaoProvadosPorTeste(ids = [], comandos = {}) {
+  if (!ids.length) return '';
+  return `Cada critério traz a forma de prova do plano. \`[prova: tela]\` só vale pela interface. ${ids.join(', ')}: a prova é um teste automatizado. Exercite-os também pela interface quando ela os alcança.
+- Quando a interface NÃO os alcança (login sem conta de teste, recurso só do aparelho, regra sem tela), rode você mesmo os testes deles${comandos.aceite ? ` (\`${comandos.aceite}\`${String(comandos.aceite).includes('{arquivos}') ? `, com os arquivos de ${comandos.pasta || 'a pasta de aceite'}` : ''})` : ''} e julgue pelo resultado: passou é "ok", falhou é "falha". Em "observado", escreva "por execução", o comando e o placar, e por que a tela não alcança. Isso não é bloqueio nem "nao_executado", e vale por cima da régua "tudo no navegador". Sem rodar o teste, não dê "ok".
+`;
 }
 
 /**

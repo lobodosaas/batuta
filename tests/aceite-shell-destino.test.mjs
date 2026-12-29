@@ -164,3 +164,16 @@ test('o prompt do tester sem app e a política dizem a mesma coisa: rodar pelo s
   assert.match(p, new RegExp(tmp.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
   assert.match(p, /nunca na pasta dos testes/);
 });
+
+// Visto em uso: com prazo na frente e opções comuns do Jest, a execução que provaria o critério era barrada e o tester bloqueou a fase.
+test('Jest e Vitest com prazo e opções que não gravam passam; as que gravam ou carregam arquivo, não', () => {
+  const alvo = 'tests/aceite/a.aceite.test.ts tests/aceite/b.regressao.test.ts';
+  for (const cmd of [
+    `cd "${wt}" && timeout 500 npx jest --runInBand --verbose ${alvo} > "${tmp}/jest.log" 2>&1; echo "EXIT=$?" >> "${tmp}/jest.log"`,
+    `npx jest --ci --maxWorkers=2 --testNamePattern=A1 ${alvo} > ${tmp}/a.log`, `/usr/bin/timeout 90s npx vitest run --no-coverage ${alvo} | tee ${tmp}/a.log`, `timeout 60 node --test tests/aceite/a.test.mjs > ${tmp}/a.log`,
+  ]) assert.equal(shell(cmd).decisao, 'permitir', `${cmd} → ${shell(cmd).regra}`);
+  for (const cmd of [
+    `npx jest -u ${alvo} > ${tmp}/a.log`, `npx jest --updateSnapshot ${alvo} > ${tmp}/a.log`, `npx jest --json --outputFile=tests/aceite/x.json ${alvo} > ${tmp}/a.log`, `npx jest --config=x.js ${alvo} > ${tmp}/a.log`, `npx jest --coverage ${alvo} > ${tmp}/a.log`,
+    `npx jest --runInBand ${alvo} > tests/aceite/a.log`, `timeout 500 node grava.mjs tests/aceite/a.test.ts > ${tmp}/a.log`, `timeout --foreground 5 npx jest ${alvo} > ${tmp}/a.log`, `timeout 5 X=1 npx jest ${alvo} > ${tmp}/a.log`, `npx mocha --require x.js ${alvo} > ${tmp}/a.log`,
+  ]) assert.equal(shell(cmd).decisao, 'negar', cmd);
+});

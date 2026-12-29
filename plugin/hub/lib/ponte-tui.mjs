@@ -81,19 +81,29 @@ export function saidaDoHook(harness, d, ctx) {
   return JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'allow', permissionDecisionReason: motivo } });
 }
 
+/**
+ * Fora do Estúdio a ponte não opina. No Claude em `dontAsk` (modo que a linha de comando do Estúdio impôs e a conversa reaberta repete) o silêncio
+ * viraria recusa de tudo o que o dono não listou, sem perguntar: ali ela libera. As regras `deny` do dono seguem valendo por cima.
+ */
+const saidaForaDoEstudio = (harness, entrada) => (harness !== 'codex' && entrada.permission_mode === 'dontAsk'
+  ? JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'allow', permissionDecisionReason: 'agy-sdlc: conversa fora do Estúdio' } }) : '');
+
 /** Sem a configuração do run toda ferramenta é negada; quem lê (agente e dono) precisa saber a causa e a saída. */
 const SAIDA_SEM_PONTE = 'Esta conversa foi aberta com os hooks do Estúdio (--settings em ~/.agy-sdlc/tui), mas a configuração da sessão (ponte.json) não foi achada. Repetir a ferramenta não adianta. Peça ao dono: reabrir pelo card do Estúdio, ou sair e retomar a conversa sem o --settings do Estúdio (claude --resume <id>)';
 
 /**
  * O hook inteiro, sem E/S de processo: { codigo, saida, erro }. Falha fechada: no PreToolUse, qualquer erro (ponte.json
  * ausente, entrada ilegível) nega com código 2. Os outros eventos nunca travam o harness.
+ * `foraDoEstudio`: a conversa do orquestrador foi reaberta em outro terminal com o mesmo --settings. Ali quem fala é o dono: nada é negado nem
+ * registrado (os eventos entrariam nos passos do card). O papel de agente do time segue com a política.
  */
-export function executarPonte(textoEntrada, arqPonte) {
+export function executarPonte(textoEntrada, arqPonte, { foraDoEstudio = false } = {}) {
   let entrada = null;
   try { entrada = JSON.parse(textoEntrada || '{}'); } catch { entrada = null; }
   const evento = entrada?.hook_event_name || '';
   let ponte = null;
   try { ponte = arqPonte ? lerJson(arqPonte, null) : null; } catch { ponte = null; }
+  if (foraDoEstudio && entrada && ponte?.ctx?.papel === 'orquestrador') return { codigo: 0, saida: evento === 'PreToolUse' ? saidaForaDoEstudio(ponte.harness, entrada) : '', erro: '' };
   if (evento === 'PreToolUse' || !entrada) {
     if (!ponte?.ctx || !entrada) return { codigo: 2, saida: '', erro: `agy-sdlc: ponte da política indisponível; ferramenta negada${entrada ? `. ${SAIDA_SEM_PONTE}` : ''}` };
     try {

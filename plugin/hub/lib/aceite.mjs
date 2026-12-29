@@ -158,6 +158,17 @@ function rodarShell(cwd, cmd, timeoutS) {
 }
 
 const cita = (saida, arquivo) => String(saida).replace(/\\/g, '/').toLowerCase().includes(basename(arquivo).toLowerCase());
+/** Linha em que o executor diz o resultado de um arquivo: `PASS x`, `FAIL x` (Jest, Vitest), `FAILED x::teste`, `ERROR x` (pytest). */
+const MARCA = /^\s*(?:(?:PASS|FAIL)\s.*|(?:FAILED|ERROR)\s+\S+)/;
+/**
+ * Quais dos `arquivos` a saída dá como falha. O Jest cita também os que passaram (`PASS x`, `Ran all test suites matching x`): se ele marca o
+ * resultado de algum dos arquivos, valem só as marcas de falha. Executor que não marca: arquivo citado é arquivo que falhou.
+ */
+export function citadosComoFalha(saida, arquivos) {
+  const marcas = String(saida).replace(/\x1b\[[0-9;]*m/g, '').split(/\r?\n/).map((l) => MARCA.exec(l)?.[0]).filter((m) => m && arquivos.some((a) => cita(m, a)));
+  const onde = marcas.length ? marcas.filter((m) => !/^\s*PASS\s/.test(m)).join('\n') : saida;
+  return arquivos.filter((a) => cita(onde, a));
+}
 
 /**
  * Vermelho provado. Worktree detached e limpo em `base` (o commit sem a implementação), só com os arquivos da story copiados de
@@ -200,9 +211,10 @@ export function provarVermelho({ repo, base, wt, arquivos, testes = arquivos, re
       else if (r.codigo !== 0 && comandoQueNaoRoda(r.codigo, r.saida)) res = { ok: false, config: true, saida, comando, motivo: `${comandoQueNaoRoda(r.codigo, r.saida)} ("${comando}")` };
       else if (r.codigo === 0) res = { ok: false, saida, comando, motivo: `a suíte de aceite passou inteira na base${sufixo}: teste que já nasce verde não prova o critério` };
       else {
-        const verdes = testes.filter((a) => !cita(r.saida, a));
+        const falhos = citadosComoFalha(r.saida, [...testes, ...regressao]);
+        const verdes = testes.filter((a) => !falhos.includes(a));
         if (verdes.length) res = { ok: false, saida, comando, motivo: `a suíte falhou na base, mas a saída não cita ${verdes.join(', ')}${sufixo}: esse teste já nasce verde (ou nem roda)` };
-        const quebrados = regressao.filter((a) => cita(r.saida, a));
+        const quebrados = regressao.filter((a) => falhos.includes(a));
         if (!res && quebrados.length) res = { ok: false, saida, comando, motivo: `o teste de regressão ${quebrados.join(', ')} falhou na base${sufixo}: o critério de preservação está errado (o que já existe tem que passar)` };
       }
     }

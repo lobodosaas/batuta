@@ -32,7 +32,8 @@ const barras = (p) => String(p).replace(/\\/g, '/');
  * Comando do hook. O harness roda o comando num shell (Git Bash, cmd ou PowerShell): node sem aspas (no PowerShell um
  * caminho entre aspas seguido de argumento não é comando) e o script entre aspas. node do hub se o caminho não tem espaço.
  * arqPonte vai como argumento: a conversa reaberta à mão com o mesmo --settings não herda BATUTA_PONTE do Estúdio, e sem
- * a configuração a ponte nega todas as ferramentas. Com o caminho no comando, a política do hub segue valendo nela.
+ * a configuração a ponte nega todas as ferramentas. Com o caminho no comando ela sabe o papel: a política segue valendo para o agente do time, e a
+ * conversa do orquestrador fora do Estúdio fica livre (hub/ponte-tui.mjs).
  */
 export const comandoPonte = (node = process.execPath, script = SCRIPT_PONTE, arqPonte = null) => `${/\s/.test(node) ? 'node' : barras(node)} "${barras(script)}"${arqPonte ? ` "${barras(arqPonte)}"` : ''}`;
 

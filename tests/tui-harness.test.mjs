@@ -13,6 +13,7 @@ import { argsClaude, argsCodex, argsSeguros, comandoPonte, hooksDaPonte, pastaCo
 import { execucaoDe } from '../plugin/hub/lib/motores.mjs';
 import { montarComandoOrq } from '../plugin/estudio/orq-comando.mjs';
 import { ACENO, aberturaDoCodex } from '../plugin/hub/lib/worker-tui.mjs';
+import { nasceuNoEstudio } from '../plugin/hooks/comum.mjs';
 import { rodarFake } from './fake-tui-harness.mjs';
 
 const temp = (p = 'agy-tuih-') => mkdtempSync(join(tmpdir(), p));
@@ -168,6 +169,40 @@ test('conversa reaberta com o mesmo --settings e sem BATUTA_PONTE: a política d
   // O Codex recebe o mesmo caminho nos hooks do -c.
   const c = prepararHarness({ motor: 'codex', ...opcoes });
   assert.ok(c.args(false, null).join(' ').includes('ponte.json'));
+});
+
+// A conversa do orquestrador reaberta à mão (outro terminal, o Herdr) repete o --settings do Estúdio: ali quem fala é o dono.
+test('orquestrador reaberto fora do Estúdio: a ponte não nega nem registra; dentro, a trava é a mesma', { skip: process.platform === 'linux' && nasceuNoEstudio() && 'suíte rodando dentro do Estúdio' }, () => {
+  const wt = temp(); const run = temp();
+  mkdirSync(join(wt, '.agy-sdlc')); writeFileSync(join(wt, '.agy-sdlc', 'team.json'), '{}');
+  const opcoes = { motor: 'claude', runDir: run, cwd: wt, permissoes: { raiz: wt, leitura: [wt], escrita: [wt], mcp: [] }, mcps: [] };
+  const h = prepararHarness({ ...opcoes, ptyId: 'orq', papel: 'orquestrador', nome: 'orquestrador-x' });
+  const comandoDe = (x) => JSON.parse(readFileSync(join(x.cfg, 'claude-settings.json'), 'utf8')).hooks.PreToolUse[0].hooks[0].command;
+  const limpo = { ...process.env }; for (const k of ['BATUTA_PONTE', 'AGY_SDLC_DENTRO_ESTUDIO', 'AGY_SDLC_ORQ']) delete limpo[k];
+  const roda = (entrada, env = {}, cmd = comandoDe(h)) => {
+    const r = spawnSync(cmd, { shell: true, input: JSON.stringify({ cwd: wt, permission_mode: 'dontAsk', ...entrada }), encoding: 'utf8', windowsHide: true, env: { ...limpo, ...env } });
+    assert.equal(r.status, 0, r.stderr);
+    return r.stdout ? JSON.parse(r.stdout).hookSpecificOutput.permissionDecision : '';
+  };
+  const barrados = [
+    { tool_name: 'Bash', tool_input: { command: 'rm .agy-sdlc/team.json' } }, { tool_name: 'Bash', tool_input: { command: 'claude mcp add x -- y' } },
+    { tool_name: 'Edit', tool_input: { file_path: join(wt, 'src', 'a.js'), old_string: 'a', new_string: 'b' } }, { tool_name: 'FerramentaNova', tool_input: {} },
+  ].map((e) => ({ hook_event_name: 'PreToolUse', ...e }));
+  const outros = ['SessionStart', 'UserPromptSubmit', 'PostToolUse', 'Stop'].map((hook_event_name) => ({ hook_event_name, prompt: 'oi', tool_name: 'Bash' }));
+  for (const e of barrados) {
+    // O dontAsk veio na linha de comando do Estúdio: sem resposta o Claude nega tudo. Nos outros modos quem decide é o Claude Code do dono.
+    assert.equal(roda(e), 'allow', e.tool_name);
+    for (const permission_mode of ['default', 'acceptEdits', 'plan', undefined]) assert.equal(roda({ ...e, permission_mode }), '', `${e.tool_name} ${permission_mode}`);
+  }
+  for (const e of outros) assert.equal(roda(e), '');
+  assert.deepEqual(lerJsonl(h.eventos), [], 'a conversa de fora não entra nos passos do card');
+  assert.deepEqual(lerJsonl(join(run, 'eventos.jsonl')), []);
+  // Dentro: qualquer das marcas, ou a ponte que só quem abre a sessão pelo hub põe no ambiente.
+  for (const env of [{ AGY_SDLC_DENTRO_ESTUDIO: '1' }, { AGY_SDLC_ORQ: '1' }, { BATUTA_PONTE: h.arqPonte }]) for (const e of barrados) assert.equal(roda(e, env), 'deny', `${Object.keys(env)} ${e.tool_name}`);
+  assert.equal(roda({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'git status' } }, { AGY_SDLC_ORQ: '1' }), 'allow');
+  // Agente do time não é conversa do dono: a política dele vale onde for reaberto.
+  const dev = prepararHarness({ ...opcoes, ptyId: 'd.build-1.dev-1', papel: 'dev', nome: 'dev-1' });
+  assert.equal(roda({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'git push' } }, {}, comandoDe(dev)), 'deny');
 });
 
 test('ponte sem configuração: a negação diz a causa e como sair', () => {

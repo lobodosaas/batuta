@@ -21,7 +21,7 @@ test('trava de outro espaço de processos vale pela batida, não pelo pid', LINU
   const t = (extra) => { writeFileSync(arq, JSON.stringify({ pid: process.pid, inicio: agora, batida: agora, ns: espacoDePids(), ...extra })); return lerTrava(arq); };
   assert.equal(espacoDePids(), readlinkSync('/proc/self/ns/pid'));
   assert.equal(t({}).vivo, true); assert.equal(t({}).outroEspaco, false);
-  const morto = spawnSync(process.execPath, ['-e', '']).pid;
+  const morto = spawnSync(process.execPath, ['-e', ''], { windowsHide: true }).pid;
   assert.equal(t({ pid: morto }).vivo, false, 'mesmo espaço: o pid decide');
   assert.equal(t({ pid: morto, ns: 'pid:[1]' }).vivo, true, 'a sandbox não vê o pid, mas a batida é recente');
   assert.equal(t({ pid: morto, ns: 'pid:[1]' }).outroEspaco, true);
@@ -30,12 +30,12 @@ test('trava de outro espaço de processos vale pela batida, não pelo pid', LINU
   assert.equal(t({ pid: morto, ns: undefined }).vivo, false, 'trava de versão anterior: como antes');
 });
 
-test('HUB status dentro de outro espaço de processos vê o estágio que roda fora', { skip: LINUX.skip || (spawnSync('unshare', ['-Urpf', '--mount-proc', 'true']).status !== 0 && 'sem unshare nesta máquina') }, () => {
-  const dir = temp('ns'); const dono = spawn('sleep', ['60'], { stdio: 'ignore' });
+test('HUB status dentro de outro espaço de processos vê o estágio que roda fora', { skip: LINUX.skip || (spawnSync('unshare', ['-Urpf', '--mount-proc', 'true'], { windowsHide: true }).status !== 0 && 'sem unshare nesta máquina') }, () => {
+  const dir = temp('ns'); const dono = spawn('sleep', ['60'], { stdio: 'ignore', windowsHide: true });
   try {
     const arq = join(dir, '.lock'); writeFileSync(arq, JSON.stringify({ pid: dono.pid, inicio: Date.now(), batida: Date.now(), ns: espacoDePids() }));
     const lib = new URL('../plugin/hub/lib/ausente.mjs', import.meta.url).href;
-    const r = spawnSync('unshare', ['-Urpf', '--mount-proc', process.execPath, '--input-type=module', '-e', `import { lerTrava } from ${JSON.stringify(lib)}; let pid = 'visto'; try { process.kill(${dono.pid}, 0); } catch (e) { pid = e.code; } console.log(JSON.stringify({ pid, vivo: lerTrava(${JSON.stringify(arq)}).vivo }));`], { encoding: 'utf8' });
+    const r = spawnSync('unshare', ['-Urpf', '--mount-proc', process.execPath, '--input-type=module', '-e', `import { lerTrava } from ${JSON.stringify(lib)}; let pid = 'visto'; try { process.kill(${dono.pid}, 0); } catch (e) { pid = e.code; } console.log(JSON.stringify({ pid, vivo: lerTrava(${JSON.stringify(arq)}).vivo }));`], { encoding: 'utf8', windowsHide: true });
     assert.deepEqual(JSON.parse(r.stdout), { pid: 'ESRCH', vivo: true }, r.stderr);
   } finally { dono.kill(); }
 });

@@ -301,7 +301,7 @@ test('hub_plano: o orquestrador sem shell chama produto e arquiteto e gera a SPE
   // Rodou pelo terminal (`plano conferir --rodar`): o aviso de fim manda ler aqui, então o resultado tem que estar aqui.
   mkdirSync(join(t.repo, 'docs', 'planos', 'nova'), { recursive: true });
   writeFileSync(join(t.repo, 'docs', 'planos', 'nova', 'plano.html'), '<!doctype html><html><body data-slug="nova" data-intent="intent/nova.md"><h1>N</h1><div class="phase" data-fase="1" data-status="draft"><ul><li data-id="T1" data-tipo="tarefa" data-dono="dev-1" data-arquivos="src/a.js"><code class="status">[]</code> Faz</li><li data-id="A1" data-tipo="aceite" data-prova="teste"><code class="status">[]</code> Vale</li></ul></div></body></html>');
-  const cli = spawnSync(process.execPath, [fileURLToPath(new URL('../plugin/hub/agy-hub.mjs', import.meta.url)), 'plano', 'conferir', 'nova', '--rodar', '--repo', t.repo], { cwd: t.repo, encoding: 'utf8' });
+  const cli = spawnSync(process.execPath, [fileURLToPath(new URL('../plugin/hub/agy-hub.mjs', import.meta.url)), 'plano', 'conferir', 'nova', '--rodar', '--repo', t.repo], { cwd: t.repo, encoding: 'utf8', windowsHide: true });
   const terminal = JSON.parse(cli.stdout.trim().split('\n').pop());
   assert.equal(terminal.pulado, true, cli.stdout + cli.stderr);
   assert.deepEqual(json(chamar('hub_plano', { slug: 'nova', acao: 'resultado' })), terminal);

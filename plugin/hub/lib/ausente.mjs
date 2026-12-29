@@ -2,7 +2,7 @@
 // Arquivo: .agy-sdlc/ausente.json (só existe enquanto o modo está ligado).
 //   { desde, merge, permitir_main, limite_voltas, voltas, assinatura, parado }
 // Os hooks do Claude (Stop e PreToolUse) leem este arquivo; o hub grava.
-import { existsSync, readdirSync, readFileSync, unlinkSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, readlinkSync, unlinkSync } from 'node:fs';
 import { uptime } from 'node:os';
 import { join } from 'node:path';
 import { gravarJson, lerJson, pipelineDoHub } from './util.mjs';
@@ -96,19 +96,27 @@ export function estagioRodando(repo, slug) {
  */
 /** Quanto a batida da trava pode atrasar. Folga larga: o verify síncrono segura o event loop do dono por minutos. */
 export const TOLERANCIA_BATIDA_MS = 15 * 60000;
+/**
+ * O espaço de processos (pid namespace do Linux) em que este processo vive; null nos outros sistemas. A sandbox do Codex abre um novo: lá dentro o
+ * pid de um estágio vivo não existe. Quem grava a trava grava o seu (`ns`).
+ */
+export function espacoDePids() { try { return readlinkSync('/proc/self/ns/pid'); } catch { return null; } }
 export function lerTrava(arq) {
   if (!existsSync(arq)) return null;
   let t;
   try { const txt = readFileSync(arq, 'utf8').trim(); t = txt.startsWith('{') ? JSON.parse(txt) : { pid: Number(txt), inicio: 0 }; } catch { return { vivo: false }; }
-  let existe = false;
-  try { process.kill(t.pid, 0); existe = true; } catch { existe = false; }
+  // Trava de outro espaço: o pid não diz nada aqui (não existe, ou é outro processo). Vale a batida.
+  const ns = t.ns ? espacoDePids() : null;
+  const outroEspaco = !!ns && t.ns !== ns;
+  let existe = outroEspaco && t.batida !== undefined;
+  if (!outroEspaco) try { process.kill(t.pid, 0); existe = true; } catch { existe = false; }
   const boot = Date.now() - Math.round(uptime() * 1000);
   const depoisDoBoot = Number(t.inicio || 0) >= boot - 60000; // trava antiga (ou sem data) = de antes do boot
   // Trava com batida (o dono a renova a cada 30 s): pid vivo que não bate há mais que a tolerância é outro processo
   // que herdou o pid (reuso no Windows) ou um estágio que travou de vez. Trava sem batida (antiga) segue a regra acima.
   const comBatida = t.batida !== undefined || t.laco === true;
   const batendo = !comBatida || Date.now() - Number(t.batida || t.inicio || 0) < TOLERANCIA_BATIDA_MS;
-  return { ...t, vivo: existe && depoisDoBoot && batendo };
+  return { ...t, outroEspaco, vivo: existe && depoisDoBoot && batendo };
 }
 
 /**

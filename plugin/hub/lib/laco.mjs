@@ -5,7 +5,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { closeSync, existsSync, openSync, readFileSync, readSync, readdirSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { demandas, lerTrava as lerTravaReal, semPipeline } from './ausente.mjs';
+import { demandas, espacoDePids, lerTrava as lerTravaReal, semPipeline } from './ausente.mjs';
 import { configAutonomia, ehEscura, soDoDono } from './autonomia.mjs';
 import { esperandoAprovacao, aprovarIntent, aprovadoPeloDono } from './aprovacao.mjs';
 import { causaDeRetomada, retomarAuto, temRetomada } from './retomada-auto.mjs';
@@ -130,7 +130,7 @@ export function decidirDemanda(d, ctx) {
       const t = travaDe();
       // E4: o estágio `enxame` segura a trava da mãe durante todas as fases (horas, de verdade); o teto dele mede a batida, não o início.
       const desde = d.estagio === 'enxame' && Number(t?.batida) > 0 ? Number(t.batida) : Number(t?.inicio);
-      if (t?.vivo && desde > 0 && ctx.agora - desde > ctx.tetoMs) return { ...base, acao: 'matar_stage', motivo: `trava com ${Math.round((ctx.agora - desde) / 60000)} min${desde === Number(t.batida) && desde !== Number(t.inicio) ? ' sem bater' : ''} (teto ${Math.round(ctx.tetoMs / 60000)})`, pid: t.pid, inicio: t.inicio };
+      if (t?.vivo && !t.outroEspaco && desde > 0 && ctx.agora - desde > ctx.tetoMs) return { ...base, acao: 'matar_stage', motivo: `trava com ${Math.round((ctx.agora - desde) / 60000)} min${desde === Number(t.batida) && desde !== Number(t.inicio) ? ' sem bater' : ''} (teto ${Math.round(ctx.tetoMs / 60000)})`, pid: t.pid, inicio: t.inicio };
       if (!ctx.estagiosHub.includes(d.estagio)) return nada(`estágio ${d.estagio} é do orquestrador`);
       if (ctx.freio) return nada(`freio: ${ctx.freio}`);
       if (t?.vivo) return nada('estágio rodando (trava viva)');
@@ -376,7 +376,7 @@ const lerBruto = (arq) => { try { return readFileSync(arq, 'utf8'); } catch { re
 export function iniciarStage(repo, slug) {
   const arq = join(repo, 'specs', slug, '.lock');
   const token = randomBytes(8).toString('hex');
-  const reserva = JSON.stringify({ pid: process.pid, inicio: Date.now(), batida: Date.now(), laco: true, token });
+  const reserva = JSON.stringify({ pid: process.pid, ns: espacoDePids(), inicio: Date.now(), batida: Date.now(), laco: true, token });
   if (!criarExclusivo(arq, reserva)) {
     const lido = lerBruto(arq);
     if (lerTravaReal(arq)?.vivo) return { ok: false, motivo: 'trava viva' };
@@ -392,7 +392,7 @@ export function iniciarStage(repo, slug) {
   } catch (e) { soltar(); return { ok: false, motivo: e.message }; }
   if (!filho.pid) { soltar(); return { ok: false, motivo: 'não abriu o processo' }; }
   try {
-    if (lerBruto(arq) === reserva) { const tmp = `${arq}.tmp-${process.pid}`; writeFileSync(tmp, JSON.stringify({ pid: filho.pid, inicio: Date.now(), batida: Date.now(), laco: true, token })); renameSync(tmp, arq); }
+    if (lerBruto(arq) === reserva) { const tmp = `${arq}.tmp-${process.pid}`; writeFileSync(tmp, JSON.stringify({ pid: filho.pid, ns: espacoDePids(), inicio: Date.now(), batida: Date.now(), laco: true, token })); renameSync(tmp, arq); }
   } catch { /* o filho já regravou a dele */ }
   try { registrarLance(repo, slug, lerJson(join(repo, 'specs', slug, 'pipeline.json'), {}).atualizado || null); } catch { /* sem laco.json */ }
   return { ok: true, pid: filho.pid };
@@ -417,7 +417,7 @@ const PASSAGEIRO = /parada|pausa|dreno|fundação não aprovada|o arquiteto|do a
 export function abrirDemanda(repo, slug) {
   const arq = join(repo, 'specs', slug, '.lock');
   const token = randomBytes(8).toString('hex');
-  const reserva = JSON.stringify({ pid: process.pid, inicio: Date.now(), batida: Date.now(), laco: true, abrindo: true, token });
+  const reserva = JSON.stringify({ pid: process.pid, ns: espacoDePids(), inicio: Date.now(), batida: Date.now(), laco: true, abrindo: true, token });
   try {
     if (!criarExclusivo(arq, reserva)) {
       const lido = lerBruto(arq);
@@ -435,7 +435,7 @@ export function abrirDemanda(repo, slug) {
   } catch (e) { soltar(); return { ok: false, motivo: e.message }; }
   if (!filho.pid) { soltar(); return { ok: false, motivo: 'não abriu o processo' }; }
   try {
-    if (lerBruto(arq) === reserva) { const tmp = `${arq}.tmp-${process.pid}`; writeFileSync(tmp, JSON.stringify({ pid: filho.pid, inicio: Date.now(), batida: Date.now(), laco: true, abrindo: true, token })); renameSync(tmp, arq); }
+    if (lerBruto(arq) === reserva) { const tmp = `${arq}.tmp-${process.pid}`; writeFileSync(tmp, JSON.stringify({ pid: filho.pid, ns: espacoDePids(), inicio: Date.now(), batida: Date.now(), laco: true, abrindo: true, token })); renameSync(tmp, arq); }
   } catch { /* o filho regrava a dele na primeira batida */ }
   return { ok: true, pid: filho.pid };
 }

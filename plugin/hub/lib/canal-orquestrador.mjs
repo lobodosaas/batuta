@@ -17,6 +17,7 @@ import { mascarar } from './mascarar.mjs';
 import { violaLimite } from './limite-papel.mjs';
 import { git } from './git.mjs';
 import { lerTrava } from './ausente.mjs';
+import { resultadoDoPlano } from './plano-papeis.mjs';
 import { linhaDeOrigem, linhaDeStatus } from './aprovacao.mjs';
 import { lerDeFora } from './gatilhos.mjs';
 
@@ -203,6 +204,8 @@ function planoPeloCanal(repo, slug, acao) {
   const atual = lerJson(reg, null);
   const rodando = !!atual?.pid && vivo(atual.pid);
   if (acao === 'resultado') {
+    const feito = rodando ? null : resultadoDoPlano(repo, slug, atual?.inicio);
+    if (feito) return { ok: feito.resultado.ok !== false, texto: mascarar(JSON.stringify(feito.resultado)) };
     if (!atual) return erro(`nenhum "stories" ou "conferir" rodou para "${slug}"`);
     if (rodando) return ok({ ok: true, slug, acao: atual.acao, rodando: true, desde: atual.inicio });
     const ultima = (existsSync(log) ? readFileSync(log, 'utf8') : '').trim().split('\n').pop() || '';

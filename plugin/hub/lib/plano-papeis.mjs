@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { modeloDe } from './motores.mjs';
 import { evento } from './pipeline.mjs';
-import { lerJsonl } from './util.mjs';
+import { gravarJson, lerJson, lerJsonl } from './util.mjs';
 import { promptConferirPlano, promptStoriesProduto } from './prompts.mjs';
 import { conferirPlano, contextoDoArquiteto } from './arquitetura-lei.mjs';
 import { hashDoConteudo, lerPlano } from './plano.mjs';
@@ -77,6 +77,15 @@ export async function rodarStoriesProduto(repo, team, slug, { executar } = {}) {
   evento(repo, { tipo: 'stories_produto', slug, ok: !erro, arquivo, ...(erro ? { erro } : {}) });
   if (erro) return { ok: false, slug, arquivo, erro };
   return { ok: true, slug, arquivo, resumo: str(r.resultado.resumo, 600) };
+}
+
+// O canal (hub_plano) só conhecia o que ele mesmo iniciou: rodado pelo terminal, o aviso de fim mandava ler um resultado que ele dizia não existir.
+const arqResultado = (repo, slug) => join(repo, '.agy-sdlc', 'mcp', `plano-${slug}.resultado.json`);
+export function gravarResultadoDoPlano(repo, slug, acao, resultado) { gravarJson(arqResultado(repo, slug), { acao, fim: new Date().toISOString(), resultado }); }
+/** Último resultado de stories/conferir, por onde quer que tenha rodado, ou null. `desde`: só vale o que terminou depois. */
+export function resultadoDoPlano(repo, slug, desde = null) {
+  const r = lerJson(arqResultado(repo, slug), null);
+  return r?.resultado && (!desde || Date.parse(r.fim) >= Date.parse(desde)) ? r : null;
 }
 
 /** Gap do arquiteto → conflito no formato do hub: { item, regra, descricao }. */

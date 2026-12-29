@@ -2,6 +2,7 @@
 // Sem plano, ou com plano de uma fase só, nada aqui muda a demanda (faseAtual devolve null).
 import { existsSync, readFileSync } from 'node:fs';
 import { arquivoDoPlano, lerPlano } from './plano.mjs';
+import { provaDoAceite } from './stories.mjs';
 
 /** O plano da demanda (docs/planos/<slug>/plano.html no checkout principal), ou null se não houver ou não ler. */
 export function planoDaDemanda(repo, slug) {
@@ -82,7 +83,7 @@ export function tarefaDaFase(texto, plano, n, dono) {
 }
 
 /** Itens de aceite `{ id, texto }` da fase `n`. */
-export const aceitesDaFase = (plano, n) => itensDaFase(plano, n).filter((i) => i.tipo === 'aceite').map(({ id, texto }) => ({ id, texto }));
+export const aceitesDaFase = (plano, n) => itensDaFase(plano, n).filter((i) => i.tipo === 'aceite').map((i) => { const prova = provaDoAceite(i); return { id: i.id, texto: i.texto, ...(prova ? { prova } : {}) }; });
 
 /** A fase `n` existe e todas as caixas dela estão `[x]` com evidência? */
 export function podeAvancarFase(plano, n) {

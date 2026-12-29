@@ -1091,12 +1091,14 @@ export async function e2e(repo, p, team) {
     const tarefas = lerTarefas(repo, p.slug);
     const { plano, fase } = planoEFase(repo, p);
     const aceites = plano ? aceitesDaFase(plano, fase) : [];
-    const criteriosDoPrompt = aceites.length ? `critérios do plano${fase !== null ? ` (fase ${fase}; confira só estes)` : ''}: ${aceites.map((x) => `${x.id} — ${x.texto}`).join('; ')}` : 'seção "Critérios de aceite"';
+    const comandos = { aceite: qualidadeDoTeam(team)?.cmd || null, pasta: qualidadeDoTeam(team)?.pasta || null };
+    const provadosPorTeste = aceites.filter((x) => x.prova && x.prova !== 'tela').map((x) => x.id);
+    const criteriosDoPrompt = textoDosCriterios(aceites, fase);
     const orientacao = lerOrientacao(repo, p);
     const tmp = join(runDirDe(c, run, 'tester'), 'tmp');
     mkdirSync(tmp, { recursive: true });
     const delta = deltaDoE2e(p, team, plano, fase);
-    const montarPrompt = ({ c: cc, runDir, resultado }, notaQueda = '') => promptTester({ slug: p.slug, repo, wt: cc.integracao, spec: cc.spec, url: estudio?.url || url, criterios: criteriosDoPrompt, tarefas, licoes: licoesDaDemanda(repo, p.slug, team), resultado, orientacao, tmp: join(runDir, 'tmp'), notaQueda, delta, conta: conta.ok ? conta : null });
+    const montarPrompt = ({ c: cc, runDir, resultado }, notaQueda = '') => promptTester({ slug: p.slug, repo, wt: cc.integracao, spec: cc.spec, url: estudio?.url || url, criterios: criteriosDoPrompt, tarefas, licoes: licoesDaDemanda(repo, p.slug, team), resultado, orientacao, tmp: join(runDir, 'tmp'), notaQueda, delta, provadosPorTeste, comandos, conta: conta.ok ? conta : null });
     let a = await agenteUnico(repo, p, team, 'tester', (o) => montarPrompt(o),
       { run, escrita: [tmp], origens, segredos: segredosDoE2e(), arquivoSegredos, aoTerminar: (runDir) => guardarPlaywright(c.integracao, runDir, segredosVarridos()) });
     a = ocultarSegredos(a);
@@ -1169,6 +1171,9 @@ export async function e2e(repo, p, team) {
   }
 }
 
+/** Os critérios da fase para o pedido do tester, com a forma de prova que o plano deu a cada um. */
+const textoDosCriterios = (aceites, fase) => (aceites.length ? `critérios do plano${fase !== null ? ` (fase ${fase}; confira só estes)` : ''}: ${aceites.map((x) => `${x.id}${x.prova ? ` [prova: ${x.prova}]` : ''} — ${x.texto}`).join('; ')}` : 'seção "Critérios de aceite"');
+
 /** F38: e2e de projeto sem app. O tester roda a suíte e o exemplo de uso; a evidência aceita qualquer comando de execução. */
 async function e2eSemApp(repo, p, team, inicio) {
   const c = caminhos(repo, p.slug);
@@ -1183,7 +1188,7 @@ async function e2eSemApp(repo, p, team, inicio) {
   mkdirSync(tmp, { recursive: true });
   const { plano, fase } = planoEFase(repo, p);
   const aceites = plano ? aceitesDaFase(plano, fase) : [];
-  const criterios = aceites.length ? `critérios do plano${fase !== null ? ` (fase ${fase}; confira só estes)` : ''}: ${aceites.map((x) => `${x.id} — ${x.texto}`).join('; ')}` : 'seção "Critérios de aceite"';
+  const criterios = textoDosCriterios(aceites, fase);
   const orientacao = lerOrientacao(repo, p);
   const delta = deltaDoE2e(p, team, plano, fase);
   const comandos = { aceite: qualidadeDoTeam(team)?.cmd || null, pasta: qualidadeDoTeam(team)?.pasta || null, verify: team.verify?.cmd || null };

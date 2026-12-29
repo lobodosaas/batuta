@@ -149,12 +149,13 @@ test('a negação por shell diz o que barrou e como seguir, em vez de mandar usa
   assert.doesNotMatch(texto, /comandos de shell não são permitidos/);
 });
 
-test('permitidoDoPapel: o tester do e2e sem app roda a suíte pelo shell; com app, o texto de antes', () => {
+test('permitidoDoPapel: o tester do e2e sem app roda a suíte pelo shell; com app também, junto do navegador', () => {
   const semApp = permitidoDoPapel(ctx('tester', { semApp: true })).join('; ');
   assert.match(semApp, /rode a suíte/);
   assert.doesNotMatch(semApp, /não são permitidos/);
   const comApp = permitidoDoPapel(ctx('tester', { mcp: ['playwright'], rede: ['127.0.0.1'] })).join('; ');
-  assert.match(comApp, /leitura simples/);
+  assert.match(comApp, /rode a suíte de testes do projeto/);
+  assert.match(permitidoDoPapel(ctx('tester'), { shellRestrito: true }).join('; '), /leitura simples/, 'shell por lista de permissão');
   assert.match(comApp, /playwright/);
 });
 
@@ -170,7 +171,7 @@ test('Jest e Vitest com prazo e opções que não gravam passam; as que gravam o
   const alvo = 'tests/aceite/a.aceite.test.ts tests/aceite/b.regressao.test.ts';
   for (const cmd of [
     `cd "${wt}" && timeout 500 npx jest --runInBand --verbose ${alvo} > "${tmp}/jest.log" 2>&1; echo "EXIT=$?" >> "${tmp}/jest.log"`,
-    `npx jest --ci --maxWorkers=2 --testNamePattern=A1 ${alvo} > ${tmp}/a.log`, `/usr/bin/timeout 90s npx vitest run --no-coverage ${alvo} | tee ${tmp}/a.log`, `timeout 60 node --test tests/aceite/a.test.mjs > ${tmp}/a.log`,
+    `timeout 300 npx jest ${alvo} --json > "${tmp}/j.json"`, `npx jest --ci --maxWorkers=2 --testNamePattern=A1 ${alvo} > ${tmp}/a.log`, `/usr/bin/timeout 90s npx vitest run --no-coverage ${alvo} | tee ${tmp}/a.log`, `timeout 60 node --test tests/aceite/a.test.mjs > ${tmp}/a.log`,
   ]) assert.equal(shell(cmd).decisao, 'permitir', `${cmd} → ${shell(cmd).regra}`);
   for (const cmd of [
     `npx jest -u ${alvo} > ${tmp}/a.log`, `npx jest --updateSnapshot ${alvo} > ${tmp}/a.log`, `npx jest --json --outputFile=tests/aceite/x.json ${alvo} > ${tmp}/a.log`, `npx jest --config=x.js ${alvo} > ${tmp}/a.log`, `npx jest --coverage ${alvo} > ${tmp}/a.log`,

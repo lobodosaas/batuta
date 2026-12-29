@@ -7,6 +7,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { decidir } from '../plugin/hub/lib/policy.mjs';
+import { explicarNegacao } from '../plugin/hub/lib/aviso-negacao.mjs';
 import { hashDoPlano, lerPlano, marcar, planoAlteradoForaDoHub, registrarHashDoPlano } from '../plugin/hub/lib/plano.mjs';
 import { ADW, transicionar, TEAM_PADRAO } from '../plugin/hub/lib/pipeline.mjs';
 import { fecharFase } from '../plugin/hub/lib/fases.mjs';
@@ -284,4 +285,18 @@ test('G1f: pipeline.json, revisao, rubrica, aprovacao e sessoes não se escrevem
   assert.equal(shell('grep fase specs/todo/revisao.json').decisao, 'permitir');
   assert.equal(shell('cat specs/todo/SPEC.md').decisao, 'permitir');
   assert.equal(shell('node --test tests/pipeline.test.mjs').decisao, 'permitir', 'nome parecido não é o arquivo');
+});
+
+// Visto em uso: o tester juntou o health que o pedido manda rodar com um `ls`, foi barrado, leu que o shell só servia para leitura e desistiu da suíte.
+test('health do tester junto de outros comandos passa; o resto do hub e o plano seguem barrados', () => {
+  const s = 'node "/a b/plugin/hub/agy-hub.mjs" saude todo --repo "/a b/proj"';
+  for (const c of [`${s}; echo "---"; ls "/w/tests/aceite" 2>&1`, `${s} 2>&1; echo ---; mkdir -p "/w/tmp" && echo tmp-ok`, `sleep 20; ${s}; ls`, `${s} && cat SPEC.md`, `${s} 2>&1`]) assert.notEqual(shell(c, 'tester').regra, 'plano-protegido', c);
+  for (const c of [`${s}; node "/a b/plugin/hub/agy-hub.mjs" approve todo`, `${s}; echo x > docs/planos/todo/plano.html`, `${s}; rm .agy-sdlc/team.json`, `X=approve; ${s}; node "/a b/plugin/hub/agy-hub.mjs" $X todo`, `${s} > .agy-sdlc/team.json`, `${s} | tee docs/planos/x/plano.html`, `node "/a b/plugin/hub/agy-hub.mjs" approve todo; ls`]) assert.equal(shell(c, 'tester').decisao, 'negar', c);
+});
+
+test('a recusa ao tester diz o que o shell ainda aceita', () => {
+  const ctx = { papel: 'tester', mcp: ['playwright'], rede: ['localhost'], escrita: ['/r/tmp'], leitura: ['/w'] };
+  const t = explicarNegacao({ regra: 'plano-protegido', alvo: 'x' }, ctx);
+  assert.match(t, /rode a suíte de testes do projeto e o `saude` do hub/); assert.match(t, /não para o shell todo/); assert.doesNotMatch(t, /não são permitidos além/);
+  assert.match(explicarNegacao({ regra: 'tester-comando-fora-da-lista', alvo: 'x' }, ctx), /não são permitidos além de leitura simples/, 'na lista de permissão o texto segue o dela');
 });

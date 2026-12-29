@@ -404,6 +404,7 @@ export function decidir(req, ctx) {
   }
   let decisao = 'negar';
   let regra = 'padrao-negar';
+  let shellRestrito = false;
   let motivoDaRegra = ''; // o porquê específico da negação, quando o texto genérico da regra enganaria o agente
   let alvo = ps.join(', ');
   const proprioRun = podeExcecaoResultado(kind, nome) && ehResultadoProprio(ctx, ps, crus);
@@ -496,6 +497,7 @@ export function decidir(req, ctx) {
   if (decisao === 'negar' && regra === 'padrao-negar' && ctx.papel === 'tester' && (kind === 'other' || kind === '')) {
     const texto = [nome, titulo].sort((a, b) => b.length - a.length)[0];
     const r = comandoDoTester(texto, ps, ctx);
+    shellRestrito = true; // aqui o shell é por lista de permissão, e a recusa diz isso
     regra = r.regra;
     if (r.permitir) decisao = 'permitir';
     alvo = texto.slice(0, 300);
@@ -515,7 +517,11 @@ export function decidir(req, ctx) {
     const doArquivo = escreve && alvos.some((x) => PLANO_ARQUIVO.test(x) || (mexeEmPasta && PLANO_PASTA.test(x)));
     // Shell (kind execute, ou o texto do pedido do tester/OpenCode): o que cita o plano só passa se for uma leitura simples.
     const textoDoPedido = comando(tc) || (kind === 'read' || kind === 'search' ? '' : [nome, titulo].sort((x, y) => y.length - x.length)[0]);
-    const doShell = !!textoDoPedido && (casaSemAspas(MENCIONA_PLANO, textoDoPedido) || casaLiteral(/\bagy-hub/i, textoDoPedido)) && !LEITURA_UNICA.test(textoDoPedido) && !leituraDoPlano(textoDoPedido) && !HUB_DO_TESTER.test(textoDoPedido) && !hubDoGerente(textoDoPedido, ctx);
+    const ehSaude = (x) => HUB_DO_TESTER.test(x.replace(/\s+2>&1\s*$/, ''));
+    const barra = (x) => (casaSemAspas(MENCIONA_PLANO, x) || casaLiteral(/\bagy-hub/i, x)) && !LEITURA_UNICA.test(x) && !leituraDoPlano(x) && !ehSaude(x) && !hubDoGerente(x, ctx);
+    // O health junto de outros comandos (`... saude x; ls tests`): cada parte que roda por si é julgada sozinha.
+    const saudeComOutros = (x) => { const partes = partesDoAgente(x); return partes.length > 1 && partes.some(ehSaude) && !partes.some(barra); };
+    const doShell = !!textoDoPedido && barra(textoDoPedido) && !saudeComOutros(textoDoPedido);
     if (doArquivo || doShell) {
       decisao = 'negar'; regra = 'plano-protegido';
       // Nada do plano no comando, só o próprio worktree junto de um `..` (um `cat <<EOF` com `import '../../src/x.mjs'`): o texto da regra não ajudava.
@@ -576,5 +582,5 @@ export function decidir(req, ctx) {
   const opts = req.options || [];
   const quer = decisao === 'permitir' ? /allow_once/ : /reject_once/;
   const opt = opts.find((o) => quer.test(o.kind || '')) || opts.find((o) => (decisao === 'permitir' ? /allow/ : /reject|deny/).test(`${o.kind} ${o.optionId}`));
-  return { decisao, regra, ferramenta: nome || titulo || kind, alvo, optionId: opt?.optionId ?? null, ...(decisao === 'negar' && motivoDaRegra ? { motivo: motivoDaRegra } : {}) };
+  return { decisao, regra, ferramenta: nome || titulo || kind, alvo, optionId: opt?.optionId ?? null, ...(decisao === 'negar' && shellRestrito ? { shellRestrito } : {}), ...(decisao === 'negar' && motivoDaRegra ? { motivo: motivoDaRegra } : {}) };
 }

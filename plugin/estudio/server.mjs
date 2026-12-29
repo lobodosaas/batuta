@@ -30,6 +30,7 @@ import { idDaConversa, prepararConversa } from './conversa.mjs';
 import { retomarInfra } from '../hub/lib/retomar-infra.mjs';
 import { registrarJaNaBase } from '../hub/lib/entregue-fora.mjs';
 import { criarLaco } from './laco-casca.mjs';
+import { garantirAdb } from './adb.mjs';
 import { criarFimEstagio } from './fim-estagio.mjs';
 import { metricas } from '../hub/lib/metricas.mjs';
 import { criarIntentRascunho } from '../hub/lib/gatilhos.mjs';
@@ -1058,8 +1059,12 @@ export async function iniciarEstudio(repo, porta = 4710, { novoToken = false, pa
   // Modo ausente parado: o Estúdio acorda o orquestrador (ele não tem relógio). Ver deveAcordar em ausente.mjs:
   // hora marcada (--retomar-em), projeto que andou, ou nova tentativa a cada 30 min enquanto houver pendência.
   let retomandoInfra = false;
+  // Celular Android com o Codex: o servidor do adb fica aberto fora da sandbox dele (adb.mjs) e reabre se alguém o derrubar.
+  const cuidarDoAdb = () => { try { garantirAdb(repo, [orq.harness, harnessInicial, ...PAPEIS.map((p) => motorDe(lerTeam(repo), p))].filter(Boolean)).catch(() => {}); } catch { /* team.json sendo gravado: no próximo minuto */ } };
+  if (!modoTeste()) setTimeout(cuidarDoAdb, 500).unref();
   if (!modoTeste()) setInterval(() => { // modo de teste (G5/N1) só lê: sem despertador, retomada de infra nem de modo ausente
     try { tocarDespertador(); } catch { /* arquivo em uso: no próximo minuto */ }
+    cuidarDoAdb();
     if (!retomandoApi) { retomandoApi = true; retomadaApi.tocar().catch(() => {}).finally(() => { retomandoApi = false; }); }
     // Demanda concluída cujo código já entrou na base por fora: o hub registra (ja_na_base) e ela sai das listas.
     try { registrarJaNaBase(repo); } catch { /* git ocupado: no próximo minuto */ }

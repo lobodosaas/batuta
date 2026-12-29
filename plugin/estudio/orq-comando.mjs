@@ -2,6 +2,7 @@
 // Codex abrem pela ponte de hooks (a MESMA política dos agentes, com o papel `orquestrador`: hub/lib/politica-orq.mjs), com o
 // modelo e o esforço do painel Time (team.json → orquestrador), o canal MCP batuta do orquestrador e o navegador do projeto.
 // Aqui só se monta o que o Estúdio precisa para abrir o terminal: binário, argumentos, ambiente e o registro da sessão.
+import { projetoAndroid } from './adb.mjs';
 import { gravarPerfisDeEsforco } from '../hub/lib/codex-esforco.mjs';
 import { createHash, randomUUID } from 'node:crypto';
 import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -154,6 +155,7 @@ export function prepararHomeCodexOrq({ repo, mcpArquivos = [], plataforma = proc
     `Hub: node "${hub}" <comando> (os comandos /agy-sdlc:* do Claude Code não existem aqui: use o hub pela linha de comando e as skills da pasta skills/ deste CODEX_HOME).`,
     `Plugin: ${pluginDir} (procedimentos/ e templates/ ficam lá).`,
     'A ponte de hooks aplica a política do orquestrador a cada ferramenta: o que é do dono (pipeline, VISION.md, freios, retomar sem slug, entregar --confirmado, tokens) é negado; deixe a pendência e avise o dono.',
+    ...(projetoAndroid(repo) ? ['Celular Android: esta sandbox não vê o USB, e não precisa. O Estúdio mantém o servidor do adb aberto fora dela: use `adb devices`, `adb install`, `adb shell` normalmente. Não rode `adb kill-server` nem `adb start-server` aqui dentro. Lista vazia: peça ao dono para conectar o aparelho e autorizar a depuração USB na tela dele. Não desinstale o app nem limpe os dados dele no aparelho sem o dono pedir.'] : []),
     '',
     '## Regras do agy-sdlc',
     regras,

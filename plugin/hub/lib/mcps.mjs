@@ -49,6 +49,26 @@ const arqOpencode = (home) => {
   return join(dir, existsSync(join(dir, 'opencode.json')) || !existsSync(join(dir, 'opencode.jsonc')) ? 'opencode.json' : 'opencode.jsonc');
 };
 
+/**
+ * Servidores da chave `mcp` do OpenCode: { nome: { def, novo } }. O 2.x os guarda em `mcp.servers` (`novo`, desligado por `disabled`), com `timeout` ao lado, e
+ * ainda lê os do formato antigo, soltos em `mcp` (desligados por `enabled: false`). Config antiga podia ter um servidor chamado `servers`.
+ */
+export function servidoresDoOpencode(mcp) {
+  const ehObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+  const novo = temFormatoNovo(mcp); const out = {};
+  for (const [n, v] of Object.entries(ehObj(mcp) ? mcp : {})) if (ehObj(v) && !(novo && (n === 'servers' || n === 'timeout'))) out[n] = { def: v, novo: false };
+  if (novo) for (const [n, v] of Object.entries(mcp.servers)) if (ehObj(v)) out[n] = { def: v, novo: true };
+  return out;
+}
+/** Tira o servidor dos dois formatos. Devolve se havia. */
+function tirarDoOpencode(mcp, nome) {
+  if (!Object.hasOwn(servidoresDoOpencode(mcp), nome)) return false;
+  if (temFormatoNovo(mcp)) delete mcp.servers[nome];
+  if (nome !== 'servers' && nome !== 'timeout') delete mcp[nome]; else if (!temFormatoNovo(mcp)) delete mcp[nome];
+  return true;
+}
+const temFormatoNovo = (mcp) => !!mcp?.servers && typeof mcp.servers === 'object' && !mcp.servers.type;
+
 /** Normaliza a definição de cada motor para { tipo, alvo, chavesEnv, chavesHeader, ativo }. Sem valores secretos. */
 function deClaude(v) {
   const http = v.type === 'http' || v.type === 'sse' || !!v.url;
@@ -56,7 +76,7 @@ function deClaude(v) {
 }
 function deOpencode(v) {
   const http = v.type === 'remote';
-  return { tipo: http ? 'http' : 'stdio', alvo: http ? v.url : (v.command || []).join(' '), chavesEnv: Object.keys(v.environment || {}), chavesHeader: Object.keys(v.headers || {}), ativo: v.enabled !== false };
+  return { tipo: http ? 'http' : 'stdio', alvo: http ? v.url : (v.command || []).join(' '), chavesEnv: Object.keys(v.environment || {}), chavesHeader: Object.keys(v.headers || {}), ativo: v.enabled !== false && v.disabled !== true };
 }
 /** `agy mcp list`: tabela NAME TYPE STATUS COMMAND/URL. */
 export function lerListaAgy(saida) {
@@ -79,7 +99,7 @@ export function listar(opcoes = {}) {
   const a = o.rodar(o.agy, ['mcp', 'list']);
   if (a.ok) porMotor.agy = lerListaAgy(a.saida); else erros.agy = 'agy indisponível';
   const oc = lerJsonArq(arqOpencode(o.home));
-  for (const [k, v] of Object.entries(oc?.mcp || {})) porMotor.opencode[k] = deOpencode(v);
+  for (const [k, v] of Object.entries(servidoresDoOpencode(oc?.mcp))) porMotor.opencode[k] = deOpencode(v.def);
   const nomes = [...new Set(MOTORES_MCP.flatMap((m) => Object.keys(porMotor[m])))].sort();
   return {
     mcps: nomes.map((nome) => {
@@ -142,9 +162,12 @@ export function adicionar(d, motores = MCP_DESTINO_PADRAO, opcoes = {}) {
         const arq = arqOpencode(o.home);
         const j = lerJsonArq(arq) || { $schema: 'https://opencode.ai/config.json' };
         j.mcp = j.mcp || {};
-        j.mcp[d.nome] = d.tipo === 'http'
-          ? { type: 'remote', url: d.url, ...(hdr.length ? { headers: Object.fromEntries(hdr) } : {}), enabled: true }
-          : { type: 'local', command: [d.comando, ...(d.args || [])], ...(env.length ? { environment: Object.fromEntries(env) } : {}), enabled: true };
+        const novo = temFormatoNovo(j.mcp);
+        const def = d.tipo === 'http'
+          ? { type: 'remote', url: d.url, ...(hdr.length ? { headers: Object.fromEntries(hdr) } : {}) }
+          : { type: 'local', command: [d.comando, ...(d.args || [])], ...(env.length ? { environment: Object.fromEntries(env) } : {}) };
+        tirarDoOpencode(j.mcp, d.nome);
+        if (novo) j.mcp.servers[d.nome] = def; else j.mcp[d.nome] = { ...def, enabled: true };
         writeFileSync(arq, `${JSON.stringify(j, null, 2)}\n`, { mode: 0o600 });
         res[m] = 'ok';
       } else res[m] = 'erro: motor desconhecido';
@@ -168,7 +191,7 @@ export function remover(nome, motores = MOTORES_MCP, opcoes = {}) {
       else if (m === 'agy') { const r = o.rodar(o.agy, ['mcp', 'remove', nome]); res[m] = r.ok ? 'ok' : `erro: ${r.saida.slice(-200)}`; }
       else if (m === 'opencode') {
         const arq = arqOpencode(o.home); const j = lerJsonArq(arq);
-        if (j?.mcp?.[nome]) { delete j.mcp[nome]; writeFileSync(arq, `${JSON.stringify(j, null, 2)}\n`, { mode: 0o600 }); }
+        if (tirarDoOpencode(j?.mcp, nome)) { writeFileSync(arq, `${JSON.stringify(j, null, 2)}\n`, { mode: 0o600 }); }
         res[m] = 'ok';
       }
     } catch (e) { res[m] = `erro: ${e.message}`; }
@@ -187,7 +210,7 @@ export function definicaoAcp(nome, opcoes = {}) {
   const pares = (o) => Object.entries(o || {}).map(([name, value]) => ({ name, value: String(value) }));
   const c = lerJsonArq(arqMcpsBatuta(home))?.mcpServers?.[nome] || lerJsonArq(join(home, '.claude.json'))?.mcpServers?.[nome];
   if (c) return c.url ? { type: 'http', name: nome, url: c.url, headers: pares(c.headers) } : { name: nome, command: c.command, args: c.args || [], env: pares(c.env) };
-  const oc = lerJsonArq(arqOpencode(home))?.mcp?.[nome];
+  const doOc = servidoresDoOpencode(lerJsonArq(arqOpencode(home))?.mcp); const oc = Object.hasOwn(doOc, nome) ? doOc[nome].def : null;
   if (oc) return oc.type === 'remote' ? { type: 'http', name: nome, url: oc.url, headers: pares(oc.headers) } : { name: nome, command: oc.command[0], args: oc.command.slice(1), env: pares(oc.environment) };
   const ag = lerJsonArq(join(home, '.gemini', 'config', 'mcp_config.json'))?.mcpServers?.[nome];
   if (ag) return ag.serverUrl || ag.url ? { type: 'http', name: nome, url: ag.serverUrl || ag.url, headers: pares(ag.headers) } : { name: nome, command: ag.command, args: ag.args || [], env: pares(ag.env) };

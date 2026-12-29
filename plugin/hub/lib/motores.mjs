@@ -18,6 +18,7 @@ import { homedir } from 'node:os';
 import { agyBin } from './acp.mjs';
 import { comandoDoAdaptador, envDoAdaptador, envRemovidoDoAdaptador } from './adaptadores.mjs';
 import { lerJsonc } from './detectar.mjs';
+import { servidoresDoOpencode } from './mcps.mjs';
 import { comTrava, gravarJson } from './util.mjs';
 import { PAPEIS } from './papeis.mjs';
 import { HARNESSES, harnessesCom } from './capacidades.mjs';
@@ -347,9 +348,7 @@ export function mcpsGlobaisDesligados() {
   const soltos = {}; const servers = {};
   for (const arq of ['opencode.json', 'opencode.jsonc', 'config.json']) {
     const mcp = lerJsonc(join(dir, arq))?.mcp; // o OpenCode aceita comentário e vírgula sobrando
-    const novo = !!mcp?.servers && typeof mcp.servers === 'object' && !mcp.servers.type; // no formato antigo, `servers` podia ser o nome de um MCP
-    for (const [n, v] of Object.entries(mcp || {})) if (v && typeof v === 'object' && !(novo && (n === 'servers' || n === 'timeout'))) soltos[n] = { type: 'local', command: ['true'], enabled: false };
-    if (novo) for (const n of Object.keys(mcp.servers)) servers[n] = { type: 'local', command: ['true'], disabled: true };
+    for (const [n, v] of Object.entries(servidoresDoOpencode(mcp))) { if (v.novo) servers[n] = { type: 'local', command: ['true'], disabled: true }; else soltos[n] = { type: 'local', command: ['true'], enabled: false }; }
   }
   return { ...soltos, ...(Object.keys(servers).length ? { servers } : {}) };
 }

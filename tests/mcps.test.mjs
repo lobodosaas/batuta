@@ -144,3 +144,25 @@ test('mcps: a lista do Batuta guarda chaves: nenhum papel lê, por ferramenta ou
   for (const cmd of ['cat ~/.agy-sdlc/mcps.json', 'cd ~/.agy-sdlc && cat mcps.json', 'jq . ~/.agy-sdlc/mcps*', 'cp ~/.agy-sdlc/mcps.json /tmp/x']) assert.ok(comandoDoDono(cmd), cmd);
   assert.equal(comandoDoDono('cat docs/mcps.json'), null, 'arquivo do projeto com o mesmo nome segue livre');
 });
+
+// O OpenCode 2 guarda os servidores em `mcp.servers` (com `disabled`) e lê também os soltos em `mcp` (com `enabled`). O Batuta só via os soltos: listava
+// `servers` e `timeout` como se fossem servidores e não achava os de verdade.
+test('mcps: OpenCode 2 com servidores nos dois formatos: lista, entrega, adiciona e remove', () => {
+  const { home, op } = ambiente(); const arq = join(home, '.config', 'opencode', 'opencode.json');
+  writeFileSync(join(home, '.claude.json'), '{}');
+  const cfg = { $schema: 'x', mcp: { timeout: { startup: 1 }, solto: { type: 'local', command: ['npx', 'x'], enabled: false }, servers: { 'ai-memory': { type: 'remote', url: 'https://mem.exemplo/mcp', headers: { Authorization: 'Bearer SEGREDO' }, oauth: false }, midia: { type: 'local', command: ['node', 'm.mjs'], environment: { K: 'v' }, disabled: true } } } };
+  const ler = () => JSON.parse(readFileSync(arq, 'utf8')); writeFileSync(arq, JSON.stringify(cfg));
+  const l = listar(op).mcps; const por = Object.fromEntries(l.map((m) => [m.nome, m.motores.opencode]));
+  assert.deepEqual(Object.keys(por).sort(), ['ai-memory', 'midia', 'solto']);
+  assert.deepEqual([por['ai-memory'].ativo, por.midia.ativo, por.solto.ativo], [true, false, false]);
+  assert.ok(!JSON.stringify(l).includes('SEGREDO'));
+  assert.deepEqual(definicaoAcp('ai-memory', { home }), { type: 'http', name: 'ai-memory', url: 'https://mem.exemplo/mcp', headers: [{ name: 'Authorization', value: 'Bearer SEGREDO' }] });
+  assert.deepEqual(definicaoAcp('midia', { home }), { name: 'midia', command: 'node', args: ['m.mjs'], env: [{ name: 'K', value: 'v' }] });
+  assert.equal(definicaoAcp('servers', { home }), null); assert.equal(definicaoAcp('timeout', { home }), null);
+  // Quem já usa o formato novo recebe nele, sem deixar duas definições do mesmo nome.
+  assert.deepEqual(adicionar({ nome: 'solto', tipo: 'http', url: 'https://novo.exemplo/mcp' }, ['opencode'], op), { opencode: 'ok' });
+  assert.deepEqual(ler().mcp.servers.solto, { type: 'remote', url: 'https://novo.exemplo/mcp' }); assert.equal('solto' in ler().mcp, false);
+  assert.deepEqual(ler().mcp.timeout, { startup: 1 }); assert.deepEqual(ler().mcp.servers['ai-memory'], cfg.mcp.servers['ai-memory'], 'o resto fica como estava');
+  assert.deepEqual(remover('ai-memory', ['opencode'], op), { opencode: 'ok' }); assert.deepEqual(Object.keys(ler().mcp.servers).sort(), ['midia', 'solto']);
+  remover('servers', ['opencode'], op); remover('timeout', ['opencode'], op); assert.ok(ler().mcp.servers && ler().mcp.timeout, 'opção do formato novo não é servidor');
+});

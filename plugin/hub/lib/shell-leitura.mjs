@@ -37,7 +37,8 @@ function procurar(comando, ctx) {
     if (dentro(abs, temp)) return abs.slice(resolve(temp).length + 1).includes('/') ? abs : null; // arquivo solto na pasta temporária (log do próprio agente) passa
     return dentro(abs, casa) || (varre && dentro(casa, abs)) ? abs : null;
   };
-  const texto = semHeredoc(String(comando || '')).replace(/(["'])(?:(?!\1).)*\1/gs, guardar);
+  // `Área\ de\ trabalho`: fora das aspas a barra faz do espaço (ou do separador) uma letra do caminho; `\\\\ ` é uma barra e um espaço de verdade.
+  const texto = semHeredoc(String(comando || '')).replace(/(["'])(?:(?!\1)[\s\S])*\1|\\([\s\S])/g, (t, _aspa, c) => (c === undefined ? guardar(t) : /[ \t;&|()]/.test(c) ? guardar(c) : t));
   for (const seg of texto.split(/[;&|\n()]+/)) {
     for (const m of seg.matchAll(/(?<!<)<(?!<)\s*([^\s<>]+)/g)) { const f = fora(m[1].replace(/["']/g, '')); if (f) return f; }
     const brutas = seg.trim().split(/\s+/).filter(Boolean);

@@ -40,6 +40,7 @@ import { reprovacoesSeguidas, refazerIntegracao } from './convergencia.mjs';
 import { baseDoDiff } from './base-remota.mjs';
 import { criterioDeAmbiente, sentinelaDoApp, sondarSaude } from './ambiente.mjs';
 import { gapsDeFaseFutura, inicioDaFase } from './barreira-fase.mjs';
+import { aparelhos, garantirAdb, pastasDeLeitura, projetoAndroid, textoDoCelular } from './celular.mjs';
 import { aceitesDaFase, donosDaFase, donosDoArquivo, faseAtual, itensDaFase, planoDaDemanda, tarefaDaFase } from './fases.mjs';
 import { gravarIdsPlano } from './resultado.mjs';
 import { devolverReprovados, marcasDoBuild, marcasDoE2e, marcasDoReview, marcasDoVerify } from './plano.mjs';
@@ -331,6 +332,20 @@ async function rodarNoReserva(repo, team, o, alvo, motivo, familia, passagem) {
 /** Sem conversa para reabrir: a sessão nova leva a tarefa inteira (promptNovo), com a passagem de bastão por cima. */
 const semRetomar = (o) => (o.retomar ? { ...o, retomar: undefined, prompt: o.promptNovo || o.prompt, promptNovo: undefined } : o);
 
+const USAM_CELULAR = new Set(['dev', 'tester', 'qualidade', 'reviewer']);
+/** Projeto Android: abre o servidor do adb, deixa o agente ler o SDK e conta a quem tem shell que aparelho há e como gerar o APK. Vale para qualquer motor. */
+async function comCelular(repo, o) {
+  // O app que nasce na demanda ainda não está na pasta principal: vale também a pasta de trabalho do agente.
+  const app = [repo, o.cwd].find((d) => d && projetoAndroid(d));
+  if (!app) return o;
+  await garantirAdb(app);
+  const permissoes = { ...o.permissoes, leitura: [...(o.permissoes?.leitura || []), ...pastasDeLeitura()] };
+  if (!USAM_CELULAR.has(o.papel)) return { ...o, permissoes };
+  if (o.runDir) mkdirSync(join(o.runDir, 'tmp'), { recursive: true }); // onde o pedido manda guardar a captura
+  const secao = `\n\n${textoDoCelular({ repo: app, papel: o.papel, lista: aparelhos(), tmp: o.runDir ? join(o.runDir, 'tmp') : null, url: o.urlDoApp })}`;
+  return { ...o, permissoes, prompt: `${o.prompt}${secao}`, ...(o.promptNovo ? { promptNovo: `${o.promptNovo}${secao}` } : {}) };
+}
+
 export async function executar(repo, team, o) {
   o = marcarInicio(o);
   // A conversa guardada é do motor e da tentativa em que ela fechou: depois de uma queda neste estágio, a sessão nova leva a passagem.
@@ -393,7 +408,7 @@ export function executorDe(team, motor, estudioNoAr, o = {}) {
   return ex === 'tui' ? 'sem_estudio' : 'acp';
 }
 export async function executarNoMotor(repo, team, o) {
-  o = { ...o, canal: team.canal !== false };
+  o = await comCelular(repo, { ...o, canal: team.canal !== false });
   // agy, Claude Code e Codex têm TUI do hub no card (E4/E6); OpenCode roda por ACP (a TUI dele aparece pelo attach).
   // A vigia do gerente usa o `parar` (ACP e TUI têm).
   const motor = o.motor || 'agy';
@@ -788,7 +803,7 @@ export async function agenteUnico(repo, p, team, papel, montarPrompt, extra = {}
       // Conversa reaberta: o prompt é o mesmo (a re-revisão se basta); se ela não abrir, a sessão nova o recebe igual.
       ...(extra.retomar ? { retomar: extra.retomar, promptNovo: complemento ? `${basePrompt}\n\n${complemento}` : basePrompt } : {}),
       permissoes: { ...permBase(repo, team), escrita: [runDir, ...(extra.escrita || [])], mcp: team.mcp[papel] || [], ...(extra.rede ? { rede: extra.rede } : {}), ...(extra.origens ? { origens: extra.origens } : {}), ...(extra.permissoes || {}), ...(papel === 'tester' && team.e2e?.navegador_visivel === true ? { navegador_visivel: true } : {}) },
-      watchdog: team.watchdog, ...modeloDe(team, papel), aoTerminar: extra.aoTerminar, ...(extra.segredos?.length ? { segredos: extra.segredos, arquivoSegredos: extra.arquivoSegredos } : {}),
+      ...(extra.urlDoApp ? { urlDoApp: extra.urlDoApp } : {}), watchdog: team.watchdog, ...modeloDe(team, papel), aoTerminar: extra.aoTerminar, ...(extra.segredos?.length ? { segredos: extra.segredos, arquivoSegredos: extra.arquivoSegredos } : {}),
     };
   });
   let r = await executarPapel(extra.run || novoRun(c, p.estagio, t));
@@ -1100,7 +1115,7 @@ export async function e2e(repo, p, team) {
     const delta = deltaDoE2e(p, team, plano, fase);
     const montarPrompt = ({ c: cc, runDir, resultado }, notaQueda = '') => promptTester({ slug: p.slug, repo, wt: cc.integracao, spec: cc.spec, url: estudio?.url || url, criterios: criteriosDoPrompt, tarefas, licoes: licoesDaDemanda(repo, p.slug, team), resultado, orientacao, tmp: join(runDir, 'tmp'), notaQueda, delta, provadosPorTeste, comandos, conta: conta.ok ? conta : null });
     let a = await agenteUnico(repo, p, team, 'tester', (o) => montarPrompt(o),
-      { run, escrita: [tmp], origens, segredos: segredosDoE2e(), arquivoSegredos, aoTerminar: (runDir) => guardarPlaywright(c.integracao, runDir, segredosVarridos()) });
+      { run, escrita: [tmp], urlDoApp: url, origens, segredos: segredosDoE2e(), arquivoSegredos, aoTerminar: (runDir) => guardarPlaywright(c.integracao, runDir, segredosVarridos()) });
     a = ocultarSegredos(a);
     if (!a.r && a.resultado === 'erro' && a.resultado_agente?.status === 'bloqueado' && ehPedidoDeLogin(`${a.resultado_agente.bloqueio || ''} ${a.resultado_agente.resumo || ''} ${a.motivo || ''}`)) return { ...a, pedido_conta: true };
     if (!a.r) return a;
@@ -1113,7 +1128,7 @@ export async function e2e(repo, p, team) {
     if (voltou) {
       const hora = new Date(sentinela.primeiraQueda() || Date.now()).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
       a = await agenteUnico(repo, p, team, 'tester', (o) => montarPrompt(o, `O app caiu às ${hora} e voltou; refaça os critérios depois desse horário.`),
-        { run, escrita: [tmp], origens, segredos: segredosDoE2e(), arquivoSegredos, aoTerminar: (runDir) => guardarPlaywright(c.integracao, runDir, segredosVarridos()) });
+        { run, escrita: [tmp], urlDoApp: url, origens, segredos: segredosDoE2e(), arquivoSegredos, aoTerminar: (runDir) => guardarPlaywright(c.integracao, runDir, segredosVarridos()) });
       a = ocultarSegredos(a);
       if (!a.r) return a;
     }

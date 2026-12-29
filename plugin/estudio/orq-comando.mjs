@@ -2,6 +2,7 @@
 // Codex abrem pela ponte de hooks (a MESMA política dos agentes, com o papel `orquestrador`: hub/lib/politica-orq.mjs), com o
 // modelo e o esforço do painel Time (team.json → orquestrador), o canal MCP batuta do orquestrador e o navegador do projeto.
 // Aqui só se monta o que o Estúdio precisa para abrir o terminal: binário, argumentos, ambiente e o registro da sessão.
+import { textoDoCelular } from '../hub/lib/celular.mjs';
 import { gravarPerfisDeEsforco } from '../hub/lib/codex-esforco.mjs';
 import { createHash, randomUUID } from 'node:crypto';
 import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -155,6 +156,8 @@ export function prepararHomeCodexOrq({ repo, mcpArquivos = [], plataforma = proc
     `Plugin: ${pluginDir} (procedimentos/ e templates/ ficam lá).`,
     'A ponte de hooks aplica a política do orquestrador a cada ferramenta: o que é do dono (pipeline, VISION.md, freios, retomar sem slug, entregar --confirmado, tokens) é negado; deixe a pendência e avise o dono.',
     '',
+    textoDoCelular({ repo, papel: 'orquestrador' }),
+    '',
     '## Regras do agy-sdlc',
     regras,
     '',
@@ -238,6 +241,7 @@ export function instrucoesOpencodeOrq({ repo, pluginDir = PLUGIN }) {
     '- Escrita direta só pela ferramenta `write`, com o arquivo inteiro, e só onde a política do orquestrador deixa. Prefira as ferramentas `escrever_*` do canal.',
     '- A pasta do hub (`.agy-sdlc/`, com o `team.json`) você lê, mas não grava: o que é do hub vai pelo canal, o que é do dono ele muda no Estúdio.',
     '- O único servidor MCP é o `batuta`. Não há navegador: o que precisa de navegador vai ao time pelo hub.',
+    ...[textoDoCelular({ repo, papel: 'orquestrador', shell: false })].filter(Boolean),
     '- Cada ferramenta passa pela política do hub antes de rodar e a negação traz o motivo. Não insista no que foi negado: siga pelo canal ou deixe a pendência ao dono.',
     '- Use uma conversa só. Conversa nova se abre pelo Estúdio (abrir sessão nova na tela do OpenCode fecha o orquestrador).',
     '',

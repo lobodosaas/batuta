@@ -5,6 +5,7 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões: 
 ## [Não lançado]
 
 ### Adicionado
+- **Celular Android e APK para o time inteiro, em qualquer IA.** Em projeto Android basta ligar o cabo: o hub mantém o servidor do `adb` aberto (a sandbox do Codex não vê o USB), diz a dev, testador, qualidade e reviewer que aparelho há e como usá-lo, e deixa todos gerarem e instalarem o APK. O acesso é total, inclusive desinstalar e limpar. O testador prova no celular o critério de tela que o navegador não alcança. Orquestrador sem terminal (OpenCode, Antigravity) passa a tarefa ao time.
 - **O orquestrador volta sozinho.** Se estava aberto quando o Estúdio reiniciou (atualização, PC reiniciado), reabre na mesma conversa, sem mandar mensagem. O que o dono fechou fica fechado.
 - **Começar o orquestrador com qualquer IA, num clique.** O cartão mostra Claude Code, Codex, Antigravity e OpenCode, cada um com o modelo que o dono escolheu. Antes a troca era só no painel Time.
 - **Os modelos aparecem com o nome que a ferramenta mostra.** "DeepSeek V4.1 Flash 1214" no lugar de `opencode-go/deepseek-v4.1-flash`, no painel Time, nos cards e na troca de modelo. A lista e os níveis de esforço do OpenCode 2.6 voltam a ser lidos dele, e a do Claude Code traz os modelos com versão.
@@ -16,6 +17,7 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões: 
 - **O orquestrador pode usar os MCPs que o dono liberar.** Em `team.json`, `mcp.orquestrador` lista os servidores remotos (por URL) que o orquestrador recebe além do canal do hub, como a memória do projeto e o gerenciador de issues. Vale para Claude Code, Codex e OpenCode. Servidor local, endereço desta máquina e os nomes `batuta` e `navegador` não entram por essa lista. O dono confere o endereço de cada servidor com `mcp --aprovar-orquestrador` e aprova um por um (`mcp --aprovar-orquestrador <nome> --marca <marca>`); se o endereço mudar depois, o servidor sai até nova aprovação.
 
 ### Corrigido
+- **A tela de MCPs entende a configuração do OpenCode 2.** Mostrava `servers` e `timeout` como se fossem servidores e não via os de verdade. Adicionar e remover também passam a mexer no lugar certo.
 - **Caminho com espaço escrito com barra (`Área\ de\ trabalho`) não é mais lido pela metade.** O agente era barrado ao abrir arquivo do próprio projeto, como o log de testes que o hub manda ler.
 - **O testador não desiste mais do shell por uma recusa.** O `saude` que o pedido manda rodar era barrado junto de outro comando, e o aviso dizia que o shell só servia para leitura, quando a suíte de testes é liberada.
 - **O teste no app não trava mais a fase por critério que a tela não alcança.** O pedido ao testador exigia tudo pela interface, mesmo o que o plano prova por teste (GPS, regra sem tela, app atrás de login). Agora ele roda o teste desses e diz que foi por execução; o que é de tela segue só pela tela.

@@ -1,5 +1,6 @@
 // Política de permissão: responde `session/request_permission` do agy sem perguntar a ninguém.
 // Regra geral: libera o que o papel precisa dentro do projeto e nega o resto. Toda decisão vai para o log.
+import { semCelular } from './celular.mjs';
 import { realpathSync } from 'node:fs';
 import { isAbsolute, posix, relative as relativo, resolve } from 'node:path';
 import { dentro, norm } from './util.mjs';
@@ -251,6 +252,7 @@ function comandoDoTester(cmd, ps, ctx) {
     if (!palavrasSeg.length) return null;
     const nome = palavrasSeg[0].replace(/^.*[\\/]/, '').replace(/\.exe$/i, '').toLowerCase();
     const args = palavrasSeg.slice(1);
+    if (nome === 'adb') return null; // roda no aparelho
     // Argumento que parece caminho (absoluto, drive, com barra ou ponto inicial) tem de estar na área de leitura ou escrita.
     const area = [...(ctx.leitura || []), ...escrita];
     const pareceCaminho = (a) => !a.startsWith('-') && (isAbsolute(a) || /^[a-zA-Z]:/.test(a) || a.includes('/') || a.startsWith('.'));
@@ -438,8 +440,8 @@ export function decidir(req, ctx) {
       else { decisao = 'permitir'; regra = 'mcp-do-papel'; }
     }
   } else if (kind === 'execute' || /run_command|execute|shell/i.test(nome)) {
-    const cmd = comando(tc);
-    alvo = cmd.slice(0, 300);
+    const cmd = semCelular(comando(tc)); // o que roda no aparelho não é comando desta máquina
+    alvo = comando(tc).slice(0, 300);
     const correspondencias = NEGAR_COMANDO.filter((r) => casaLiteral(r, cmd));
     const indireto = indirecaoDeAgente(cmd);
     const unicaNegacaoRede = correspondencias.length > 0 && correspondencias.every((r) => r === BLOQUEAR_REDE);
@@ -496,7 +498,8 @@ export function decidir(req, ctx) {
   // Pedido de shell do tester que não veio como "execute" (OpenCode): o texto do comando está no título.
   if (decisao === 'negar' && regra === 'padrao-negar' && ctx.papel === 'tester' && (kind === 'other' || kind === '')) {
     const texto = [nome, titulo].sort((a, b) => b.length - a.length)[0];
-    const r = comandoDoTester(texto, ps, ctx);
+    const doAparelho = semCelular(texto);
+    const r = comandoDoTester(doAparelho, doAparelho === texto ? ps : [...(ctx.leitura || [])].slice(0, 1), ctx);
     shellRestrito = true; // aqui o shell é por lista de permissão, e a recusa diz isso
     regra = r.regra;
     if (r.permitir) decisao = 'permitir';

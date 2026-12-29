@@ -9,7 +9,7 @@ import { nomeDiretoDoPedido, ehCanalBatuta } from './nome-mcp.mjs';
 export const MOTIVO_SEM_EXECUCAO = 'e2e sem execução: o tester não rodou nenhuma ferramenta de teste';
 
 const CANAL = /(?:^|[_/:.\s])(entregar_resultado|reportar_bloqueio|remover_arquivos|reportar_reproducao)$/i;
-const COMANDO_DE_TESTE = /\b(npm\s+(run\s+)?test|pnpm\s+(run\s+)?test|yarn\s+test|node\s+--test|npx|playwright|vitest|jest|mocha|pytest|go\s+test|cargo\s+test|curl)\b/i;
+const COMANDO_DE_TESTE = /\b(npm\s+(run\s+)?test|pnpm\s+(run\s+)?test|yarn\s+test|node\s+--test|npx|playwright|vitest|jest|mocha|pytest|go\s+test|cargo\s+test|curl|adb\s+(?:-s\s+\S+\s+)?(?:shell|exec-out|install))\b/i;
 // F21: passo de shell (motores que não pedem permissão). O redirecionamento (> arquivo, 2>&1) e o pipe (| tee) não mudam
 // o que foi executado; só o comando de leitura puro (cat, grep...) não conta.
 const FERRAMENTA_SHELL = /(run_command|execute|shell|bash|terminal|powershell)/i;

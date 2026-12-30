@@ -69,7 +69,8 @@ test('o pedido diz onde é o rascunho; o tester, que já tem pasta própria no p
 test('rascunho: gravar e ler o próprio passa em todo papel; o de outra sessão e o resto da casa, não', () => {
   for (const papel of ['dev', 'qualidade', 'produto', 'arquiteto', 'document', 'reviewer']) {
     libera(papel, `cat ${R}/claude-1000/s/123/scratchpad/base.log`, `tail -20 ${R}/tasks/b1.output | cut -c1-200`);
-    barra(papel, `cat ${raizRascunho()}/0000000000/base.log`, `cat /tmp/claude-1000/s/9/scratchpad/x.log`, `cat ${R}/../0000000000/x`, `cat ~/outro/.env`);
+    barra(papel, `cat ${raizRascunho()}/0000000000/base.log`, `cat /tmp/claude-1000/s/9/scratchpad/x.log`, `cat ${R}/../0000000000/x`, `cat ~/outro/.env`,
+      `ls ${raizRascunho()}`, `grep -r senha ${raizRascunho()}`, `cp -r ${raizRascunho()} .`, `grep -r senha ${dirname(raizRascunho())}`);
   }
   libera('produto', `npx jest --verbose tests/aceite > ${R}/base.log 2>&1; grep -E "Tests" ${R}/base.log; git status --short`);
 });
@@ -107,7 +108,10 @@ test('apagar: o que o comando faz antes não troca a pasta debaixo do rm', () =>
     `rm -r ${R}/mut; cd ${R}/mut; rm -r src`, `cd ${R}/arq; rm -r src`, `cd ${R}; rm -r src`, `cd ${R} && ls; rm -r src`, `cd ${R}\nrm -r src`, `cd ${R} || rm -r src`, `cd ${R} & rm -r src`, `cd nada && rm -r src`,
     // node_modules costuma ser atalho para o do projeto: copiado para o rascunho, continua sendo
     `cp -a node_modules ${R}/nm; rm -r ${R}/nm/react`, `rm -r ${R}/mut; cp -a node_modules ${R}/mut; rm -r ${R}/mut/a`, `tar xf a.tar -C ${R}; rm -r ${R}/novo/a`);
-  barra('reviewer', `git archive HEAD | tar x -C ${R}; echo x > ${R}/novo/atalho/a.js`);
+  barra('reviewer', `git archive HEAD | tar x -C ${R}; echo x > ${R}/novo/atalho/a.js`, `tar xf a.tar -C ${R}; echo x > ${R}/novo`);
+  libera('reviewer', `echo x > ${R}/novo; node analisa.mjs ${R}/novo`, `rm -rf ${R}/copia; mkdir -p ${R}/copia && ls > ${R}/copia/l`);
+  // a própria área trocada por um atalho, e o separador que some junto com uma parte vazia
+  barra('qualidade', `mv ${R} ${R}x; cp -a node_modules ${R}; rm -r ${R}/react`, `cd nada; time && rm -r mut`, `cd ${R}/nada; time && rm -r src`, `find . -name 'a;b' -delete`, `find . \\( -name a -o -name b \\) "-delete"`);
 });
 
 test('apagar: atalho dentro do rascunho não leva para fora', { skip: process.platform === 'win32' }, () => {

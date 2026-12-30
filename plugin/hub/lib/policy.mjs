@@ -51,7 +51,7 @@ const NEGAR_COMANDO = [
   new RegExp(String.raw`\bgit(\.exe)?` + GIT_OPCOES + String.raw`\s+(` + GIT_PROIBIDO + String.raw`)\b`, 'i'),
   /\bgh\s+/i,
   APAGAR,
-  /\bfind\b[^;&|\n]*\s-delete\b/i,
+  /\bfind\b(?:\\[\s\S]|"[^"]*"|'[^']*'|[^;&|\n\\"'])*\s["']?-delete\b/i, // o separador entre aspas (`-name 'a;b'`) não separa
   /\b(rmdir|rd)\s+\/s/i,
   /(^|[\s;&|(])(del|erase)\s/i,
   /\b(Remove-Item|Clear-Content)\b/i,

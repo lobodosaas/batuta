@@ -26,6 +26,9 @@ export function pastaConfigTui(ptyId, runDir) {
   return join(raizTui(), `${nome}-${createHash('sha256').update(resolve(String(runDir))).digest('hex').slice(0, 10)}`);
 }
 
+/** Pasta do run do orquestrador de um projeto (fora dele: eventos da ponte e config do harness). */
+export const runDoOrq = (repo) => join(raizTui(), `orquestrador-${createHash('sha256').update(String(repo)).digest('hex').slice(0, 16)}`);
+
 const SCRIPT_PONTE = fileURLToPath(new URL('../ponte-tui.mjs', import.meta.url));
 const SCRIPT_CANAL = fileURLToPath(new URL('../mcp-batuta.mjs', import.meta.url));
 const barras = (p) => String(p).replace(/\\/g, '/');
@@ -93,10 +96,13 @@ export function toml(v) {
 
 // ---------------------------------------------------------------- hooks e MCP
 const EVENTOS_PONTE = ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'Stop'];
+// O Claude Code não manda PostToolUse quando a ferramenta falha: manda este. Sem ele, nenhuma falha ficava registrada.
+const EVENTOS_SO_CLAUDE = ['PostToolUseFailure'];
 /** Hooks da ponte. Matcher de ferramenta: "*" no Claude, regex ".*" no Codex. */
 export function hooksDaPonte(motor, comando = comandoPonte()) {
   const todos = motor === 'claude' ? '*' : '.*';
-  return Object.fromEntries(EVENTOS_PONTE.map((ev) => [ev, [{ ...(/ToolUse$/.test(ev) ? { matcher: todos } : {}), hooks: [{ type: 'command', command: comando, timeout: 30 }] }]]));
+  const eventos = motor === 'claude' ? [...EVENTOS_PONTE, ...EVENTOS_SO_CLAUDE] : EVENTOS_PONTE;
+  return Object.fromEntries(eventos.map((ev) => [ev, [{ ...(/ToolUse/.test(ev) ? { matcher: todos } : {}), hooks: [{ type: 'command', command: comando, timeout: 30 }] }]]));
 }
 
 /** MCP do formato ACP ({ name, command, args, env:[{name,value}] } | { type:'http', url, headers }) → { nome: def }. */

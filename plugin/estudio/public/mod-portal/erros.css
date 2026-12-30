@@ -1,0 +1,26 @@
+.erros-dlg { width: min(860px, calc(100vw - 32px)); }
+.erros-dlg p { margin: 0; }
+.erros-filtro { display: flex; flex-wrap: wrap; gap: 6px; }
+.erros-filtro .btn[aria-pressed="true"] { border-color: var(--azul); color: var(--azul); background: rgba(110,168,254,.1); }
+.erros-lista { display: grid; gap: 8px; }
+.erros-item { border: 1px solid var(--borda); border-left: 3px solid var(--borda-forte); border-radius: 10px; background: rgba(255,255,255,.02); font-size: 13px; }
+.erros-item.ferramenta { border-left-color: var(--vermelho); }
+.erros-item.trava { border-left-color: var(--ambar); }
+.erros-item.sessao { border-left-color: var(--violeta); }
+.erros-item.demanda { border-left-color: var(--azul); }
+.erros-item summary { display: grid; grid-template-columns: 52px minmax(0, 1fr) auto; align-items: baseline; gap: 10px; padding: 10px 12px; cursor: pointer; list-style: none; border-radius: 10px; }
+.erros-item summary::-webkit-details-marker { display: none; }
+.erros-item summary:hover { background: rgba(255,255,255,.03); }
+.erros-item summary:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(110,168,254,.35); }
+.erros-vezes { font: 700 15px/1.3 'JetBrains Mono', ui-monospace, monospace; text-align: right; }
+.erros-meio { display: grid; gap: 2px; min-width: 0; }
+.erros-amostra { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.erros-quando { font-size: 12px; white-space: nowrap; }
+.erros-dentro { display: grid; gap: 8px; padding: 4px 12px 12px 74px; }
+.erros-caso { display: grid; gap: 2px; font-size: 12px; }
+.erros-caso code { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--texto-2); }
+@media (max-width: 640px) {
+  .erros-item summary { grid-template-columns: 44px minmax(0, 1fr); }
+  .erros-quando { grid-column: 2; }
+  .erros-dentro { padding-left: 12px; }
+}

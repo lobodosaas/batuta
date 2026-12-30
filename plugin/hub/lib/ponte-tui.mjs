@@ -108,7 +108,7 @@ export function executarPonte(textoEntrada, arqPonte, { foraDoEstudio = false } 
     if (!ponte?.ctx || !entrada) return { codigo: 2, saida: '', erro: `agy-sdlc: ponte da política indisponível; ferramenta negada${entrada ? `. ${SAIDA_SEM_PONTE}` : ''}` };
     try {
       const d = decidirHook(entrada, ponte.ctx);
-      anexarJsonl(ponte.eventosRun, { tipo: 'permissao', ferramenta: d.ferramenta, alvo: d.alvo, decisao: d.decisao, regra: d.regra, via: 'hook' });
+      anexarJsonl(ponte.eventosRun, { tipo: 'permissao', ferramenta: d.ferramenta, alvo: d.alvo, decisao: d.decisao, regra: d.regra, via: 'hook', ...(d.decisao !== 'permitir' && d.motivo ? { motivo: mascarar(d.motivo).slice(0, 300) } : {}) });
       if (d.decisao !== 'permitir' && ponte.runDir) registrarNegacao(ponte.runDir, { papel: ponte.ctx.papel, regra: d.regra, alvo: d.alvo }); // W3
       if (d.decisao !== 'permitir') anexarJsonl(ponte.eventos,{ t: Date.now(), ev: 'negado', ferramenta: d.ferramenta, regra: d.regra });
       return { codigo: 0, saida: saidaDoHook(ponte.harness, d, ponte.ctx), erro: '' };
@@ -119,13 +119,27 @@ export function executarPonte(textoEntrada, arqPonte, { foraDoEstudio = false } 
     const t = Date.now();
     if (evento === 'SessionStart') anexarJsonl(ponte.eventos, { t, ev: 'inicio', session_id: entrada.session_id || null, fonte: entrada.source || null, transcript: entrada.transcript_path || null });
     else if (evento === 'UserPromptSubmit') anexarJsonl(ponte.eventos, { t, ev: 'prompt', texto: String(entrada.prompt || '').slice(0, 300) });
-    else if (evento === 'PostToolUse') {
+    else if (evento === 'PostToolUse' || evento === 'PostToolUseFailure') {
+      if (entrada.is_interrupt) return { codigo: 0, saida: '', erro: '' }; // o dono ou o hub interrompeu: não é falha da ferramenta
       const r = entrada.tool_response;
-      const falhou = !!(r && typeof r === 'object' && (r.is_error || r.isError || (Number.isInteger(r.exit_code) && r.exit_code !== 0) || r.success === false));
-      anexarJsonl(ponte.eventos, { t, ev: 'ferramenta', ferramenta: String(entrada.tool_name || ''), titulo: mascarar(tituloDaFerramenta(entrada)).slice(0, 140), falhou, saida: falhou ? mascarar(JSON.stringify(r)).slice(0, 600) : '' });
+      const falhou = evento === 'PostToolUseFailure' || !!(r && typeof r === 'object' && (r.is_error || r.isError || (Number.isInteger(r.exit_code) && r.exit_code !== 0) || r.success === false));
+      const passo = { ferramenta: String(entrada.tool_name || ''), titulo: mascarar(tituloDaFerramenta(entrada)).slice(0, 140) };
+      const motivo = falhou ? mascarar(motivoDaFalha(entrada)).slice(0, 600) : '';
+      anexarJsonl(ponte.eventos, { t, ev: 'ferramenta', ...passo, falhou, saida: motivo });
+      // O agente do time tem o worker, que passa os passos para o eventos.jsonl. O orquestrador não tem, e a ponte.jsonl dele zera a cada abertura.
+      if (falhou && ponte.ctx?.papel === 'orquestrador' && ponte.eventosRun) anexarJsonl(ponte.eventosRun, { tipo: 'passo', motor: ponte.harness, ...passo, status: 'failed', erro: motivo });
     } else if (evento === 'Stop') anexarJsonl(ponte.eventos, { t, ev: 'fim_turno', texto: typeof entrada.last_assistant_message === 'string' ? entrada.last_assistant_message.slice(-20000) : null, transcript: entrada.transcript_path || null });
   } catch { /* registro falhou: o harness segue */ }
   return { codigo: 0, saida: '', erro: '' };
+}
+
+/** Por que a ferramenta falhou, em texto: `error` (Claude Code) ou o que a resposta trouxer (Codex, OpenCode). */
+function motivoDaFalha(e) {
+  if (typeof e.error === 'string') return e.error;
+  const r = e.tool_response || {};
+  const texto = [r.saida, r.error, r.stderr, r.output, r.message, r.stdout].find((x) => typeof x === 'string' && x.trim());
+  const codigo = Number.isInteger(r.exit_code) && r.exit_code !== 0 ? `Exit code ${r.exit_code}` : '';
+  return [codigo, texto].filter(Boolean).join('\n') || JSON.stringify(r);
 }
 
 function tituloDaFerramenta(e) {
@@ -143,7 +157,7 @@ export function passosDaPonte(linhas, resposta = () => '') {
   const out = [];
   for (const e of linhas) {
     if (e.ev === 'prompt') out.push({ type: 'USER_INPUT', content: e.texto || '' });
-    else if (e.ev === 'ferramenta') out.push({ type: e.ferramenta || 'ferramenta', status: e.falhou ? 'ERROR' : 'DONE', content: e.falhou ? `${e.titulo}\n${e.saida}` : e.titulo });
+    else if (e.ev === 'ferramenta') out.push({ type: e.ferramenta || 'ferramenta', status: e.falhou ? 'ERROR' : 'DONE', content: e.falhou ? `${e.titulo}\n${e.saida}` : e.titulo, ...(e.falhou ? { erro: e.saida } : {}) });
     else if (e.ev === 'negado') out.push({ type: 'PERMISSAO', status: 'DONE', content: `negado pela política: ${e.ferramenta} (${e.regra})` });
     else if (e.ev === 'fim_turno') out.push({ type: 'PLANNER_RESPONSE', status: 'DONE', content: e.texto ?? resposta(e.transcript) ?? '' });
   }

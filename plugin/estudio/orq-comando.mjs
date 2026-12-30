@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { gravarJson, lerJson } from '../hub/lib/util.mjs';
 import { comSandboxWindows, ligarAuth, prepararCodexHome } from '../hub/lib/adaptadores.mjs';
 import { ajustarEsforco, normalizarModelos, opencodeBin } from '../hub/lib/motores.mjs';
-import { NIVEIS_HARNESS, binDoHarness, pastaConfigTui, prepararHarness, raizTui, toml } from '../hub/lib/harness-tui.mjs';
+import { NIVEIS_HARNESS, binDoHarness, pastaConfigTui, prepararHarness, raizTui, runDoOrq, toml } from '../hub/lib/harness-tui.mjs';
 import { raizWorktrees } from '../hub/lib/worktrees.mjs';
 import { sondarSandboxCodex } from '../hub/lib/sandbox-codex.mjs';
 import { MOTORES_ORQ_SUPORTADOS, NOME_HARNESS, configOrq } from './orq-config.mjs';
@@ -21,8 +21,7 @@ import { MCP_RESERVADOS } from '../hub/lib/mcps.mjs';
 const PLUGIN = fileURLToPath(new URL('..', import.meta.url));
 const hash16 = (s) => createHash('sha256').update(String(s)).digest('hex').slice(0, 16);
 
-/** Pasta do run do orquestrador (fora do projeto: eventos da ponte e config do harness). */
-export const runDoOrq = (repo) => join(raizTui(), `orquestrador-${hash16(repo)}`);
+export { runDoOrq };
 /** CODEX_HOME só do orquestrador (auth.json ligado ao real do time, AGENTS.md, skills do plugin e config.toml com o canal MCP). */
 export const homeCodexOrq = (repo) => join(dirname(raizTui()), 'codex-orquestrador', hash16(repo));
 /** Marca "o orquestrador estava aberto". Fora do projeto: um repositório baixado não pode fazer nada iniciar sozinho nesta máquina. */

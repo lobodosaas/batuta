@@ -62,7 +62,10 @@ export function eventoDoTranscript(s, segredos = []) {
   // Segredo conhecido da sessão (senha da conta de teste, token do app) sai pelo valor exato, antes de cortar.
   const limpar = (t) => mascarar(segredos?.length ? semSegredos(t, segredos) : t);
   if (s.type === 'PLANNER_RESPONSE' && s.content) return { tipo: 'texto', mascarado: true, trecho: limpar(s.content).slice(-1500) };
-  return { tipo: 'passo', ferramenta: s.type, titulo: limpar(String(s.content || s.error || s.type).slice(0, 20000)).split('\n').find((l) => l.trim() && !/^(Created|Completed) At/.test(l))?.slice(0, 140) || s.type, status: s.status === 'ERROR' ? 'failed' : 'completed' };
+  const linhas = (t) => limpar(String(t).slice(0, 20000)).split('\n').filter((l) => l.trim() && !/^(Created|Completed) At/.test(l));
+  const passo = { tipo: 'passo', ferramenta: s.type, titulo: linhas(s.content || s.error || s.type)[0]?.slice(0, 140) || s.type };
+  if (s.status !== 'ERROR') return { ...passo, status: 'completed' };
+  return { ...passo, status: 'failed', erro: linhas(s.erro || s.content || s.error || '').join('\n').slice(0, 600) }; // o motivo inteiro: o relatório de erros soma por ele
 }
 /**
  * O agy não achou a persona e abriu no agente padrão: não cria a conversa, e a TUI nunca fica "pronta" para o hub. Esperar os

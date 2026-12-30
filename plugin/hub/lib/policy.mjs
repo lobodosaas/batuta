@@ -17,7 +17,7 @@ import { escritaDoOrquestrador, shellDoOrquestrador } from './politica-orq.mjs';
 import { leituraAmplaDoHub } from './pasta-do-hub.mjs';
 import { leituraFora } from './shell-leitura.mjs';
 import { alvosDeEscrita } from './shell-escrita.mjs';
-import { partesDoAgente, saidaDoHarness } from './shell-texto.mjs';
+import { partesDoAgente, saidaDoHarness, semHereDoc } from './shell-texto.mjs';
 import { raizAdotada } from '../../hooks/comum.mjs';
 import { soLe } from '../../hooks/dono.mjs';
 import { neutralizar } from '../../hooks/partes.mjs';
@@ -47,11 +47,18 @@ const SEGREDO_NO_COMANDO = new RegExp([
 ].join('|'), 'i');
 
 const APAGAR = /(^|[\s;&|(`'"])(rm|rmdir|unlink|shred|rimraf|trash)(\.exe|\.cmd)?\s/i;
-// `find … -delete`, lido como o programa recebe: sem aspas nem barra (`-de""lete`), com o separador entre aspas virando espaço (`-name 'a;b'`)
-// e com a opção montada por chaves (`{-delete,-print}`). Tem a forma de um regex para entrar na lista.
+// `find … -delete`, lido como o programa recebe: aspas e barra saem numa passada só (`-de""lete`, `\'`), com o separador que elas protegem virando
+// espaço (`-name 'a;b'`). No comando `find`, chave fora de aspas que não seja o `{}` do -exec também nega: `-{delete,print}` monta a opção na
+// hora. O corpo de um arquivo gravado por here-doc é dado (`lista.find((x) => {` é código). Tem a forma de um regex para entrar na lista.
+const NA_FRENTE_DO_FIND = String.raw`(?:^|[;&|\n(]|\b(?:do|then|else)\b)\s*(?:(?:nohup|time|sudo|command|env|nice(?:\s+-n\s+\d+)?|timeout\s+\S+|[A-Za-z_]\w*=\S*)\s+)*(?:\S*\/)?`;
+const FIND_MONTA_OPCAO = new RegExp(String.raw`${NA_FRENTE_DO_FIND}find\s[^;&|\n]*\{(?!\})`);
 const FIND_APAGA = {
   source: 'find -delete',
-  test: (t) => /\bfind\b[^;&|\n]*[\s{,]-delete\b/i.test(String(t).replace(/"[^"]*"|'[^']*'/g, (m) => m.slice(1, -1).replace(/[;&|\n]/g, ' ')).replace(/\\([\s\S])/g, (_m, c) => (/[;&|\n]/.test(c) ? ' ' : c))),
+  test: (cmd) => {
+    const t = semHereDoc(cmd).replace(/\\\r?\n/g, '')
+      .replace(/\\([\s\S])|"((?:\\[\s\S]|[^"\\])*)"|'([^']*)'/g, (_m, c, d, s) => (c ?? d?.replace(/\\([\s\S])/g, '$1') ?? s).replace(/[;&|\n{]/g, ' '));
+    return /\bfind\b[^;&|\n]*\s-delete\b/i.test(t) || FIND_MONTA_OPCAO.test(t);
+  },
 };
 const NEGAR_COMANDO = [
   new RegExp(String.raw`\bgit(\.exe)?` + GIT_OPCOES + String.raw`\s+(` + GIT_PROIBIDO + String.raw`)\b`, 'i'),
@@ -451,7 +458,8 @@ export function decidir(req, ctx) {
   } else if (kind === 'execute' || /run_command|execute|shell/i.test(nome)) {
     const cmd = semCelular(comando(tc)); // o que roda no aparelho não é comando desta máquina
     alvo = comando(tc).slice(0, 300);
-    const correspondencias = NEGAR_COMANDO.filter((r) => casaLiteral(r, r === APAGAR ? semApagarRascunho(cmd, ctx) : cmd));
+    // FIND_APAGA já lê as aspas: no texto sem elas, o `{2,3}` de um `grep` pareceria uma expansão.
+    const correspondencias = NEGAR_COMANDO.filter((r) => (r === FIND_APAGA ? r.test(cmd) : casaLiteral(r, r === APAGAR ? semApagarRascunho(cmd, ctx) : cmd)));
     const indireto = indirecaoDeAgente(cmd);
     const unicaNegacaoRede = correspondencias.length > 0 && correspondencias.every((r) => r === BLOQUEAR_REDE);
     const dockerCompose = casaLiteral(/(?:^|[;&|()]\s*)(?:docker\s+compose|docker-compose)\b/i, cmd);

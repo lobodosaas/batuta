@@ -3,7 +3,7 @@
 // Barreira sobre o texto, não sandbox: script e código inline (`node -e`, `python -c`) e valor que só o shell sabe seguem passando.
 import { statSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { raizRascunho } from './rascunho.mjs';
 import { saidaDoHarness } from './shell-texto.mjs';
 import { dentro } from './util.mjs';
@@ -85,16 +85,15 @@ function procurar(comando, ctx) {
     const varre = VARREM.has(nome) || (nome === 'find' && resto.includes('-exec')) || (/^[ef]?grep$/.test(nome) && resto.some((w) => /^-[a-zA-Z]*[rR]/.test(w) || w === '--recursive'));
     // `rg --files` e `-e padrão` não têm o padrão solto: todo argumento é caminho.
     let pulou = !COM_PADRAO.has(nome) || resto.some((w) => w === '--files' || /^-[a-zA-Z]*[ef]$/.test(w) || /^--(?:regexp|file|expression)\b/.test(w));
-    let citou = false;
+    // `cd /tmp && rg senha`: sem caminho, varre a pasta atual. Qual palavra é o caminho depende das opções (`rg -g '*.log' senha`): só o
+    // caminho absoluto conta.
+    if (varre && !livre(base) && !resto.some((w) => isAbsolute(expandir(w)))) { const f = fora('.', true); if (f) return f; }
     for (const w of resto) {
       if (w.startsWith('-')) { const v = /^--[\w-]+=(.+)$/.exec(w)?.[1]; const f = v && fora(v, varre); if (f) return f; continue; }
       if (!pulou) { pulou = true; continue; }
-      citou = true;
       const f = fora(w, varre);
       if (f) return f;
     }
-    // `cd /tmp && rg senha`: sem caminho, varre a pasta atual.
-    if (varre && !citou && !livre(base)) { const f = fora('.', true); if (f) return f; }
   }
   return null;
 }

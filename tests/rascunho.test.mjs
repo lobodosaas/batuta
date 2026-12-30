@@ -71,7 +71,7 @@ test('rascunho: gravar e ler o próprio passa em todo papel; o de outra sessão 
     libera(papel, `cat ${R}/claude-1000/s/123/scratchpad/base.log`, `tail -20 ${R}/tasks/b1.output | cut -c1-200`);
     barra(papel, `cat ${raizRascunho()}/0000000000/base.log`, `cat /tmp/claude-1000/s/9/scratchpad/x.log`, `cat ${R}/../0000000000/x`, `cat ~/outro/.env`,
       `ls ${raizRascunho()}`, `grep -r senha ${raizRascunho()}`, `cp -r ${raizRascunho()} .`, `grep -r senha ${dirname(raizRascunho())}`,
-      `cp -r ${dirname(raizRascunho())}/batuta-* .`, `grep -r senha ${dirname(raizRascunho())}/{batuta-1000,x}`, `cd ${dirname(raizRascunho())} && rg senha`, `cd ${dirname(raizRascunho())} && grep -r senha`);
+      `cp -r ${dirname(raizRascunho())}/batuta-* .`, `grep -r senha ${dirname(raizRascunho())}/{batuta-1000,x}`, `cd ${dirname(raizRascunho())} && rg senha`, `cd ${dirname(raizRascunho())} && grep -r senha`, `cd ${dirname(raizRascunho())} && rg -e senha -g x`, `cd ${dirname(raizRascunho())} && rg -t js senha`);
   }
   libera('produto', `npx jest --verbose tests/aceite > ${R}/base.log 2>&1; grep -E "Tests" ${R}/base.log; git status --short`);
 });
@@ -113,9 +113,9 @@ test('apagar: o que o comando faz antes não troca a pasta debaixo do rm', () =>
   libera('reviewer', `echo x > ${R}/novo; node analisa.mjs ${R}/novo`, `rm -rf ${R}/copia; mkdir -p ${R}/copia && ls > ${R}/copia/l`);
   // a própria área trocada por um atalho, e o separador que some junto com uma parte vazia
   barra('qualidade', `mv ${R} ${R}x; cp -a node_modules ${R}; rm -r ${R}/react`, `cd nada; time && rm -r mut`, `cd ${R}/nada; time && rm -r src`, `find . -name 'a;b' -delete`, `find . \\( -name a -o -name b \\) "-delete"`,
-    `find src {-delete,-print}`, `find src -de""lete`, `f\\ind . -name 'a;b' -del\\ete`, `m\\v ${R} ${R}x; cp -a node_modules ${R}; rm -r ${R}/react`);
+    `find src {-delete,-print}`, `find src -{delete,print}`, `find src -delet{e,e}`, `find . -name \\' -o -name ';' -delete`, `find . -name "a\\"b;" -delete`, `find src -de\\\nlete`, `find src -de""lete`, `f\\ind . -name 'a;b' -del\\ete`, `m\\v ${R} ${R}x; cp -a node_modules ${R}; rm -r ${R}/react`);
   barra('reviewer', `while true; do echo x > ${R}/n; tar xf a.tar -C ${R}; done`, `echo x > ${R}/n & tar xf a.tar -C ${R}`, `for f in a b; do echo x > ${R}/n; node x.mjs --out ${R}; done`);
-  libera('dev', 'find src -name "*.test.js" | head', 'echo "nada de delete" && find src -type f');
+  libera('dev', `cat > src/a.js <<'E'\nconst x = lista.find((y) => { return y; });\nE`, 'find src -name "*.test.js" | head', `find src -name '*.js' -exec grep -l "a{2}" {} +`, `find . -path ./node_modules -prune -o \\( -name "*a*" -o -name "*.b.*" \\) -print 2>/dev/null | head`, 'echo "nada de delete" && find src -type f');
 });
 
 test('apagar: atalho dentro do rascunho não leva para fora', { skip: process.platform === 'win32' }, () => {

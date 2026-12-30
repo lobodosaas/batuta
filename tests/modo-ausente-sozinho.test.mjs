@@ -150,13 +150,13 @@ test('hook Stop: com um estágio rodando, cobra o outro pedido uma vez e deixa e
   assert.ok(lerAus(repo).parado);
 });
 
-test('com demanda rodando, o plano do próximo pedido e docs/decisions.md se gravam; código e arquitetura não', () => {
+test('com demanda rodando, o plano do próximo pedido e docs/decisions.md se gravam; o plano em obra, código e arquitetura não', () => {
   const repo = projeto();
   gravar(repo, 'specs/a/pipeline.json', { estado: 'rodando', estagio: 'build', tentativa_build: 1, slug: 'a' });
   const nega = (rel) => escritaDoOrquestrador({ abs: join(repo, ...rel.split('/')), raiz: repo, entrada: { content: 'x' }, sempre: true });
   assert.equal(nega('docs/planos/b/plano.html'), null);
   assert.equal(nega('docs/decisions.md'), null);
-  for (const rel of ['src/a.mjs', 'README.md', 'docs/outro.md', 'docs/adr/0001-x.md', 'docs/arquitetura/arquitetura.json', 'specs/a/pipeline.json', 'VISION.md']) assert.ok(nega(rel), rel);
+  for (const rel of ['src/a.mjs', 'README.md', 'docs/outro.md', 'docs/planos/a/plano.html', 'docs/planos/solto.html', 'docs/planos/b/x/y.html', 'docs/adr/0001-x.md', 'docs/arquitetura/arquitetura.json', 'specs/a/pipeline.json', 'VISION.md']) assert.ok(nega(rel), rel);
 });
 
 // ---------------------------------------------------------------- 4. plano sem as caixas do contrato
@@ -176,7 +176,9 @@ test('completarCaixas: põe só a caixa e a evidência que faltam, uma vez, sem 
   assert.equal(html.replace(/<code class="status">\[\]<\/code> ?/g, '').replace(/<span class="evid"[^>]*><\/span> ?/g, ''), PLANO.replace(/<code class="status">\[\]<\/code> ?/g, '').replace(/<span class="evid"[^>]*><\/span> ?/g, ''));
   assert.deepEqual(completarCaixas(html), { html, ids: [] }, 'idempotente');
   assert.deepEqual(lerPlano(html).fases[0].itens.map((i) => [i.id, i.texto]), lerPlano(PLANO).fases[0].itens.map((i) => [i.id, i.texto]));
-  // Aprovar reescrevendo o plano inteiro sem as caixas não pede outra conferência do arquiteto.
+  // Nem completar as caixas nem aprovar reescrevendo o plano inteiro sem elas pede outra conferência do arquiteto; mudar o texto, sim.
+  assert.equal(hashDoConteudo(PLANO), hashDoConteudo(html));
+  assert.notEqual(hashDoConteudo(PLANO.replace('src/a.mjs">', 'src/b.mjs">')), hashDoConteudo(html));
   assert.equal(hashDoConteudo(completarCaixas(PLANO.replace('data-status="draft"', 'data-status="approved"')).html), hashDoConteudo(html));
 });
 

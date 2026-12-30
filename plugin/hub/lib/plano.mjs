@@ -128,9 +128,12 @@ export function hashDoPlano(html) {
   return createHash('sha256').update(neutro, 'utf8').digest('hex').slice(0, 12);
 }
 
-/** Hash do que o arquiteto julga: o do plano sem a marca de aprovação das fases (`data-status`), que o procedimento põe depois da conferência. */
+/**
+ * Hash do que o arquiteto julga: o do plano sem a marca de aprovação das fases (`data-status`), que o procedimento põe depois da conferência, e com
+ * as caixas do contrato no lugar (o `plano gerar` as completa: caixa que faltava não é plano mudado).
+ */
 // Só os valores conhecidos: outro texto ali fica no hash (o leitor do plano leria uma tarefa escondida entre as aspas).
-export const hashDoConteudo = (html) => hashDoPlano(String(html || '').replace(/(\bdata-status\s*=\s*)(?:"(?:draft|approved)?"|'(?:draft|approved)?')/gi, '$1""'));
+export const hashDoConteudo = (html) => hashDoPlano(completarCaixas(html).html.replace(/(\bdata-status\s*=\s*)(?:"(?:draft|approved)?"|'(?:draft|approved)?')/gi, '$1""'));
 
 const todosItens = (plano) => (plano?.fases || []).flatMap((f) => f.itens || []);
 export function pendenciasDoPlano(plano) {

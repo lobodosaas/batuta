@@ -5,6 +5,7 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões: 
 ## [Não lançado]
 
 ### Adicionado
+- **Projeto novo já nasce com a IA que você escolheu.** Um arquivo desta máquina, `~/.agy-sdlc/padrao-time.json`, guarda a ferramenta e o modelo de cada papel, e todo projeto adotado dali em diante recebe essa escolha. Projeto que já existe não muda. Sem o arquivo, vale o padrão de fábrica.
 - **Celular Android e APK para o time inteiro, em qualquer IA.** Em projeto Android basta ligar o cabo: o hub mantém o servidor do `adb` aberto (a sandbox do Codex não vê o USB), diz a dev, testador, qualidade e reviewer que aparelho há e como usá-lo, e deixa todos gerarem e instalarem o APK. O acesso é total, inclusive desinstalar e limpar. O testador prova no celular o critério de tela que o navegador não alcança. Orquestrador sem terminal (OpenCode, Antigravity) passa a tarefa ao time.
 - **O orquestrador volta sozinho.** Se estava aberto quando o Estúdio reiniciou (atualização, PC reiniciado), reabre na mesma conversa, sem mandar mensagem. O que o dono fechou fica fechado.
 - **Começar o orquestrador com qualquer IA, num clique.** O cartão mostra Claude Code, Codex, Antigravity e OpenCode, cada um com o modelo que o dono escolheu. Antes a troca era só no painel Time.

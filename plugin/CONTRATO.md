@@ -95,6 +95,8 @@ docs/cronograma.md     hub: gerado de .agy-sdlc/eventos.jsonl
 
 `modelos`: o hub fixa o modelo de cada sessão com `session/set_model`. Sem isso, o ACP usa o padrão dele, que muda sozinho e às vezes responde `NOT_FOUND (code 404)`. Papel `null` usa o `padrao`. Em erro de API, o hub troca para a próxima reserva antes de esperar e tentar de novo. IDs válidos aparecem no `session/new` (`models.availableModels`) ou em `agy models`. No modo TUI (cards do Estúdio), o hub abre cada sessão com `--model` do papel; como o modelo vai explícito em cada sessão, mudar o padrão global do agy (por exemplo com `/model`) não altera os papéis do time.
 
+**Padrão de IA do dono para projeto novo.** `~/.agy-sdlc/padrao-time.json` (ou `$AGY_SDLC_HOME/padrao-time.json`) aceita `motores`, `modelos`, `esforco` e `execucao`, no formato do `team.json`; qualquer outro campo é ignorado. O `adopt` copia esses campos para o `team.json` que cria. Projeto que já tem `team.json` não muda, e quem quiser outra IA num projeto troca no painel Time. Sem o arquivo, vale o padrão de fábrica. Arquivo ilegível, papel ou motor desconhecido: o `adopt` avisa em `avisos` e usa o de fábrica. Para o time inteiro num motor só, fixe também `motores.reviewer`: sem ele, a revisão cruzada escolhe outro motor.
+
 `esforco`: nível de raciocínio por papel, para os dois motores.
 - Valores: `none|minimal|low|medium|high|xhigh|max`, ou `null`. Papel sem valor usa o `padrao`; sem nenhum, cada modelo usa o seu (no agy, o nível que já vem no fim do id).
 - Cada modelo aceita um conjunto de níveis. O hub usa o mais próximo do pedido e, no empate, o menor (`medium` num modelo com `low|high|max` vira `low`), e grava o evento `esforco-ajustado`. A sessão nunca falha por esforço.

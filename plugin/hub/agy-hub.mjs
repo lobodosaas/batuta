@@ -138,6 +138,11 @@ const comandos = {
     // Detecta como o projeto funciona (verify, run, base, worktrees fora do repo, preparo). Funciona em projeto novo e em andamento.
     const det = detectarProjeto(repo);
     if (flags.base) det.sugestao.pr_base = flags.base;
+    // A IA que o dono escolheu para projeto novo entra na sugestão: só o team.json criado agora a recebe.
+    const { padraoDoTime } = await import('./lib/padrao-time.mjs');
+    const padrao = padraoDoTime();
+    Object.assign(det.sugestao, padrao.config);
+    if (padrao.aviso) det.avisos.push(padrao.aviso);
     try { const ao = avisoDeOrigem(repo, lerJson(join(repo, '.agy-sdlc', 'team.json'))); if (ao) det.avisos.push(ao); } catch { /* sem gh ou sem origin: sem aviso */ }
     const local = !!flags['ignorar-local'];
     if (flags.simular) {

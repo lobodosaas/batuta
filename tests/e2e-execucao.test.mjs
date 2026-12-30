@@ -9,16 +9,18 @@ import { join } from 'node:path';
 import { eEvidenciaDeExecucao, MOTIVO_SEM_EXECUCAO } from '../plugin/hub/lib/evidencia-e2e.mjs';
 import { promptTester } from '../plugin/hub/lib/prompts.mjs';
 import { projetoHub } from './projeto-hub.mjs';
+import { lerJsonl } from '../plugin/hub/lib/util.mjs';
+import { processosEm } from '../plugin/hub/lib/processos.mjs';
 
 const APP_FALSO = join(import.meta.dirname, 'app-falso.mjs').replaceAll(String.fromCharCode(92), '/');
-function projetoE2e(cenario, porta) {
+function projetoE2e(cenario, porta, extra = '') {
   const flag = join(mkdtempSync(join(tmpdir(), 'agy-app-flag-')), 'fora').replaceAll(String.fromCharCode(92), '/');
   const t = projetoHub({
     adw: 'feature',
     cenario: { entrega: 'canal', app_flag: flag, ...cenario },
     time: {
       verify: { cmd: 'node -e "console.log(\'ok\')"', timeout_s: 60 },
-      run: { cmd: `node "${APP_FALSO}" {port} "${flag}"`, health: 'http://127.0.0.1:{port}/', port: porta, timeout_s: 20 },
+      run: { cmd: `node "${APP_FALSO}" {port} "${flag}"${extra}`, health: 'http://127.0.0.1:{port}/', port: porta, timeout_s: 20 },
       infra: { max_retomadas: 3, esperas_min: [2, 5, 15], sentinela_s: 0.2 },
     },
   });
@@ -56,6 +58,16 @@ test('F5: tester que usa o MCP playwright passa o e2e', { timeout: 180000 }, () 
   const r = t.hub('stage', 'todo');
   assert.equal(r.resultado, 'pass', JSON.stringify(r));
   assert.equal(t.p().estagio, 'document');
+});
+
+test('o fim da sessão do tester não derruba o app do e2e: quem o encerra é o estágio', { timeout: 180000 }, () => {
+  // A linha de comando cita o worktree, como a do vite em node_modules/.bin: é por ela que a limpeza acha os processos.
+  const t = projetoE2e({}, 18793, process.platform === 'win32' ? ' "%CD%"' : ' "$PWD"');
+  const r = t.hub('stage', 'todo');
+  assert.equal(r.resultado, 'pass', JSON.stringify(r));
+  const eventos = lerJsonl(join(t.repo, 'specs', 'todo', 'runs', r.run, 'tester', 'eventos.jsonl'));
+  assert.deepEqual(eventos.filter((e) => e.tipo === 'limpeza' && e.exemplos.some((x) => x.includes('app-falso'))), []);
+  assert.equal(processosEm(join(t.repo, '.agy-sdlc', 'wt', 'todo', 'integracao')).length, 0, 'depois do estágio não sobra app');
 });
 
 test('F21b: formatos do opencode: permissão Bash com o comando no alvo e passo com ferramenta vazia e o comando no título', () => {

@@ -519,6 +519,44 @@ test('A11 Estúdio: /api/pty abre claude/codex pelo binário do servidor, com en
   }
 });
 
+test('A11b sessão relançada: quem olhava o card é desligado do terminal que acabou e, ao voltar, vê o novo [estúdio real]', { timeout: 60000 }, async () => {
+  const { execFileSync } = await import('node:child_process');
+  const { createRequire } = await import('node:module');
+  const { WebSocket } = createRequire(new URL('../plugin/estudio/server.mjs', import.meta.url))('ws');
+  const repo = temp('agy-tuih-relanca-');
+  execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: repo, windowsHide: true });
+  mkdirSync(join(repo, '.agy-sdlc'), { recursive: true });
+  writeFileSync(join(repo, '.agy-sdlc', 'team.json'), JSON.stringify({ pr_base: 'main', verify: { cmd: '' } }));
+  const fake = join(temp(), 'harness-falso.mjs');
+  writeFileSync(fake, "console.log(`sessao ${process.argv[3]}`);\nif (process.argv[3] === 'S1') setTimeout(() => {}, 1500); else setInterval(() => {}, 1000);\n");
+  const antes = process.env.AGY_SDLC_CLAUDE_BIN;
+  process.env.AGY_SDLC_CLAUDE_BIN = `${process.execPath}|${fake}`;
+  const { iniciarEstudio } = await import('../plugin/estudio/server.mjs');
+  const e = await iniciarEstudio(repo, 0);
+  const id = 'todo.e2e-1.tester';
+  const abrir = (sid) => fetch(`http://127.0.0.1:${e.porta}/api/pty`, { method: 'POST', headers: { 'x-estudio-token': e.token, 'content-type': 'application/json' }, body: JSON.stringify({ id, cwd: repo, motor: 'claude', args: ['--session-id', sid] }) });
+  const olhar = () => {
+    const ws = new WebSocket(`ws://127.0.0.1:${e.porta}/api/terminal?id=${id}&t=${e.token}`, { origin: `http://127.0.0.1:${e.porta}` });
+    const v = { ws, texto: '', tipos: [], fechou: false };
+    ws.on('message', (m) => { const x = JSON.parse(String(m)); v.tipos.push(x.tipo); v.texto += JSON.stringify(x); });
+    ws.on('close', () => { v.fechou = true; }); ws.on('error', () => {});
+    return v;
+  };
+  const ate = async (cond) => { for (let i = 0; i < 75 && !cond(); i++) await new Promise((ok) => setTimeout(ok, 200)); return cond(); };
+  try {
+    assert.equal((await abrir('S1')).status, 200);
+    const card = olhar();
+    assert.ok(await ate(() => card.tipos.includes('fim')), 'a primeira sessão acabou à vista do card');
+    assert.equal((await abrir('S2')).status, 200);
+    assert.ok(await ate(() => card.fechou), 'o card preso à sessão encerrada é desligado');
+    const volta = olhar();
+    assert.ok(await ate(() => volta.tipos.includes('vivo') && volta.texto.includes('sessao S2')), 'ao reconectar, o card mostra a sessão viva');
+    volta.ws.close();
+  } finally {
+    e.fechar();
+    if (antes === undefined) delete process.env.AGY_SDLC_CLAUDE_BIN; else process.env.AGY_SDLC_CLAUDE_BIN = antes;
+  }
+});
 test('A12 doctor: motor em TUI confere as flags do CLI; adaptador ACP só obriga quando o motor pode cair no ACP', { timeout: 120000 }, async () => {
   const { doctor } = await import('../plugin/hub/lib/doctor.mjs');
   const repo = temp('agy-tuih-doc-');

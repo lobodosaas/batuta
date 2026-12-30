@@ -523,8 +523,12 @@ class Terminal {
   }
   anotarTamanho() { this.tamanhos = anotarTamanho(this.tamanhos, { em: this.totalSaida, cols: this.cols, rows: this.rows }); }
   tamanhosDoBuffer() { return relativos(this.tamanhos, this.totalSaida - this.buffer.length); }
-  /** Continua a gravação do terminal anterior deste card, com os tamanhos dela. */
+  /**
+   * Continua a gravação do terminal anterior deste card, com os tamanhos dela. Quem olhava o anterior é desligado: a página
+   * reconecta sozinha e cai neste. Presa ao que acabou, ela mostrava "sessão encerrada" com o agente vivo, à espera do dono.
+   */
   herdar(anterior, separador) {
+    for (const c of anterior.clientes) c.close();
     this.buffer = anterior.buffer + separador;
     this.tamanhos = anterior.tamanhosDoBuffer().map((x) => ({ ...x, em: x.em - this.buffer.length + this.totalSaida }));
   }

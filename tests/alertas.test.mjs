@@ -53,6 +53,19 @@ test('alertas: dev bloqueado vira alerta com a ação; controle mostra o agente'
   assert.equal(m.ok, false, 'sessão encerrada não recebe mensagem');
 });
 
+test('controle: com uma pergunta aberta no terminal do agy, a mensagem diz que fica esperando; a troca não', { timeout: 60000 }, () => {
+  const { repo, hub } = projeto({});
+  const dir = join(repo, 'specs', 'x', 'runs', 'e2e-1', 'tester');
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'sessao.json'), JSON.stringify({ papel: 'tester', modo: 'tui', fim: null }));
+  const log = 'x common.go:169] Launching CLI mode\nx tool_confirmation_manager.go:300] Surfacing tool confirmation: "McpTool" at step 12\n';
+  writeFileSync(join(dir, 'agy-tui.log'), log);
+  assert.match(hub('controle', 'x', 'tester', 'mensagem', '--texto', '2').espera, /pergunta aberta/);
+  assert.equal(hub('controle', 'x', 'tester', 'trocar', '--motor', 'opencode').espera, undefined);
+  writeFileSync(join(dir, 'agy-tui.log'), `${log}x input_loop.go:1493] Responding to tool confirmation: convID=1, stepIdx=12, approved=true\n`);
+  assert.equal(hub('controle', 'x', 'tester', 'mensagem', '--texto', 'oi').espera, undefined);
+});
+
 test('parar: encerra o estágio em andamento e a demanda fica pronta para retomar', { timeout: 120000 }, async () => {
   const { repo, hub, env } = projeto({ demora_dev_ms: 60000 });
   hub('init', 'x');

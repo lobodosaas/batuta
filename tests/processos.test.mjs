@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { encerrarDemanda, encerrarProcessosEm, filtrarProcessos, processosEm } from '../plugin/hub/lib/processos.mjs';
@@ -115,4 +115,22 @@ test('parar, por cwd: mata o que descende do hub ou é do time; o resto com cwd 
   assert.deepEqual(r.matar.map((p) => p.pid).sort((a, b) => a - b), [11, 12, 20], 'filhos do hub e o agente órfão');
   assert.deepEqual(r.avisar.map((p) => p.pid).sort((a, b) => a - b), [31, 41], 'shell e npm run dev do dono');
   assert.deepEqual(daDemanda(lista, wt, null).matar.map((p) => p.pid), [20], 'sem hub vivo: só o que é do time');
+});
+
+test('encerrar por pasta: o app do e2e, que é do hub, fica com os filhos dele; o que o agente deixou sai', { timeout: 60000 }, async () => {
+  const base = mkdtempSync(join(tmpdir(), 'agy-poupar-')); const wt = join(base, 'integracao'); mkdirSync(wt);
+  const parado = 'setInterval(() => {}, 1000);\n';
+  const lanca = (...nomes) => `import { spawn } from 'node:child_process';\nimport { appendFileSync } from 'node:fs';\nfor (const n of ${JSON.stringify(nomes)}) { const f = spawn(process.execPath, [${JSON.stringify(wt)} + '/' + n + '.mjs'], { stdio: 'ignore', windowsHide: true }); appendFileSync(${JSON.stringify(join(base, 'pids'))}, n + ' ' + f.pid + '\\n'); }\n${parado}`;
+  writeFileSync(join(wt, 'filho.mjs'), parado); writeFileSync(join(wt, 'sobra.mjs'), parado); writeFileSync(join(wt, 'app.mjs'), lanca('filho'));
+  writeFileSync(join(base, 'agy-hub.mjs'), lanca('app', 'sobra')); // por um "hub", como na vida real: o que nasce do orquestrador é poupado
+  const time = spawn(process.execPath, [join(base, 'agy-hub.mjs')], { windowsHide: true, stdio: 'ignore', detached: true });
+  let pid = {};
+  try {
+    assert.ok(await esperar(() => { try { pid = Object.fromEntries(readFileSync(join(base, 'pids'), 'utf8').trim().split('\n').map((l) => l.split(' ')).map(([n, x]) => [n, Number(x)])); } catch { pid = {}; } return pid.app && pid.filho && pid.sobra && processosEm(wt).length === 3; }), 'app, filho e sobra no ar');
+    assert.deepEqual(encerrarProcessosEm(wt, { poupar: [pid.app] }).map((p) => p.pid), [pid.sobra]);
+    assert.ok(await esperar(() => !vivo(pid.sobra)), 'a sobra saiu');
+    assert.ok(vivo(pid.app) && vivo(pid.filho), 'o app e o filho dele seguem no ar');
+    encerrarProcessosEm(wt);
+    assert.ok(await esperar(() => !vivo(pid.app) && !vivo(pid.filho)), 'sem poupar, sai tudo');
+  } finally { for (const x of [time.pid, ...Object.values(pid)]) try { process.kill(x, 'SIGKILL'); } catch { /* já saiu */ } }
 });

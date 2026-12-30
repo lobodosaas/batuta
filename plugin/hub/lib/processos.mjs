@@ -142,11 +142,22 @@ export function processosEm(pasta) {
   return filtrarProcessos(listarProcessos(), pasta);
 }
 
-/** Encerra (com a árvore) os processos rodando de dentro da pasta. Nunca o próprio hub. Devolve o que encerrou. */
-export function encerrarProcessosEm(pasta) {
+/** Os pids e tudo que nasceu deles, pela lista de processos. */
+function comDescendentes(todos, pids) {
+  const r = new Set(pids.filter(Boolean));
+  for (let antes = -1; antes !== r.size;) { antes = r.size; for (const p of todos) if (r.has(p.ParentProcessId)) r.add(p.ProcessId); }
+  return r;
+}
+
+/**
+ * Encerra (com a árvore) os processos rodando de dentro da pasta. Nunca o próprio hub. Devolve o que encerrou.
+ * `poupar`: pids que são do hub, não do agente (o app do e2e), e ficam com os filhos deles.
+ */
+export function encerrarProcessosEm(pasta, { poupar = [] } = {}) {
   if (ehRaizAdotada(pasta)) return Object.assign([], { aviso: 'a pasta é a raiz de um repositório adotado: nada encerrado' });
   const todos = listarProcessos();
-  const meus = new Set([...ancestraisDe(todos, process.pid), process.ppid]); // nunca a cadeia de pais (Estúdio, hub do estágio, shell)
+  // Nunca a cadeia de pais (Estúdio, hub do estágio, shell), nem o que pediram para poupar.
+  const meus = new Set([...ancestraisDe(todos, process.pid), process.ppid, ...comDescendentes(todos, poupar)]);
   const achados = filtrarProcessos(todos, pasta, { poupar: meus, poupaHubs: true });
   // Só as raízes: encerrar a raiz com /T leva os filhos junto.
   const pids = new Set(achados.map((p) => p.pid));

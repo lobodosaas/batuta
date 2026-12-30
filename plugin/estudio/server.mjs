@@ -52,6 +52,7 @@ import { arquivoDaSessao, criarFonteErroApi, criarRetomadaApi, erroDeApiNoFim, e
 import { raizWorktrees } from '../hub/lib/worktrees.mjs';
 import { confiarPasta } from '../hub/lib/worker-tui.mjs';
 import { HARNESS_TUI, argsSeguros, binDoHarness, envDoHarness, lerReabrir, ponteValida, raizTui } from '../hub/lib/harness-tui.mjs';
+import { rascunhoValido } from '../hub/lib/rascunho.mjs';
 import { EXECUCOES, MOTORES_TUI, execucaoDe } from '../hub/lib/motores.mjs';
 import * as navegador from '../hub/lib/navegador.mjs';
 import { nomeDoProjeto } from '../hub/lib/projetos.mjs';
@@ -679,6 +680,8 @@ export function envPtyHarness(motor, extra = {}) {
   const env = envPty(extra);
   delete env.AGY_CLI_DISABLE_AUTO_UPDATE;
   if (typeof extra?.BATUTA_PONTE === 'string') env.BATUTA_PONTE = extra.BATUTA_PONTE;
+  // O rascunho do agente vem do ponte.json do hub, nunca do pedido. O Claude Code põe nele a pasta que manda o modelo usar e a saída dos comandos longos.
+  if (motor === 'claude' && ponteValida(env.BATUTA_PONTE)) { const p = lerJson(env.BATUTA_PONTE, null)?.ctx?.rascunho; if (rascunhoValido(p)) env.CLAUDE_CODE_TMPDIR = p; }
   for (const [k, v] of Object.entries(envDoHarness(motor))) { if (v === null || v === undefined) delete env[k]; else env[k] = v; }
   return env;
 }

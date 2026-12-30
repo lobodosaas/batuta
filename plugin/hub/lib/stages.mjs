@@ -54,6 +54,7 @@ import { ARQUIVO_ARQUITETURA, atribuirDonos, checarDiff, contextoDoArquiteto, ev
 import { conferirTdd, suiteDeAceite } from './tdd-build.mjs';
 import { estagiosDoEnxame } from './enxame-estagios.mjs';
 import { geradosDe } from './limite-papel.mjs';
+import { comRascunho } from './rascunho.mjs';
 import { gapsDaMae, lerFases, fasesDe } from './enxame.mjs';
 import { barraDoAceite, contestaAceite, devolverAoAceite, estagiosDoAceite, qualidadeDoTeam } from './aceite.mjs';
 
@@ -408,7 +409,7 @@ export function executorDe(team, motor, estudioNoAr, o = {}) {
   return ex === 'tui' ? 'sem_estudio' : 'acp';
 }
 export async function executarNoMotor(repo, team, o) {
-  o = await comCelular(repo, { ...o, canal: team.canal !== false });
+  o = comRascunho(await comCelular(repo, { ...o, canal: team.canal !== false }));
   // agy, Claude Code e Codex têm TUI do hub no card (E4/E6); OpenCode roda por ACP (a TUI dele aparece pelo attach).
   // A vigia do gerente usa o `parar` (ACP e TUI têm).
   const motor = o.motor || 'agy';

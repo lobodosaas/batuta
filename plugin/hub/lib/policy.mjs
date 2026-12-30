@@ -9,14 +9,15 @@ import { motivoDeNegar } from './gerente-escrita.mjs';
 import { regraDeTestePesado } from './teste-pesado.mjs';
 import { casaLiteral, casaSemAspas, indirecaoDeAgente, normalizarShell } from './shell-literal.mjs';
 import { DESTINO_NULO, SEPARADOR, lexar } from './shell-lexar.mjs';
-import { gravaNaPastaPorShell } from './shell-destinos.mjs';
+import { gravaNaPastaPorShell, soLeituras } from './shell-destinos.mjs';
+import { gravaSoNoRascunho, semApagarRascunho } from './rascunho.mjs';
 import { violaLimite, ehNomeDoResultadoDoRun, ehResultadoDoProprioRun, temTravessia } from './limite-papel.mjs';
 import { analisarNomeDiretoAgy, nomeDiretoDoPedido, ehCanalBatutaDireto } from './nome-mcp.mjs';
 import { escritaDoOrquestrador, shellDoOrquestrador } from './politica-orq.mjs';
 import { leituraAmplaDoHub } from './pasta-do-hub.mjs';
 import { leituraFora } from './shell-leitura.mjs';
 import { alvosDeEscrita } from './shell-escrita.mjs';
-import { partesDoAgente, saidaDoHarness } from './shell-texto.mjs';
+import { partesDoAgente, saidaDoHarness, semHereDoc } from './shell-texto.mjs';
 import { raizAdotada } from '../../hooks/comum.mjs';
 import { soLe } from '../../hooks/dono.mjs';
 import { neutralizar } from '../../hooks/partes.mjs';
@@ -45,10 +46,25 @@ const SEGREDO_NO_COMANDO = new RegExp([
   String.raw`\bps\s+(?:[A-Za-z]+\s+)*[A-Za-z]*e[A-Za-z]*(?=\s|$|[|;&)])`,
 ].join('|'), 'i');
 
+const APAGAR = /(^|[\s;&|(`'"])(rm|rmdir|unlink|shred|rimraf|trash)(\.exe|\.cmd)?\s/i;
+// `find … -delete`, lido como o programa recebe: aspas e barra saem numa passada só (`-de""lete`, `\'`), com o separador que elas protegem virando
+// espaço (`-name 'a;b'`). No comando `find`, chave fora de aspas que não seja o `{}` do -exec também nega: `-{delete,print}` monta a opção na
+// hora. O corpo de um arquivo gravado por here-doc é dado (`lista.find((x) => {` é código). Tem a forma de um regex para entrar na lista.
+const NA_FRENTE_DO_FIND = String.raw`(?:^|[;&|\n(]|\b(?:do|then|else)\b)\s*(?:(?:nohup|time|sudo|command|env|nice(?:\s+-n\s+\d+)?|timeout\s+\S+|[A-Za-z_]\w*=\S*)\s+)*(?:\S*\/)?`;
+const FIND_MONTA_OPCAO = new RegExp(String.raw`${NA_FRENTE_DO_FIND}find\s[^;&|\n]*\{(?!\})`);
+const FIND_APAGA = {
+  source: 'find -delete',
+  test: (cmd) => {
+    const t = semHereDoc(cmd).replace(/\\\r?\n/g, '')
+      .replace(/\\([\s\S])|"((?:\\[\s\S]|[^"\\])*)"|'([^']*)'/g, (_m, c, d, s) => (c ?? d?.replace(/\\([\s\S])/g, '$1') ?? s).replace(/[;&|\n{]/g, ' '));
+    return /\bfind\b[^;&|\n]*\s-delete\b/i.test(t) || FIND_MONTA_OPCAO.test(t);
+  },
+};
 const NEGAR_COMANDO = [
   new RegExp(String.raw`\bgit(\.exe)?` + GIT_OPCOES + String.raw`\s+(` + GIT_PROIBIDO + String.raw`)\b`, 'i'),
   /\bgh\s+/i,
-  /(^|[\s;&|(`'"])(rm|rmdir|unlink|shred|rimraf|trash)(\.exe|\.cmd)?\s/i,
+  APAGAR,
+  FIND_APAGA,
   /\b(rmdir|rd)\s+\/s/i,
   /(^|[\s;&|(])(del|erase)\s/i,
   /\b(Remove-Item|Clear-Content)\b/i,
@@ -187,7 +203,7 @@ const HUB_NO_SHELL = String.raw`^\s*(?:(?:node(?:\.exe)?|"node(?:\.exe)?")\s+)?$
 const REPO_NO_SHELL = String.raw`(?:\s+--repo\s+(${caminhoNoShell(String.raw`[^\s"'$;&|<>\x60]`)}))?\s*$`;
 const HUB_DO_TESTER = new RegExp(String.raw`${HUB_NO_SHELL}\s+saude\s+[a-z0-9-]+${REPO_NO_SHELL}`, 'i');
 // Só passa o comando de uma leitura simples: sem separador, redirecionamento, substituição ou interpretador.
-const LEITURA_UNICA = /^\s*(?:cat|type|head|tail|ls|dir|grep|rg|wc|stat|get-content|get-childitem|select-string|git\s+(?:status|diff|log|show))(?:\s+[^;&|<>`$(){}\n]*)?$/i;
+const LEITURA_UNICA = /^\s*(?:cat|type|head|tail|ls|dir|grep|rg|wc|stat|get-content|get-childitem|select-string|git\s+(?:status|diff|log|show)(?![^\n]*\s--ou))(?:\s+[^;&|<>`$(){}\n]*)?$/i;
 /** `node -e` sem redirecionamento do shell e com um código que não grava arquivo nem chama processo. */
 function codigoSoLe(parte) {
   const limpo = codigoGrava(parte) ? null : neutralizar(parte, { semDolar: true })?.replace(/\d*>&\d+(?=[ \t\n;&|]|$)/g, ' ').replace(/\d*>\s*\/dev\/null(?=[ \t\n]|$)/g, ' ');
@@ -196,7 +212,7 @@ function codigoSoLe(parte) {
 }
 const FERRAMENTA_QUE_ESCREVE = /write|edit|create|replace|patch|move|rename|delete|remove|apply/i;
 /** Comando composto em que toda parte que cita o plano só lê (`cat plano.html; ls src`). O hub (`agy-hub`) não entra: quem o roda é o orquestrador. */
-const leituraDoPlano = (cmd) => !casaLiteral(/\bagy-hub/i, cmd) && partesDoAgente(cmd).every((p) => !casaSemAspas(MENCIONA_PLANO, p) || soLe(p));
+const leituraDoPlano = (cmd) => !casaLiteral(/\bagy-hub/i, cmd) && (partesDoAgente(cmd).every((p) => !casaSemAspas(MENCIONA_PLANO, p) || soLe(p)) || soLeituras(cmd));
 const FERRAMENTA_DE_PASTA = /move|rename|delete|remove/i;
 
 // E4: o gerente da fase roda no hub só `gerente <mae> <fase> status | cutucar dev-N | relancar dev-N` da PRÓPRIA fase
@@ -442,7 +458,8 @@ export function decidir(req, ctx) {
   } else if (kind === 'execute' || /run_command|execute|shell/i.test(nome)) {
     const cmd = semCelular(comando(tc)); // o que roda no aparelho não é comando desta máquina
     alvo = comando(tc).slice(0, 300);
-    const correspondencias = NEGAR_COMANDO.filter((r) => casaLiteral(r, cmd));
+    // FIND_APAGA já lê as aspas: no texto sem elas, o `{2,3}` de um `grep` pareceria uma expansão.
+    const correspondencias = NEGAR_COMANDO.filter((r) => (r === FIND_APAGA ? r.test(cmd) : casaLiteral(r, r === APAGAR ? semApagarRascunho(cmd, ctx) : cmd)));
     const indireto = indirecaoDeAgente(cmd);
     const unicaNegacaoRede = correspondencias.length > 0 && correspondencias.every((r) => r === BLOQUEAR_REDE);
     const dockerCompose = casaLiteral(/(?:^|[;&|()]\s*)(?:docker\s+compose|docker-compose)\b/i, cmd);
@@ -452,7 +469,7 @@ export function decidir(req, ctx) {
     else if (casaLiteral(CRIAR_LINK, cmd)) regra = 'criar-link-proibido';
     else if (dockerCompose && ctx.docker !== true) regra = 'docker-desligado';
     else if (SO_LEITURA.has(ctx.papel) && casaLiteral(/\b(npm|pnpm|yarn)\s+(i|install|add)\b/i, cmd)) regra = 'reviewer-nao-instala';
-    else if (SO_LEITURA.has(ctx.papel) && escrevePorShell(cmd, nome)) regra = 'reviewer-nao-escreve-por-shell';
+    else if (SO_LEITURA.has(ctx.papel) && escrevePorShell(cmd, nome) && !gravaSoNoRascunho(cmd, ctx, (p) => escrevePorShell(p, nome))) regra = 'reviewer-nao-escreve-por-shell';
     else if (ctx.papel === 'gerente' && casaLiteral(/\bgit(?:\.exe)?\b/i, cmd) && !GIT_LEITURA_GERENTE.test(cmd)) regra = 'gerente-git-so-leitura';
     else if (ctx.papel === 'gerente' && casaLiteral(/\bagy-hub\b/i, cmd) && !hubDoGerente(cmd, ctx)) regra = 'gerente-hub-fora-da-lista';
     else if (unicaNegacaoRede && comandoDeRedeLocal(cmd, { rede: ctx.rede, cwd: ctx.cwd }).ok) { decisao = 'permitir'; regra = 'rede-local'; }
@@ -552,15 +569,17 @@ export function decidir(req, ctx) {
     const reShell = new RegExp(`(^|[^\\w.-])${esc}(/|[^\\w.-]|$)`); // no texto de um comando a pasta vem depois de espaço, aspas ou =
     const naPasta = (x) => re.test(String(x).split('\\').join('/').replace(/::\$data.*$/i, '').replace(/[ .]+$/, '').toLowerCase());
     const escreveAceite = (kind === 'edit' || kind === 'move' || kind === 'delete' || FERRAMENTA_QUE_ESCREVE.test(nome)) && ps.some((p) => naPasta(posix.normalize(String(p).split('\\').join('/'))));
-    const textoAceite = comando(tc);
+    const textoAceite = semCelular(comando(tc)); // o que roda no aparelho não grava aqui
     // Por shell conta o destino da gravação: rodar a suíte da pasta e guardar o log fora dela passa (o tester do e2e sem app faz
     // isso). Destino que não dá para ler por inteiro nega, como antes (shell-destinos.mjs).
     const cita = (x) => reShell.test(x.split('\\').join('/').toLowerCase());
+    // O executor de teste também grava sem `>`, pela opção dele.
+    const saidaDoExecutor = [...String(textoAceite || '').matchAll(/--(?:outputFile|cacheDirectory)(?:=|\s+)(?:"([^"]*)"|'([^']*)'|([^\s"';&|]+))/g)].some((m) => naPasta(posix.normalize((m[1] ?? m[2] ?? m[3]).split('\\').join('/'))));
     // Parte que grava sem citar a pasta só entra se o destino estiver disfarçado (`ac\eite`, `ac*`, variável).
-    const shellAceite = !!textoAceite && cita(textoAceite) && partesDoAgente(textoAceite).some((p) => (cita(p) || /[\\*?[\]{}$`]/.test(p)) && escrevePorShell(p, nome) && gravaNaPastaPorShell(p, naPasta));
-    if (escreveAceite || shellAceite) {
+    const shellAceite = !!textoAceite && cita(textoAceite) && partesDoAgente(textoAceite).some((p) => (cita(p) || /[\\*?[\]{}$`]/.test(p)) && escrevePorShell(p, nome) && gravaNaPastaPorShell(p, naPasta, { codigoLe: codigoSoLe }));
+    if (escreveAceite || shellAceite || saidaDoExecutor) {
       decisao = 'negar'; regra = 'aceite-protegido';
-      if (shellAceite && !escreveAceite) motivoDaRegra = `o comando cita a pasta da suíte de aceite (${ctx.qualidadePasta}) e grava algo, e o hub não conseguiu confirmar que o destino da gravação fica fora dela. Rodar e ler os testes da pasta pode; gravar nela não. Use só o comando de teste e o log, com o destino por extenso em caminho absoluto fora da pasta (sem curinga, comentário, bloco nem substituição de comando), ou faça a gravação em comando separado, sem citar a pasta.`;
+      if ((shellAceite || saidaDoExecutor) && !escreveAceite) motivoDaRegra = `o comando cita a pasta da suíte de aceite (${ctx.qualidadePasta}) e grava algo, e o hub não conseguiu confirmar que o destino da gravação fica fora dela. Rodar e ler os testes da pasta pode; gravar nela não. Use só o comando de teste e o log, com o destino por extenso em caminho absoluto fora da pasta (sem curinga, comentário, bloco nem substituição de comando), ou faça a gravação em comando separado, sem citar a pasta.`;
     }
   }
 

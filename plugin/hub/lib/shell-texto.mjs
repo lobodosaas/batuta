@@ -57,7 +57,7 @@ export function comValores(comando) {
 }
 
 /** O comando só com o que é comando, dividido nas partes que rodam por si. */
-export const partesDoAgente = (comando) => emPartes(semHereDoc(comValores(comando)));
+export const partesDoAgente = (comando, opcoes) => emPartes(semHereDoc(comValores(comando)), opcoes);
 
 /**
  * Arquivo em que o próprio harness guardou a saída longa de um comando do agente e que ele manda abrir para ler o resto. O nome é sorteado pelo harness e

@@ -173,8 +173,9 @@ export function prepararHarness(o) {
   if (o.motor === 'claude') {
     const settings = join(cfg, 'claude-settings.json');
     const mcp = join(cfg, 'claude-mcp.json');
-    // permissions: o dontAsk nega o que a ponte não liberar; deny explícito para o que nunca passa (vale até sem a ponte).
-    const deny = Array.isArray(o.deny) ? o.deny : ['Bash(git push:*)', 'Bash(git commit:*)', 'Bash(gh:*)', 'Bash(rm:*)', 'Bash(curl:*)', 'Bash(wget:*)'];
+    // permissions: o dontAsk nega o que a ponte não liberar; deny explícito para o que nunca passa (vale até sem a ponte). O `rm` não está nele:
+    // o deny vence a ponte, que libera apagar o rascunho do próprio agente (rascunho.mjs).
+    const deny = Array.isArray(o.deny) ? o.deny : ['Bash(git push:*)', 'Bash(git commit:*)', 'Bash(gh:*)', 'Bash(curl:*)', 'Bash(wget:*)'];
     gravarJson(settings, { permissions: { defaultMode: 'dontAsk', deny }, hooks: hooksDaPonte('claude', comandoPonte(undefined, undefined, arqPonte)), disableAllHooks: false, enableAllProjectMcpServers: false }, { privado: true });
     gravarJson(mcp, { mcpServers: mcps }, { privado: true });
     args = (retomar, sessionId) => [...argsClaude({ sessionId, retomar, settings, mcp, modelo: o.modelo, esforco, nome: o.nome, settingSources: o.settingSources ?? '' }), ...(o.argsExtra || [])];

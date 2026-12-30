@@ -101,7 +101,7 @@ test('desvios achados na revisão de segurança: destino que uma leitura por reg
     // subir de pasta, bloco, subshell, heredoc, código inline, opção que grava, comando fora da lista
     `echo x > ${tmp}/../../../../agy-wt/integracao/tests/aceite/x.mjs`,
     `{ echo x > ${tmp}/a; }; ls tests/aceite`,
-    `(echo x > ${tmp}/a); ls tests/aceite`,
+    `(echo x > ${wt}/tests/aceite/x.mjs); ls tests/aceite`, `(cd tests/aceite; echo x > x.mjs) > ${tmp}/a`, // com o destino fora da pasta, o grupo passa
     `cat > ${tmp}/a <<EOF\n$(echo x > tests/aceite/x.mjs)\nEOF`, `cat > tests/aceite/x.mjs <<EOF\nx\nEOF`, // o corpo que só cita a pasta é dado e passa
     `node -e "require('fs').writeFileSync('tests/aceite/x.mjs','')" > ${tmp}/a`,
     `node --test --test-reporter-destination=tests/aceite/x.mjs > ${tmp}/a`,

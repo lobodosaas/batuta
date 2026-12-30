@@ -57,6 +57,7 @@ const ABRE = new Set(['if', 'then', 'elif', 'else', 'while', 'until', 'do', '!',
 /**
  * As partes de `comando`, cada uma com os `cd` que vieram antes dela, ou `[comando]` quando não se divide.
  * O cano fica dentro da parte: o que ele leva de um comando ao outro é julgado junto.
+ * `opcoes.antes`: lista que recebe, para cada parte, o separador que vem antes dela no comando ('' na primeira). Vazia se não se divide.
  */
 export function emPartes(comando, opcoes = {}) {
   const cru = String(comando || ''); const inteiro = [cru];
@@ -66,7 +67,9 @@ export function emPartes(comando, opcoes = {}) {
   if (!cortes.length) return inteiro;
   const partes = []; let ini = 0;
   for (const [a, b] of [...cortes, [cru.length, cru.length]]) { partes.push(cru.slice(ini, a)); ini = b; }
-  const saida = []; let pastas = ''; let bloco = false; let veioDeCd = false;
+  const saida = []; let pastas = ''; let bloco = false; let veioDeCd = false; let pulou = false;
+  // Parte vazia no meio (`a; time && b`) some da lista, e o separador dela também: o de `b` conta como `;`, o menos exigente.
+  const anotar = (i) => { opcoes.antes?.push(pulou ? ';' : i ? cru.slice(...cortes[i - 1]) : ''); pulou = false; };
   for (const [i, parte] of partes.entries()) {
     let texto = parte.trim(); let w;
     for (;;) { // `if a`, `then b`, `do c`: a parte é o comando
@@ -74,9 +77,9 @@ export function emPartes(comando, opcoes = {}) {
       if (!ABRE.has(w)) break;
       texto = texto.slice(w.length).trim(); bloco = true;
     }
-    if (!texto) continue;
+    if (!texto) { pulou = true; continue; }
     const fecha = /^(?:fi|done|esac|end)(?![\w./-])/.exec(texto);
-    if (fecha) { if (texto.length > fecha[0].length) return inteiro; continue; } // `done | x`, `done < x`: a saída do laço inteiro vai junto
+    if (fecha) { if (texto.length > fecha[0].length) return inteiro; pulou = true; continue; } // `done | x`, `done < x`: a saída do laço inteiro vai junto
     // Cada etapa do cano: no zsh a última roda no próprio shell (`echo x | read VAR`).
     const etapas = neutralizar(texto, opcoes)?.split(/\|&?/) ?? [];
     if (!etapas.length || etapas.some(mudaOShell)) return inteiro;
@@ -85,9 +88,9 @@ export function emPartes(comando, opcoes = {}) {
       // `a && cd x; b`, `cd x & b`, `if a; then cd x; fi`: pode não ter trocado de pasta. Depois de outro cd, o `&&` é certo.
       const antes = i ? cru.slice(...cortes[i - 1]) : ';'; const depois = i < cortes.length ? cru.slice(...cortes[i]) : ';';
       if (bloco || antes === '||' || (antes === '&&' && !veioDeCd) || depois === '&' || etapas.length > 1 || resto.length || !pasta || /^-|[<>]/.test(pasta)) return inteiro;
-      pastas += `${texto} && `; saida.push(pastas.slice(0, -4)); veioDeCd = true; continue;
+      pastas += `${texto} && `; saida.push(pastas.slice(0, -4)); anotar(i); veioDeCd = true; continue;
     }
-    saida.push(pastas + texto); veioDeCd = false;
+    saida.push(pastas + texto); anotar(i); veioDeCd = false;
   }
   return saida.length ? saida : inteiro;
 }

@@ -127,7 +127,7 @@ async function rodarSessao(o, abertos, info) {
       gravarJson(join(runDir, ARQ_SERVIDOR_OC), { url: `http://127.0.0.1:${servidor.porta}`, senha: servidor.senha, cwd, criado: agora() });
     }
     const acp = acpDe(motor, persona, servidor, { chavesApi: o.chavesApi === true });
-    const env = motor === 'agy' ? { ...acp.env, AGY_CLI_DISABLE_AUTO_UPDATE: '1' } : acp.env;
+    const env = { ...acp.env, ...(motor === 'agy' ? { AGY_CLI_DISABLE_AUTO_UPDATE: '1' } : {}), ...(motor === 'claude' && o.permissoes?.rascunho ? { CLAUDE_CODE_TMPDIR: o.permissoes.rascunho } : {}) };
     const c = new AcpClient({
       comando: acp.cmd, args: acp.args, env,
       cwd,

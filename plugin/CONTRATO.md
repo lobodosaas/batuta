@@ -229,6 +229,14 @@ Remoto conferido antes de push ou PR (F39). Com origin no GitHub e `gh`, o `entr
 
 `verify.cmd` vazio = sem verify (o hub registra como `sem_verify`, não como pass).
 
+## Pasta de rascunho do agente
+
+Cada run tem uma pasta própria para logs, cópias e scripts descartáveis (`hub/lib/rascunho.mjs`): `/tmp/batuta-<uid>/<hash do run>` (no Windows, na pasta temporária do usuário), só do dono, sem espaço no caminho. Se não der para criar com segurança (atalho no lugar, outro dono), o agente fica sem ela.
+- Entra na leitura e na escrita de todo papel (`permissoes.rascunho`) e no pedido, menos no do tester, que já traz a `tmp` do run. O Claude Code a recebe em `CLAUDE_CODE_TMPDIR`: o rascunho dele e a saída dos comandos longos ficam ali. O Estúdio lê o caminho do `ponte.json` e confere a forma e o dono; o pedido não escolhe a pasta.
+- Papel que só lê (reviewer, gerente, batedor) grava por shell só nela e na `tmp` do próprio run. Qualquer papel apaga (`rm`) só o que está dentro delas, com o caminho por extenso ou depois de um `cd` para lá; atalho que leva para fora não vale.
+- O OpenCode manda o modelo usar `/tmp/opencode`, comum a todas as sessões: dá para ler e gravar, não para apagar.
+- Quem decide se um comando composto só lê, ou só grava onde pode, é `hub/lib/shell-destinos.mjs`: lê o comando inteiro e, no que não entende, nega.
+
 ## Canal batuta
 
 Quando `team.json → canal` está ausente ou `true`, o hub oferece as ferramentas MCP `entregar_resultado({ resultado })` e `reportar_bloqueio({ motivo, tipo })`. A primeira recebe o objeto de resultado; a segunda recebe o motivo e o tipo (`spec`, `ambiente` ou `acesso`) e entrega um resultado `status: "bloqueado"`. Com `canal: false`, não há servidor `batuta` nem registro de sessão na TUI.

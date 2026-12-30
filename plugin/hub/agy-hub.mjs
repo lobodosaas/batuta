@@ -21,7 +21,7 @@ import { errosDeStories } from './lib/stories.mjs';
 import { promptConferirPlano, promptStoriesProduto } from './lib/prompts.mjs';
 import { sugestaoDeEnxame, TAREFA_DA_MAE } from './lib/plano-enxame.mjs';
 import { maxAgentes } from './lib/vagas.mjs';
-import { gerarDoPlano, hashDoPlano, lerPlano, MSG_PLANO_ALTERADO, planoAlteradoForaDoHub, planoAprovadoComHash, registrarHashDoPlano } from './lib/plano.mjs';
+import { completarCaixas, gerarDoPlano, hashDoPlano, lerPlano, MSG_PLANO_ALTERADO, planoAlteradoForaDoHub, planoAprovadoComHash, registrarHashDoPlano } from './lib/plano.mjs';
 import { faseAtual, pendenciasAteAFase, planoDaDemanda } from './lib/fases.mjs';
 import { ESTAGIOS, caminhos, eventoVerify, lerTarefas, rodarVerify } from './lib/stages.mjs';
 import { podeReaproveitar, verifyComReuso } from './lib/verify-reuso.mjs';
@@ -222,12 +222,13 @@ const comandos = {
     if (acao === 'gerar') {
       const caminho = join(repo, 'docs', 'planos', slug, 'plano.html');
       if (!existsSync(caminho)) throw new Error(`falta o plano: ${caminho}`);
-      const html = readFileSync(caminho, 'utf8');
+      const { html, ids: caixas } = completarCaixas(readFileSync(caminho, 'utf8'));
       const plano = lerPlano(html);
       if (plano.erros.length) throw new Error(`plano inválido: ${plano.erros.join('; ')}`);
       if (plano.slug !== slug) throw new Error(`slug do plano (${plano.slug || 'ausente'}) não corresponde a ${slug}`);
       const hash = hashDoPlano(html);
       const gerado = gerarDoPlano(plano, hash);
+      if (caixas.length) writeFileSync(caminho, html, 'utf8');
       const specDir = join(repo, 'specs', slug);
       const tarefasDir = join(specDir, 'tarefas');
       mkdirSync(tarefasDir, { recursive: true });
@@ -258,7 +259,7 @@ const comandos = {
       const intentArq = join(repo, 'intent', `${slug}.md`);
       const { faltaQualidadeParaAceite } = await import('./lib/aceite.mjs');
       const avisoConfig = faltaQualidadeParaAceite(plano, flags.adw || adwDoIntent(existsSync(intentArq) ? readFileSync(intentArq, 'utf8') : ''), lerTeam(repo));
-      return saida({ ok: true, slug, hash, arquivos, ...(avisoConfig ? { aviso_config: avisoConfig } : {}), ...(sugestao ? { sugestao } : {}) });
+      return saida({ ok: true, slug, hash, arquivos, ...(caixas.length ? { caixas_completadas: caixas } : {}), ...(avisoConfig ? { aviso_config: avisoConfig } : {}), ...(sugestao ? { sugestao } : {}) });
     }
     const caminho = caminhoPlano(slug);
     saida({ ok: true, slug, caminho, absoluto: join(repo, ...caminho.split('/')) });

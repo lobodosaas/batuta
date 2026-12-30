@@ -4,7 +4,7 @@
 //   escritaDoOrquestrador  → motivo (texto) para negar a escrita de um arquivo, ou null
 //   shellDoOrquestrador    → motivo para negar um comando de shell, ou null
 // O texto do motivo é o mesmo que o hook sempre mostrou; o hook só o embrulha no JSON do harness.
-import { lstatSync, readFileSync, readlinkSync, realpathSync } from 'node:fs';
+import { existsSync, lstatSync, readFileSync, readlinkSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, parse, relative, sep } from 'node:path';
 import { chavesDoDonoMudadas, comandoDoDono, conteudoDepois } from '../../hooks/dono.mjs';
@@ -109,6 +109,12 @@ function textoDoScript(abs, ferramenta, e) {
 }
 
 /**
+ * Plano de um pedido que ainda não começou: planejar o próximo com outro rodando não toca no que está em obra. O da demanda iniciada
+ * (as caixas e evidências que o hub marca) segue fora do alcance da ferramenta de arquivo e do shell.
+ */
+const planoDoProximo = (raiz, rel) => { const slug = /^docs\/planos\/([\w-]+)\/[^/]+$/.exec(rel)?.[1]; return !!slug && !existsSync(join(raiz, 'specs', slug, 'pipeline.json')); };
+
+/**
  * Motivo para negar a escrita do orquestrador em `abs`, ou null.
  * @param {object} o { abs: caminho absoluto, raiz: projeto adotado, ferramenta: nome da ferramenta, entrada: tool_input
  *   ({ content, old_string, new_string, edits } quando o harness os manda), sempre: vale a regra de script mesmo sem demanda rodando
@@ -165,7 +171,7 @@ export function escritaDoOrquestrador({ abs, cru = null, raiz, ferramenta = 'Wri
   }
 
   // Com demanda ativa o orquestrador não escreve código do produto: só specs/, intent/ e .agy-sdlc/ (menos wt/, já barrado acima).
-  if (demandaAtiva(raiz) && !ORQUESTRADOR.escreveComDemanda.some((g) => casaGlob(g, rel))) return `há demanda rodando e o orquestrador não escreve código do produto (${rel}). Delegue ao time agy.`;
+  if (demandaAtiva(raiz) && !planoDoProximo(raiz, rel) && !ORQUESTRADOR.escreveComDemanda.some((g) => casaGlob(g, rel))) return `há demanda rodando e o orquestrador não escreve código do produto (${rel}). Delegue ao time agy.`;
   return null;
 }
 

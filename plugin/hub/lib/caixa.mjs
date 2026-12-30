@@ -18,7 +18,7 @@ import { lerTeam } from './pipeline.mjs';
 import { lerPedido } from './navegador.mjs';
 import { homeAgy, listarProjetos, nomeDoProjeto } from './projetos.mjs';
 import { listarSugestoes } from './revisao.mjs';
-import { lerRevisao } from './rodadas.mjs';
+import { itemAberto, lerRevisao } from './rodadas.mjs';
 import { SERIE_ALERTA, textoSerie } from './serie.mjs';
 import { gravarJson, lerJson, lerJsonl, pipelineDoHub } from './util.mjs';
 import { traduzir } from './vigia-textos.mjs';
@@ -123,7 +123,7 @@ function infraEsgotada(repo, agora, ctx) {
 function tetoRevisao(repo, agora, ctx) {
   return ctx.demandas().filter((d) => d.estado === 'bloqueado' && d.revisao_teto).map((d) => {
     let abertos = [];
-    try { abertos = lerRevisao(repo, d.slug).checklist.filter((k) => k.estado !== 'feito'); } catch { /* revisao.json ilegível: o motivo basta */ }
+    try { abertos = lerRevisao(repo, d.slug).checklist.filter(itemAberto); } catch { /* revisao.json ilegível: o motivo basta */ }
     return { tipo: 'revisao_teto', gravidade: 'alta', slug: d.slug, marca: d.atualizado || '', titulo: d.motivo || 'teto de rodadas de revisão', detalhe: abertos.map((k) => `${k.id} [${k.dono}] ${k.descricao}`).join('; '), desde: d.atualizado };
   });
 }

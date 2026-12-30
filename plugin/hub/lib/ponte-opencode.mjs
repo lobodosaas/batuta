@@ -214,6 +214,15 @@ export function entradasDoPedido(pedido, chamada, o) {
     return { negar: 'o orquestrador OpenCode não busca página na web (o endereço pode levar à máquina local, onde ficam o servidor do OpenCode e o Estúdio). Use a pesquisa na web, peça ao dono ou delegue ao time pelo hub.' };
   }
   if (acao === 'websearch') return [pre(cwd, 'WebSearch', {})];
+  if (acao === 'external_directory') {
+    // Caminho fora do projeto: o OpenCode pede a pasta e, depois, a própria leitura. Sem conhecer este pedido, a ponte barrava os
+    // procedimentos do plugin, que estão na lista de leitura, e o orquestrador trabalhava sem o manual. Só leitura e busca, com a
+    // mesma conferência delas, e só quando a pasta declarada também está na lista.
+    const nome = String(chamada?.nome || '').toLowerCase();
+    const pastas = (Array.isArray(pedido?.resources) ? pedido.resources : []).map((r) => (/^(.+)[\\/]\*$/.exec(String(r)) || [])[1]);
+    if ((nome !== 'read' && !BUSCAS[nome]) || !pastas.length || pastas.some((p) => !p || !isAbsolute(p) || !dentroDe(caminhoReal(p, cwd), o?.leitura, cwd))) return { negar: `a pasta ${FORA}` };
+    return entradasDoPedido({ action: nome, resources: [] }, chamada, o);
+  }
   // MCP só de servidor conhecido (a política ainda decide pela lista do papel); qualquer outra ação é negada aqui.
   const mcp = nomeMcp(acao, o?.mcps);
   if (mcp) return [pre(cwd, mcp, input || {})];
@@ -280,7 +289,8 @@ export function criarTradutor(o) {
             const alvo = String(c?.command ?? c?.path ?? c?.url ?? (Array.isArray(d.resources) ? d.resources.join(' ') : '')).slice(0, 300);
             try { o.aoNegar?.({ ferramenta: String(d.action || '').slice(0, 80), alvo, motivo: entradas.negar }); } catch { /* o registro não muda a resposta */ }
           }
-          if (corpo.decision === 'once') { liberados.add(d.id); if (d.source?.id) comLiberacao.add(d.source.id); }
+          // A pasta de fora liberada não conta como a leitura liberada: o `read` ainda pede a dele.
+          if (corpo.decision === 'once') { liberados.add(d.id); if (d.source?.id && d.action !== 'external_directory') comLiberacao.add(d.source.id); }
           return { sessionID: d.sessionID, requestID: d.id, corpo };
         }
         case 'permission.replied':

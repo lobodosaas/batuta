@@ -121,12 +121,15 @@ export function anexarGaps(estado, gaps, { origem = 'review', rodada = estado.ro
 /** Id do item da checklist que corresponde ao gap (mesmo dono e mesma descrição), ou undefined. */
 export const itemDoGap = (estado, g) => estado.checklist.find((k) => k.dono === g?.dono && normal(k.descricao) === normal(curto(g?.descricao, 1500)))?.id;
 
-const abertos = (estado) => estado.checklist.filter((k) => k.estado !== 'feito');
+/** Item que ainda pede trabalho. `fora_da_spec`: achado do tester que o reviewer conferiu e a SPEC não pede. */
+export const itemAberto = (k) => !['feito', 'fora_da_spec'].includes(k.estado);
+const abertos = (estado) => estado.checklist.filter(itemAberto);
 const gapDoItem = (k, ev) => ({ dono: k.dono, descricao: k.descricao, evidencia: ev || k.evidencia, ...(k.esperado ? { esperado: k.esperado } : {}), ...(k.criterio ? { criterio: k.criterio } : {}), item: k.id });
 // Status da conferência: feito/done/ok e não feito/not done; o resto (vazio, desconhecido) = não conferido.
 const statusDe = (v) => {
   const s = String(v ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim().replace(/[\s-]+/g, '_');
   if (['feito', 'done', 'ok', 'sim', 'yes'].includes(s)) return 'feito';
+  if (['fora_da_spec', 'out_of_spec'].includes(s)) return 'fora_da_spec';
   if (['nao_feito', 'not_done', 'falha', 'pendente', 'no', 'nao'].includes(s)) return 'nao_feito';
   return null;
 };
@@ -143,10 +146,19 @@ export function conferirRodada(estado, r, { delta, rodada, wt = null, completa =
   const brutos = lista(r?.gaps).filter((g) => g && typeof g === 'object');
   const semAchado = r?.veredito === 'aprovado' && !brutos.length;
   const gaps = [];
+  const rebaixados = [];
+  // Só o achado do tester, e só se nenhum critério o pede: a SPEC, o reviewer e a aprovação não se dispensam por aqui.
+  const idsDaSpec = new Set(lista(r?.itens).map((i) => String(i?.id || '').trim().toUpperCase()).filter(Boolean));
+  const dispensavel = (k) => k.origem === 'e2e' && !k.criterio && ![...String(k.descricao).toUpperCase().matchAll(/\b(?:S\d+-)?[A-Z]{1,3}\d{1,3}\b/g)].some((m) => idsDaSpec.has(m[0]));
   for (const k of abertos(estado)) {
     const c = conf.get(k.id);
     const doItem = brutos.find((g) => String(g.item || '').trim().toUpperCase() === k.id);
     const status = statusDe(c?.status);
+    if (!doItem && status === 'fora_da_spec' && dispensavel(k)) {
+      k.estado = 'fora_da_spec'; k.rodada_fechada = rodada; k.evidencia_final = curto(c?.evidencia, 300) || null;
+      rebaixados.push({ texto: curto(k.descricao, 600), evidencia: k.evidencia_final || k.evidencia, dono: k.dono, rodada, motivo: 'achado do tester fora da SPEC, conferido pelo reviewer' });
+      continue;
+    }
     if (!doItem && (status === 'feito' || (!status && semAchado))) {
       k.estado = 'feito'; k.rodada_fechada = rodada; k.evidencia_final = curto(c?.evidencia, 300) || null;
       continue;
@@ -157,7 +169,6 @@ export function conferirRodada(estado, r, { delta, rodada, wt = null, completa =
   const falhas = lista(r?.itens).filter((i) => i && !/^\s*ok\b/i.test(String(i.status ?? '')));
   const emFalha = new Set(falhas.map((i) => String(i.id || '').trim().toUpperCase()));
   const evDaFalha = (ev) => { const a = evidenciaDe(ev); return a.arquivo ? falhas.find((i) => { const b = evidenciaDe(i.evidencia); return b.arquivo === a.arquivo && b.linha === a.linha; }) : null; };
-  const rebaixados = [];
   const novos = [];
   for (const g0 of brutos) {
     if (g0.item && estado.checklist.some((k) => k.id === String(g0.item).trim().toUpperCase())) continue;
@@ -174,7 +185,7 @@ export function conferirRodada(estado, r, { delta, rodada, wt = null, completa =
   for (const g of novos) {
     const k = estado.checklist.find((x) => x.id === itemDoGap(estado, g));
     if (!k || gaps.some((x) => x.item === k.id)) continue;
-    if (k.estado === 'feito') { k.estado = 'nao_feito'; k.rodada_fechada = null; }
+    if (!itemAberto(k)) { k.estado = 'nao_feito'; k.rodada_fechada = null; }
     gaps.push(gapDoItem(k, curto(g.evidencia, 300) || null));
   }
   estado.rebaixados = [...lista(estado.rebaixados), ...rebaixados].slice(-100);

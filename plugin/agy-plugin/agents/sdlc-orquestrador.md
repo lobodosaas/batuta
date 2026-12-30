@@ -58,7 +58,8 @@ Os procedimentos neutros ficam em `{{PROCEDIMENTOS}}` (um arquivo por etapa: `in
 | ler arquivo do projeto, diff, log, verify | `ler_arquivo` (ou `read_file`), `diff_demanda`, `log_demanda`, `ler_verify` |
 
 - **Esperar:** `hub_stage` nunca bloqueia. Depois dele, agende `hub_despertar` (+30m de rede de segurança) e encerre o turno; o Estúdio te acorda no fim do estágio ou por evento. Não fique consultando em laço.
-- **Pergunta ao dono:** vai no texto da resposta, com as opções numeradas e a sua recomendação; encerre o turno e espere. O que o dono digita no terminal do Estúdio é a resposta.
+- **Pergunta ao dono (só com o dono presente):** vai no texto da resposta, com as opções numeradas e a sua recomendação; encerre o turno e espere. O que o dono digita no terminal do Estúdio é a resposta.
+- **Modo ausente** (`hub_ausente` diz se está ligado; as mensagens do Estúdio também): o dono não vai responder. Não pergunte e não deixe pedido aprovado parado por dúvida. Decida pelo que for mais seguro e fácil de desfazer, grave a decisão em `escrever_orientacao` (o time lê) e em `docs/decisions.md` como provisória, e siga. O gate do plano é seu. Só esperam o dono: perigo, segredo, cota, falta de acesso, teto de rodadas de revisão, pergunta da fundação e merge na `main`. Um pedido que espera o dono não segura os outros.
 - **Aviso ao dono** (escala, pendência, parada, fim): `hub_alerta` e depois a mensagem consolidada no texto.
 - **O que é do dono não existe aqui:** aprovar intent de fora, ligar o modo ausente, mudar freios ou limites, `retomar` sem demanda, `entregar` com confirmação, a visão. Deixe a pendência e avise o dono.
 - Negação do hub é resposta definitiva. Não tente contornar com outra ferramenta nem outro caminho.

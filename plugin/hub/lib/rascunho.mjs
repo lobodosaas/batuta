@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, mkdirSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
-import { gravaNaPastaPorShell } from './shell-destinos.mjs';
+import { gravaNaPastaPorShell, soLeituras } from './shell-destinos.mjs';
 import { partesDoAgente } from './shell-texto.mjs';
 import { dentro } from './util.mjs';
 
@@ -52,21 +52,37 @@ export function comRascunho(o) {
 /** Onde o agente pode gravar por shell e apagar mesmo sendo papel que só lê: o rascunho e a `tmp` do próprio run. */
 const areasDe = (ctx) => [ctx?.rascunho, ctx?.runDir && join(ctx.runDir, 'tmp')].filter(Boolean);
 
-/** `p` cai estritamente dentro de uma das áreas, também com os atalhos seguidos? O último nome não é seguido: apagar um atalho apaga só ele. */
+/**
+ * `p` cai estritamente dentro de uma das áreas, também com os atalhos seguidos? O último nome não é seguido: apagar um atalho apaga só ele.
+ * → 'direto' (filho da própria área: nada no meio do caminho), 'fundo' (a pasta dele existe e foi conferida), 'futuro' (a pasta ainda não
+ * existe: outra parte do comando pode pôr um atalho no lugar) ou null.
+ */
 function naArea(p, areas) {
   const abs = resolve(p);
+  const area = areas.find((a) => dentro(abs, a) && abs !== resolve(a));
+  if (!area) return null;
+  if (dirname(abs) === resolve(area)) return 'direto';
   let pai = dirname(abs); while (!existsSync(pai) && dirname(pai) !== pai) pai = dirname(pai);
-  let real; try { real = join(realpathSync(pai), relative(pai, abs)); } catch { return false; }
-  return areas.some((a) => { let r; try { r = realpathSync(a); } catch { return false; } return dentro(abs, a) && resolve(abs) !== resolve(a) && dentro(real, r) && real !== r; });
+  try { if (!dentro(join(realpathSync(pai), relative(pai, abs)), realpathSync(area))) return null; } catch { return null; }
+  return pai === dirname(abs) ? 'fundo' : 'futuro';
 }
-/** Para gravar, o último nome também conta: `> rascunho/atalho` grava no alvo do atalho. A própria pasta vale (`mkdir -p`). */
-const gravaNaArea = (p, areas) => { if (areas.some((a) => resolve(p) === resolve(a))) return true; try { if (lstatSync(p).isSymbolicLink()) return false; } catch { /* ainda não existe */ } return naArea(p, areas); };
 
-/** O comando grava, e tudo o que grava cai no rascunho? `escreve(parte)`: a parte grava em arquivo (policy.mjs). */
+/**
+ * O comando grava, e tudo o que grava cai no rascunho? `escreve(parte)`: a parte grava em arquivo (policy.mjs). Com o destino numa pasta que
+ * ainda não existe, o comando inteiro tem que ser entendido: um `tar x` antes poderia criar ali um atalho para fora.
+ */
 export function gravaSoNoRascunho(cmd, ctx, escreve) {
-  const areas = areasDe(ctx);
-  const partes = areas.length ? partesDoAgente(cmd).filter(escreve) : [];
-  return partes.length > 0 && partes.every((p) => !gravaNaPastaPorShell(p, (x) => !gravaNaArea(x, areas)));
+  const areas = areasDe(ctx); let futuro = false;
+  const fora = (p) => {
+    if (areas.some((a) => resolve(p) === resolve(a))) return false; // `mkdir -p` da própria pasta
+    try { if (lstatSync(p).isSymbolicLink()) return true; } catch { /* ainda não existe */ } // gravaria no alvo do atalho
+    const onde = naArea(p, areas);
+    if (onde === 'futuro') futuro = true;
+    return !onde;
+  };
+  const todas = areas.length ? partesDoAgente(cmd) : []; const gravam = todas.filter(escreve);
+  if (!gravam.length || gravam.some((p) => gravaNaPastaPorShell(p, fora))) return false;
+  return !futuro || !todas.some((p) => gravaNaPastaPorShell(p, fora));
 }
 
 const PALAVRA = String.raw`(?:"[^"$\x60\\*?]*"(?:\*[\w.-]*)?|'[^'*?]*'|[^\s"'$\x60\\*?;&|<>(){}\[\]~!#^=]+(?:\*[\w.-]*)?)`;
@@ -74,26 +90,37 @@ const UM_CD = new RegExp(String.raw`^cd\s+(${PALAVRA})\s*&&\s*`);
 const UM_RM = new RegExp(String.raw`^(?:rm(?:\s+-[rRfvd]+|\s+--)*|rmdir)((?:\s+${PALAVRA})+)\s*$`);
 const palavras = (s) => (s.match(new RegExp(PALAVRA, 'g')) || []).map((x) => x.replace(/["']/g, ''));
 
-/** A parte só apaga coisa do rascunho? Caminho por extenso, ou relativo depois de um `cd` para dentro dele. */
-function apagaSoRascunho(parte, areas) {
+/**
+ * A parte só apaga coisa do rascunho? Caminho por extenso, ou relativo depois de um `cd` para dentro dele.
+ * `certo`: do começo do comando até aqui só há `&&`. Em `cd X; rm -r a` o cd pode falhar (a pasta sumiu, é um arquivo), e o rm rodaria na
+ * pasta do código. `intacto`: nada antes dela no comando pôs coisa nova nas pastas conferidas.
+ */
+function apagaSoRascunho(parte, areas, { certo, intacto }) {
   let texto = parte.trim(); let base = null;
   for (let m; (m = UM_CD.exec(texto)); texto = texto.slice(m[0].length)) {
     const [p] = palavras(m[1]);
-    if (!isAbsolute(p) && !base) base = null; else base = resolve(base || '/', p);
+    base = isAbsolute(p) ? resolve(p) : base && resolve(base, p);
   }
   const m = UM_RM.exec(texto);
   if (!m) return false;
-  // `cd X; rm -r a`: se a pasta não existir, o rm roda na anterior.
-  if (base && !existsSync(base)) return false;
   return palavras(m[1]).every((p) => {
-    if (p.startsWith('-') || /(^|[\\/])\.\.?([\\/]|$)/.test(p.replace(/^\.[\\/]/, '')) || /\*.*[\\/]/.test(p) || /[\\/]$/.test(p) || (!isAbsolute(p) && !base)) return false;
-    return naArea(resolve(base || '/', p.replace(/\*.*$/, 'x')), areas);
+    if (p.startsWith('-') || /(^|[\\/])\.\.?([\\/]|$)/.test(p.replace(/^\.[\\/]/, '')) || /\*.*[\\/]/.test(p) || /[\\/]$/.test(p)) return false;
+    if (!isAbsolute(p) && !(base && certo)) return false;
+    const onde = naArea(resolve(base || '/', p.replace(/\*.*$/, 'x')), areas);
+    return onde === 'direto' || (onde === 'fundo' && intacto);
   });
 }
 
 /** O comando sem os `rm` que só apagam o rascunho do agente, para a regra que barra apagar. Comando que não se divide em partes volta como veio. */
 export function semApagarRascunho(cmd, ctx) {
   if (!/\brm(?:dir)?\s/.test(cmd)) return cmd;
-  const areas = areasDe(ctx); const partes = areas.length ? partesDoAgente(cmd) : [];
-  return partes.some((p) => apagaSoRascunho(p, areas)) ? partes.filter((p) => !apagaSoRascunho(p, areas)).join('\n') : cmd;
+  const areas = areasDe(ctx); const antes = []; const partes = areas.length ? partesDoAgente(cmd, { antes }) : [];
+  let certo = true; let intacto = true;
+  const ficam = partes.filter((p, n) => {
+    certo &&= antes[n] === (n ? '&&' : '');
+    const apaga = apagaSoRascunho(p, areas, { certo, intacto });
+    intacto &&= apaga || soLeituras(p);
+    return !apaga;
+  });
+  return ficam.length < partes.length ? ficam.join('\n') : cmd;
 }

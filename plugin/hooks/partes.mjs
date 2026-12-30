@@ -57,6 +57,7 @@ const ABRE = new Set(['if', 'then', 'elif', 'else', 'while', 'until', 'do', '!',
 /**
  * As partes de `comando`, cada uma com os `cd` que vieram antes dela, ou `[comando]` quando não se divide.
  * O cano fica dentro da parte: o que ele leva de um comando ao outro é julgado junto.
+ * `opcoes.antes`: lista que recebe, para cada parte, o separador que vem antes dela no comando ('' na primeira). Vazia se não se divide.
  */
 export function emPartes(comando, opcoes = {}) {
   const cru = String(comando || ''); const inteiro = [cru];
@@ -85,9 +86,9 @@ export function emPartes(comando, opcoes = {}) {
       // `a && cd x; b`, `cd x & b`, `if a; then cd x; fi`: pode não ter trocado de pasta. Depois de outro cd, o `&&` é certo.
       const antes = i ? cru.slice(...cortes[i - 1]) : ';'; const depois = i < cortes.length ? cru.slice(...cortes[i]) : ';';
       if (bloco || antes === '||' || (antes === '&&' && !veioDeCd) || depois === '&' || etapas.length > 1 || resto.length || !pasta || /^-|[<>]/.test(pasta)) return inteiro;
-      pastas += `${texto} && `; saida.push(pastas.slice(0, -4)); veioDeCd = true; continue;
+      pastas += `${texto} && `; saida.push(pastas.slice(0, -4)); opcoes.antes?.push(i ? antes : ''); veioDeCd = true; continue;
     }
-    saida.push(pastas + texto); veioDeCd = false;
+    saida.push(pastas + texto); opcoes.antes?.push(i ? cru.slice(...cortes[i - 1]) : ''); veioDeCd = false;
   }
   return saida.length ? saida : inteiro;
 }

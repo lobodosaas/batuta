@@ -24,7 +24,7 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões: 
 - **O revisor guarda saída no rascunho.** `git diff > arquivo` era barrado porque ele só lê. No código e fora do rascunho, continua sem gravar.
 - **O testador roda o aceite e anota o resultado no mesmo comando.** Parênteses, `nohup`, `nice`, `--outputFile` e `echo $? >> log` faziam a trava achar que ele mexia nos testes.
 - **Ler o plano junto com outros arquivos passa também em laço `for`, com `sed` ou com `{a,b}`.** Gravar nele segue só pelo hub.
-- **Duas saídas que gravavam sem a trava ver foram fechadas.** `git diff --output=` no plano e `jest --outputFile=` dentro da pasta do aceite.
+- **Três comandos que passavam pela trava sem ela ver foram fechados.** `find … -delete`, `git diff --output=` no plano e `jest --outputFile=` dentro da pasta do aceite.
 - **Ferramenta que falha no Claude Code agora fica registrada.** Ele avisa a falha num evento próprio, que o hub não escutava: nenhuma aparecia no card nem no histórico. Vale para o time e para o orquestrador.
 - **O registro guarda por que a ferramenta falhou.** No OpenCode ficava só o nome (`read`, `edit`), sem o motivo nem o arquivo. A recusa da trava também passa a guardar o motivo, quando há um.
 - **O `adopt` não escolhe mais o gerenciador de pacotes por um lockfile velho.** Com `bun.lock` e `package-lock.json` no projeto, vale o que mudou por último no git. Pelo antigo, o preparo do worktree falhava na primeira demanda.

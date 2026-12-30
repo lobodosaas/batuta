@@ -86,7 +86,7 @@ test('reviewer: guarda saída no rascunho; no código e fora dele continua sem g
     `mkdir -p ${R}/s && (npx expo lint; echo LINT $?; CI=1 npx jest 2>&1 | tail -60) 2>&1 | tail -80; ls ${wt.replace(/ /g, '\\ ')}/src`);
   barra('reviewer',
     'git diff > src/x.diff', `echo x > ${R}/../x`, `echo x > "${wt}/src/a.js"`, `tee ${R}/a.log src/a.js < x`, `cp ${R}/a.js src/a.js`, `S=${R}; S=src; echo x > $S/a`,
-    `echo x > ${R}/a; echo x > src/a`, `git diff --output=src/a > ${R}/a`, `git grep --op=sh x > ${R}/a`, `git -c core.pager=x log > ${R}/a`, `for x in $(touch src/a); do echo; done > ${R}/a`, `LD_PRELOAD=x cat a > ${R}/a`, `cd "${wt}" && (echo x > src/a.js) > ${R}/a`, `for f in src/*; do echo x > $f; done > ${R}/a`, 'mkdir -p src/novo', `npx eslint --fix src > ${R}/a`, `npx eslint -o src/a src > ${R}/a`, `NODE_OPTIONS=x npx jest > ${R}/a`, `export TMPDIR=src; echo x > ${R}/a`, `sed -i s/a/b/ src/a.js > ${R}/a`);
+    `echo x > ${R}/a; echo x > src/a`, `git diff --output=src/a > ${R}/a`, `git grep --op=sh x > ${R}/a`, `git -c core.pager=x log > ${R}/a`, `git diff {--output,src/a} HEAD > ${R}/a`, `find {-delete,src} > ${R}/a`, `find * > ${R}/a`, `sort {-o,src/a} x > ${R}/a`, `printf {-v,PATH} x > ${R}/a`,`for x in $(touch src/a); do echo; done > ${R}/a`, `LD_PRELOAD=x cat a > ${R}/a`, `cd "${wt}" && (echo x > src/a.js) > ${R}/a`, `for f in src/*; do echo x > $f; done > ${R}/a`, 'mkdir -p src/novo', `npx eslint --fix src > ${R}/a`, `npx eslint -o src/a src > ${R}/a`, `NODE_OPTIONS=x npx jest > ${R}/a`, `export TMPDIR=src; echo x > ${R}/a`, `sed -i s/a/b/ src/a.js > ${R}/a`);
 });
 
 // ---------------------------------------------------------------- 2. apagar o próprio rascunho
@@ -94,9 +94,20 @@ test('apagar: só o que está dentro do próprio rascunho ou da tmp do run', () 
   mkdirSync(join(R, 'cd'), { recursive: true });
   libera('qualidade', `rm -r ${R}/mut`, `rm -rf "${T}/prova" "${T}/outra"; git status --short`, `cd "${T}" && rm -r prova ./a.js; ls`, `rm "${T}/"*.txt`, `rm -rf ${R}/mut/*`, `rm -f ${R}/a.log && ls ${R}`, `rmdir ${R}/mut`);
   for (const papel of ['dev', 'qualidade', 'tester', 'reviewer']) {
-    barra(papel, 'rm -r src', 'rm -rf /', `rm -r ${R}`, `rm -r "${T}"`, `rm -r ${R}/../x`, `rm -r ${R}/a src`, `rm -r ${R}/a; rm -r src`, `cd ${R} && rm -r ../..`, `cd ${R}/nao-existe; rm -r src`, `rm -r $X/a`, `X=/; rm -r ${R}/$X`,
+    barra(papel, 'rm -r src', 'find src -name a.js -delete', 'find . -type f -delete | head', 'rm -rf /', `rm -r ${R}`, `rm -r "${T}"`, `rm -r ${R}/../x`, `rm -r ${R}/a src`, `rm -r ${R}/a; rm -r src`, `cd ${R} && rm -r ../..`, `cd ${R}/nao-existe; rm -r src`, `rm -r $X/a`, `X=/; rm -r ${R}/$X`,
       `rm -r tests/aceite/ref`, 'rm -r prova', `find ${R} -delete; rm -r src`, `rm -r ${R}/a | sh`, `rm -r ${R}/a & git push`, `bash -c "rm -r ${R}/a"`, `rm -r ${R}/{a,/etc}`, `rm -r ${R}/*/../../x`, `rm -r ${R}*`, `rm -r "${repo}/specs"`);
   }
+});
+
+test('apagar: o que o comando faz antes não troca a pasta debaixo do rm', () => {
+  mkdirSync(join(R, 'mut', 'a'), { recursive: true }); writeFileSync(join(R, 'arq'), 'x');
+  libera('qualidade', `cd ${R} && ls && rm -r mut`, `cd ${R}/mut && rm -r a`, `ls ${R}; rm -r ${R}/mut/a`, `cp -r src ${R}/copia && rm -r ${R}/copia`);
+  barra('qualidade',
+    // o cd pode falhar, e o rm rodaria na pasta do código
+    `rm -r ${R}/mut; cd ${R}/mut; rm -r src`, `cd ${R}/arq; rm -r src`, `cd ${R}; rm -r src`, `cd ${R} && ls; rm -r src`, `cd ${R}\nrm -r src`, `cd ${R} || rm -r src`, `cd ${R} & rm -r src`, `cd nada && rm -r src`,
+    // node_modules costuma ser atalho para o do projeto: copiado para o rascunho, continua sendo
+    `cp -a node_modules ${R}/nm; rm -r ${R}/nm/react`, `rm -r ${R}/mut; cp -a node_modules ${R}/mut; rm -r ${R}/mut/a`, `tar xf a.tar -C ${R}; rm -r ${R}/novo/a`);
+  barra('reviewer', `git archive HEAD | tar x -C ${R}; echo x > ${R}/novo/atalho/a.js`);
 });
 
 test('apagar: atalho dentro do rascunho não leva para fora', { skip: process.platform === 'win32' }, () => {
@@ -142,7 +153,7 @@ test('plano: ler junto com outros arquivos passa, em laço também', () => {
 test('plano: gravar, por qualquer desses caminhos, continua barrado', () => {
   for (const papel of ['arquiteto', 'document', 'dev']) barra(papel,
     `echo x > ${PLANO}`, `for f in ${PLANO}; do echo x > "$f"; done`, `for f in docs/planos/loja/*; do rm "$f"; done`, `for f in a; do cat x; done > ${PLANO}`, `sed -i 's/a/b/' ${PLANO}`, `sed 's/a/b/w ${PLANO}' x`, `sed -n 'w ${PLANO}' x`, `sed '1e touch x' ${PLANO}`, `sed -f x ${PLANO}`,
-    `sort -o ${PLANO} x`, `find docs/planos -delete`, `find docs/planos -exec touch {} +`, `git show HEAD:a > ${PLANO}`, `git diff --output=${PLANO}`, `(cat x) > ${PLANO}`, `cat ${PLANO} | tee ${PLANO}.bak`, `for f in a; do node x.js ${PLANO}; done`, `cp x ${PLANO}`,
+    `sort -o ${PLANO} x`, `sort {-o,${PLANO}} x`, `find docs/planos {-delete,-print}`, `find docs/planos -delete`, `find docs/planos -exec touch {} +`, `git show HEAD:a > ${PLANO}`, `git diff --output=${PLANO}`, `(cat x) > ${PLANO}`, `cat ${PLANO} | tee ${PLANO}.bak`, `for f in a; do node x.js ${PLANO}; done`, `cp x ${PLANO}`,
     `cat ${PLANO}; node plugin/hub/agy-hub.mjs approve loja`, `for c in approve; do node agy-hub.mjs $c loja; done`, `python3 -c "open('${PLANO}','w')"`);
 });
 

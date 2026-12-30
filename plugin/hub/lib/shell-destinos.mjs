@@ -81,7 +81,7 @@ function ler(cmd, vars, aoFechar) {
       const c = cmd[i];
       if (/[\s;|&<>]/.test(c) || (c === ')' && grupo)) break;
       const chaves = c === '{' && /^\{[\w./-]*(?:,[\w./-]*)+\}/.exec(cmd.slice(i)); // {a,b}: vira mais de uma palavra
-      if (chaves) { letra(chaves[0]); p.curinga = true; i += chaves[0].length; continue; }
+      if (chaves) { letra(chaves[0]); p.curinga = true; p.chaves = true; i += chaves[0].length; continue; }
       if (/[`(){}]/.test(c) || (c === '#' && i === inicio)) duvida(); // substituição, bloco, comentário
       if (c === '\\') { if (/[ ()!]/.test(cmd[i + 1] || '')) letra(cmd[i + 1]); else if (cmd[i + 1] !== '\n') duvida(); i += 2; continue; }
       if (c === "'") {
@@ -201,9 +201,11 @@ export function gravaNaPastaPorShell(cmd, naPasta, { soLeitores = false, codigoL
     const opcoes = args.filter((a) => a.texto.startsWith('-')).map((a) => a.texto);
     const outros = args.filter((a) => !a.texto.startsWith('-'));
     if (SO_LEEM.has(nome)) {
-      if (nome === 'printf' && (opcoes.length || args[0]?.incerta)) duvida(); // printf -v muda variável
+      if (nome === 'printf' && (opcoes.length || args[0]?.incerta || args[0]?.curinga)) duvida(); // printf -v muda variável
       return;
     }
+    // Daqui em diante uma opção pode gravar, e o shell pode montar uma: `{-delete,src}`, ou `*` com um arquivo chamado `-delete` na pasta.
+    if (args.some((a) => a.chaves || (a.curinga && !/^[\w./]/.test(a.texto)))) duvida();
     if (nome === 'git') {
       const [sub, ...resto] = t(1) === '-C' ? args.slice(2) : args;
       if (!GIT_LE.has(sub?.texto) || resto.some((a) => GIT_ABRE.test(a.texto) || (a.incerta && !/^[\w./]/.test(a.texto)))) duvida();
@@ -211,7 +213,7 @@ export function gravaNaPastaPorShell(cmd, naPasta, { soLeitores = false, codigoL
     }
     if (args.some((a) => a.incerta)) duvida();
     if (nome === 'adb' && t(1) === 'devices' && args.length === 1) return; // como semCelular devolve qualquer `adb`
-    if (nome === 'find') { if (args.some((a) => FIND_AGE.test(a.texto) || (a.curinga && a.texto.startsWith('-')))) duvida(); return; }
+    if (nome === 'find') { if (args.some((a) => FIND_AGE.test(a.texto))) duvida(); return; }
     if (nome === 'sort') { if (args.some((a) => /^(?:-[a-zA-Z]*[oTS]|--[otc])/.test(a.texto))) duvida(); return; }
     if (nome === 'sed') {
       if (!opcoes.every((o) => /^-[nEr]+$/.test(o)) || !sedSoMostra(outros[0]?.texto || '')) duvida();

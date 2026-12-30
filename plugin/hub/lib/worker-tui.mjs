@@ -92,17 +92,20 @@ export function comandosPendentes(passos) {
   return r.tool_calls.map((c, i) => ({ passo: r.step_index + 1 + i, cmd: c?.name === 'run_command' ? String(valorDoArg(c.args?.CommandLine)) : null })).filter((c) => !feitos.has(c.passo));
 }
 const MENU_DE_COMANDO = /1\.\s*Yes, run command/i;
-/** Rodapé do agy livre, com e sem a status line. */
-const RODAPE_LIVRE = /for shortcuts|Context: \d+% \| Model:/i;
+/** Rodapé do agy livre: sempre no começo da linha. A status line não serve, porque não diz se há pergunta aberta. */
+const RODAPE_LIVRE = /^[ \t]*\? for shortcuts/gm;
 /**
- * Há pergunta do agy aberta na tela? A tela é o fluxo do terminal, e a pergunta já respondida continua nela. A prova de que
- * fechou é o rodapé livre desenhado depois dela: com a pergunta aberta, o rodapé é "esc to cancel". Sem essa prova, conta
- * como aberta: na dúvida ninguém dá Enter, porque ele aprovaria.
+ * A última pergunta do agy que está na tela, ou null. A tela é o fluxo do terminal, e a pergunta já respondida continua nela.
+ *   respondida: o rodapé livre foi desenhado depois dela.
+ *   livre: e ele é o último rodapé, sem "esc to cancel" depois. Só isto autoriza um Enter: na dúvida ele aprovaria a pergunta.
  */
 export function perguntaNaTela(tela, res = [PERGUNTA, MENU_DE_COMANDO]) {
-  const t = String(tela || '');
-  const ultima = Math.max(...res.flatMap((re) => [-1, ...[...t.matchAll(new RegExp(re.source, 'gi'))].map((m) => m.index)]));
-  return ultima >= 0 && !RODAPE_LIVRE.test(t.slice(ultima));
+  const t = String(tela || '').replace(/\r/g, '\n');
+  const ultima = (re, de = 0) => Math.max(-1, ...[...t.matchAll(re)].map((m) => m.index).filter((i) => i >= de));
+  const em = Math.max(...res.map((re) => ultima(new RegExp(re.source, 'gi'))));
+  if (em < 0) return null;
+  const livre = ultima(RODAPE_LIVRE, em);
+  return { respondida: livre >= 0, livre: livre > ultima(/esc to (?:cancel|interrupt)/gi, em) };
 }
 /** Endereço da pergunta "Allow access to this URL?" (agy 1.6.5), se ela é a última da tela: está na linha acima dela. */
 export function enderecoPedido(tela) {
@@ -498,7 +501,9 @@ async function rodarSessaoTui(o, estudio, info) {
     if (harness) return false;
     if (passoPedido() !== null) return true;
     const t = await tela();
-    return t.vivo === null || (t.vivo && perguntaNaTela((t.tela || '').slice(-3000)));
+    if (t.vivo === null) return true;
+    const p = t.vivo ? perguntaNaTela((t.tela || '').slice(-3000)) : null;
+    return !!p && !(p.livre && !comandosPendentes(transcript()).length);
   };
   /** Depois do Esc: espera a tela mostrar que o pedido fechou, para a explicação da recusa poder entrar. */
   const esperarFechar = async () => { for (let i = 0; i < 10 && await pedidoAberto(); i++) await dormir(500); };
@@ -661,7 +666,7 @@ async function rodarSessaoTui(o, estudio, info) {
       continue;
     }
 
-    if (harness ? RE.pergunta.test(texto.slice(-1500)) : perguntaNaTela(texto.slice(-3000), [PERGUNTA])) {
+    if (harness ? RE.pergunta.test(texto.slice(-1500)) : perguntaNaTela(texto.slice(-3000), [PERGUNTA])?.respondida === false) {
       // O agy perguntou algo fora das listas: aparece no card para o dono responder; só cutuca se travar.
       if (Date.now() - ultimaMudanca > 60000 && !sessao.perguntaAvisada) { sessao.perguntaAvisada = true; anexarJsonl(eventos, { tipo: 'cutucada', motivo: `o ${INFO_MOTORES[motor]?.rotulo || motor} está esperando uma resposta no terminal (permissão)` }); await alertar(runDir, 'pergunta', texto.slice(-1500).replace(/\x1b\[[0-9;?]*[a-zA-Z]/g, '').split('\n').map((l) => l.trim()).filter(Boolean).slice(-6).join(' | ')); }
       continue;

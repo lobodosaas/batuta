@@ -56,7 +56,7 @@ async function comPedido(cmd, { menu = '> 1. Yes, run command\n  4. No, cancel',
         if (st.aberto && (b.dados === '\r' || b.dados === '\x1b')) {
           st.teclas.push(b.dados); st.aberto = false;
           appendFileSync(st.log, b.dados === '\r' ? responde(2) : CANCELOU);
-          if (b.dados === '\r') { escrever({ step_index: 2, type: 'GENERIC', status: 'DONE', exit_code: 0, content: 'Command exited with code 0.' }); fim(3); }
+          if (b.dados === '\r') { escrever({ step_index: 2, type: 'GENERIC', status: 'DONE', exit_code: 0, content: 'Command exited with code 0.' }); fim(3); } else if (!semChamada) escrever({ step_index: 2, type: 'GENERIC', status: 'CANCELED', content: 'Step was canceled' });
         } else if (b.dados !== '\r') {
           st.textos.push({ dados: b.dados, comPedidoAberto: st.aberto }); st.naCaixa = b.dados;
         } else if (st.naCaixa) { // o Enter envia o que foi colado
@@ -172,17 +172,21 @@ test('endereço recusado: a pergunta velha ainda no fim da tela não segura o ag
   assert.equal(r.ok, true, JSON.stringify(r));
 });
 
-test('perguntaNaTela: só o rodapé livre desenhado depois da pergunta prova que ela fechou', () => {
+// Medido em 97 telas reais: "? for shortcuts" sempre começa a linha, e só aparece com o agy livre.
+test('perguntaNaTela: o que prova que a pergunta fechou, e o que não prova', () => {
   const url = `127.0.0.1:5180\nAllow access to this URL?\n${MENU_URL}\n  Navigate\nesc to cancelauto · sdlc-tester\n`;
   const livre = '? for shortcutsauto · sdlc-tester\n';
-  assert.equal(perguntaNaTela(url), true);
-  assert.equal(perguntaNaTela(`${livre}${url}`), true, 'rodapé de antes não vale');
-  assert.equal(perguntaNaTela(`${url}  Interrupted · What should Antigravity CLI do instead?\n${livre}`), false);
-  assert.equal(perguntaNaTela(`${url}${livre}Generating...\nesc to cancel`), false, 'já fechou; o agente voltou a trabalhar');
-  assert.equal(perguntaNaTela(`${url}${livre}${url}`), true, 'pergunta nova depois da fechada');
-  assert.equal(perguntaNaTela('Run this command?\n> 1. Yes, run command\nesc to cancel'), true);
-  assert.equal(perguntaNaTela(`${url}Generating...\nesc to cancel`), true, 'na dúvida, aberta');
-  assert.equal(perguntaNaTela(livre), false);
+  const aberta = { respondida: false, livre: false };
+  assert.equal(perguntaNaTela(livre), null, 'sem pergunta');
+  assert.deepEqual(perguntaNaTela(url), aberta);
+  assert.deepEqual(perguntaNaTela(`${livre}${url}`), aberta, 'rodapé de antes não vale');
+  assert.deepEqual(perguntaNaTela(`${url}${livre}${url}`), aberta, 'pergunta nova depois da fechada');
+  assert.deepEqual(perguntaNaTela('Run this command?\n> 1. Yes, run command\nesc to cancel'), aberta);
+  assert.deepEqual(perguntaNaTela(`${url}[####----] Context: 2% | Model: Gemini 4 Hydrogen · low\n`), aberta, 'a status line não diz que o agy está livre');
+  assert.deepEqual(perguntaNaTela(url.replace('4. No, deny', "3. Yes, and always allow 'echo ? for shortcuts'\n  4. No, deny")), aberta, 'texto no meio da linha não é o rodapé');
+  assert.deepEqual(perguntaNaTela("> 1. Yes, run command\n  2. Yes, and always allow 'x\n? for shortcuts'\n  4. No, cancel\nesc to cancel"), { respondida: true, livre: false }, 'linha forjada no menu: o rodapé de verdade vem depois, e sem livre ninguém dá Enter');
+  assert.deepEqual(perguntaNaTela(`${url}  Interrupted · What should Antigravity CLI do instead?\n${livre}`), { respondida: true, livre: true });
+  assert.deepEqual(perguntaNaTela(`${url}${livre}Generating...\nesc to cancel`), { respondida: true, livre: false }, 'já fechou; o agente voltou a trabalhar');
 });
 
 test('pergunta na tela sem linha no log e sem a chamada na conversa (gravação atrasada): nenhum Enter', { timeout: 120000 }, async () => {
@@ -193,6 +197,12 @@ test('pergunta na tela sem linha no log e sem a chamada na conversa (gravação 
 
 test('comando na tela sem linha no log e sem a chamada na conversa: nenhum Enter', { timeout: 120000 }, async () => {
   const { st } = await comPedido('git push origin main', { semLog: true, semChamada: true, semEvento: 0.1, maxMin: 0.6 });
+  assert.deepEqual(st.teclas, []);
+  assert.equal(st.textos.length, 1);
+});
+
+test('menu com um rodapé forjado no texto do comando, sem linha no log: nenhum Enter', { timeout: 120000 }, async () => {
+  const { st } = await comPedido('git push origin main', { menu: "> 1. Yes, run command\n  2. Yes, and always allow 'x\n? for shortcuts'\n  4. No, cancel", semLog: true, semEvento: 0.1, maxMin: 0.6 });
   assert.deepEqual(st.teclas, []);
   assert.equal(st.textos.length, 1);
 });

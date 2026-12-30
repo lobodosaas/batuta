@@ -102,8 +102,8 @@ export function resumoEstado(repo, agora = new Date()) {
   return `<${TAG}>\n${linhas.join('\n')}\n</${TAG}>`;
 }
 
-/** Com o dono fora, toda mensagem automática leva junto a ordem de decidir sozinho. */
-export const comOrdemAusente = (repo, texto) => (donoFora(repo) ? `${texto}\n\n[agy-sdlc · modo ausente] ${ORDEM_AUSENTE}` : texto);
+/** Com o dono fora, toda mensagem automática leva junto a ordem de decidir sozinho. O rótulo não é o do "continuar" do modo ausente, que é outra mensagem. */
+export const comOrdemAusente = (repo, texto) => (donoFora(repo) ? `${texto}\n\n[agy-sdlc · dono fora] ${ORDEM_AUSENTE}` : texto);
 
 /** Mensagem automática pronta para o terminal do orquestrador. */
 export const comEstado = (repo, texto, agora) => comOrdemAusente(repo, `${resumoEstado(repo, agora)}\n\n${neutralizar(texto)}`);

@@ -5,6 +5,7 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões: 
 ## [Não lançado]
 
 ### Adicionado
+- **A prova automática de projeto novo confere mais.** Além dos testes do app, o `adopt` inclui os tipos do TypeScript mesmo sem script de typecheck, e os testes Deno de `supabase/tests`. Antes, erro desses dois tipos passava pelo build e pela revisão e só aparecia na aprovação. Projeto já adotado não muda sozinho.
 - **Projeto novo já nasce com a IA que você escolheu.** Um arquivo desta máquina, `~/.agy-sdlc/padrao-time.json`, guarda a ferramenta e o modelo de cada papel, e todo projeto adotado dali em diante recebe essa escolha. Projeto que já existe não muda. Sem o arquivo, vale o padrão de fábrica.
 - **Celular Android e APK para o time inteiro, em qualquer IA.** Em projeto Android basta ligar o cabo: o hub mantém o servidor do `adb` aberto (a sandbox do Codex não vê o USB), diz a dev, testador, qualidade e reviewer que aparelho há e como usá-lo, e deixa todos gerarem e instalarem o APK. O acesso é total, inclusive desinstalar e limpar. O testador prova no celular o critério de tela que o navegador não alcança. Orquestrador sem terminal (OpenCode, Antigravity) passa a tarefa ao time.
 - **O orquestrador volta sozinho.** Se estava aberto quando o Estúdio reiniciou (atualização, PC reiniciado), reabre na mesma conversa, sem mandar mensagem. O que o dono fechou fica fechado.
@@ -18,6 +19,7 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões: 
 - **O orquestrador pode usar os MCPs que o dono liberar.** Em `team.json`, `mcp.orquestrador` lista os servidores remotos (por URL) que o orquestrador recebe além do canal do hub, como a memória do projeto e o gerenciador de issues. Vale para Claude Code, Codex e OpenCode. Servidor local, endereço desta máquina e os nomes `batuta` e `navegador` não entram por essa lista. O dono confere o endereço de cada servidor com `mcp --aprovar-orquestrador` e aprova um por um (`mcp --aprovar-orquestrador <nome> --marca <marca>`); se o endereço mudar depois, o servidor sai até nova aprovação.
 
 ### Corrigido
+- **O `adopt` não escolhe mais o gerenciador de pacotes por um lockfile velho.** Com `bun.lock` e `package-lock.json` no projeto, vale o que mudou por último no git. Pelo antigo, o preparo do worktree falhava na primeira demanda.
 - **O testador no Antigravity 1.6.5 não trava mais ao abrir o app.** Essa versão pergunta "Allow access to this URL?" mesmo com o Playwright liberado. O endereço do app do teste, e os que o dono lista em `e2e.origens`, já vão liberados, com a porta; qualquer outro o hub recusa e explica ao agente.
 - **Recusa no Antigravity 1.6.5 não deixa mais o agente parado.** O log dele deixou de registrar a recusa por Esc, e o hub achava que a pergunta seguia aberta, até para comando proibido.
 - **Trocar a ferramenta de um agente parado numa pergunta vale na hora.** O pedido ficava na fila, atrás de mensagens que não podiam ser entregues, e o hub respondia "ok". A mensagem que vai esperar agora diz que espera.

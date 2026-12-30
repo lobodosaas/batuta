@@ -47,11 +47,17 @@ const SEGREDO_NO_COMANDO = new RegExp([
 ].join('|'), 'i');
 
 const APAGAR = /(^|[\s;&|(`'"])(rm|rmdir|unlink|shred|rimraf|trash)(\.exe|\.cmd)?\s/i;
+// `find … -delete`, lido como o programa recebe: sem aspas nem barra (`-de""lete`), com o separador entre aspas virando espaço (`-name 'a;b'`)
+// e com a opção montada por chaves (`{-delete,-print}`). Tem a forma de um regex para entrar na lista.
+const FIND_APAGA = {
+  source: 'find -delete',
+  test: (t) => /\bfind\b[^;&|\n]*[\s{,]-delete\b/i.test(String(t).replace(/"[^"]*"|'[^']*'/g, (m) => m.slice(1, -1).replace(/[;&|\n]/g, ' ')).replace(/\\([\s\S])/g, (_m, c) => (/[;&|\n]/.test(c) ? ' ' : c))),
+};
 const NEGAR_COMANDO = [
   new RegExp(String.raw`\bgit(\.exe)?` + GIT_OPCOES + String.raw`\s+(` + GIT_PROIBIDO + String.raw`)\b`, 'i'),
   /\bgh\s+/i,
   APAGAR,
-  /\bfind\b(?:\\[\s\S]|"[^"]*"|'[^']*'|[^;&|\n\\"'])*\s["']?-delete\b/i, // o separador entre aspas (`-name 'a;b'`) não separa
+  FIND_APAGA,
   /\b(rmdir|rd)\s+\/s/i,
   /(^|[\s;&|(])(del|erase)\s/i,
   /\b(Remove-Item|Clear-Content)\b/i,

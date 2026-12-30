@@ -43,7 +43,7 @@ function procurar(comando, ctx) {
     if (daTemp) {
       // Arquivo solto na pasta temporária (log do próprio agente) passa. A pasta dos rascunhos não, nem levar uma pasta inteira (`grep -r x /tmp`).
       if (abs.slice(resolve(daTemp).length + 1).includes('/') || abs === resolve(raizRascunho())) return abs;
-      return varre && ehPasta(abs) ? abs : null;
+      return varre && (/[*?[{]/.test(p) || ehPasta(abs)) ? abs : null; // `/tmp/batuta-*`: o curinga pode ser uma pasta
     }
     return dentro(abs, casa) || (varre && dentro(casa, abs)) ? abs : null;
   };
@@ -85,12 +85,16 @@ function procurar(comando, ctx) {
     const varre = VARREM.has(nome) || (nome === 'find' && resto.includes('-exec')) || (/^[ef]?grep$/.test(nome) && resto.some((w) => /^-[a-zA-Z]*[rR]/.test(w) || w === '--recursive'));
     // `rg --files` e `-e padrão` não têm o padrão solto: todo argumento é caminho.
     let pulou = !COM_PADRAO.has(nome) || resto.some((w) => w === '--files' || /^-[a-zA-Z]*[ef]$/.test(w) || /^--(?:regexp|file|expression)\b/.test(w));
+    let citou = false;
     for (const w of resto) {
       if (w.startsWith('-')) { const v = /^--[\w-]+=(.+)$/.exec(w)?.[1]; const f = v && fora(v, varre); if (f) return f; continue; }
       if (!pulou) { pulou = true; continue; }
+      citou = true;
       const f = fora(w, varre);
       if (f) return f;
     }
+    // `cd /tmp && rg senha`: sem caminho, varre a pasta atual.
+    if (varre && !citou && !livre(base)) { const f = fora('.', true); if (f) return f; }
   }
   return null;
 }

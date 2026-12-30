@@ -6,6 +6,7 @@ import { existsSync, lstatSync, mkdirSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { gravaNaPastaPorShell, soLeituras } from './shell-destinos.mjs';
+import { casaLiteral } from './shell-literal.mjs';
 import { partesDoAgente } from './shell-texto.mjs';
 import { dentro } from './util.mjs';
 
@@ -70,10 +71,12 @@ function naArea(p, areas) {
 
 /**
  * O comando grava, e tudo o que grava cai no rascunho? `escreve(parte)`: a parte grava em arquivo (policy.mjs). O que vem antes de uma gravação
- * tem que ser entendido por inteiro: um `tar x` poderia criar no rascunho um atalho para fora, e a gravação passaria por ele.
+ * tem que ser entendido por inteiro: um `tar x` poderia criar no rascunho um atalho para fora, e a gravação passaria por ele. Com laço ou `&`
+ * não há antes e depois: tudo tem que ser entendido.
  */
 export function gravaSoNoRascunho(cmd, ctx, escreve) {
   const areas = areasDe(ctx); let intacto = true; let gravou = false;
+  const semOrdem = casaLiteral(/\b(?:while|until|for|repeat)\b|(?<![&<>|])&(?![&>])/, String(cmd));
   const fora = (p) => {
     if (areas.some((a) => resolve(p) === resolve(a))) return false; // `mkdir -p` da própria pasta
     try { if (lstatSync(p).isSymbolicLink()) return true; } catch { /* ainda não existe */ } // gravaria no alvo do atalho
@@ -83,7 +86,7 @@ export function gravaSoNoRascunho(cmd, ctx, escreve) {
     const suspeita = gravaNaPastaPorShell(p, fora);
     if (escreve(p)) { if (suspeita || !intacto) return false; gravou = true; } else intacto &&= !suspeita || apagaSoRascunho(p, areas, { certo: false, intacto });
   }
-  return gravou;
+  return gravou && (intacto || !semOrdem);
 }
 
 const PALAVRA = String.raw`(?:"[^"$\x60\\*?]*"(?:\*[\w.-]*)?|'[^'*?]*'|[^\s"'$\x60\\*?;&|<>(){}\[\]~!#^=]+(?:\*[\w.-]*)?)`;
@@ -122,7 +125,7 @@ export function semApagarRascunho(cmd, ctx) {
     certo &&= antes[n] === (n ? '&&' : '');
     const apaga = apagaSoRascunho(p, areas, { certo, intacto, moveu });
     intacto &&= apaga || soLeituras(p);
-    moveu ||= !apaga && /\b(?:mv|rename)\b/.test(p);
+    moveu ||= !apaga && casaLiteral(/\b(?:mv|rename)\b/i, p);
     return !apaga;
   });
   return ficam.length < partes.length ? ficam.join('\n') : cmd;

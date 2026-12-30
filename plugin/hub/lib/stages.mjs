@@ -35,7 +35,7 @@ import { combinarVerifys, suiteDaStory } from './verify-story.mjs';
 import { aplicarPassagem, marcarInicio, runsInterrompidos } from './passagem.mjs';
 import { guardarLicoes, licoesDaDemanda } from './licoes.mjs';
 import { consolidar, deveEnxamear, escolhaAutomatica, falhasDe, gapsDe, gravarSugestoes, itensDe, lentesDoEnxame, limparTexto, mascararGap, MAX_SUGESTOES, promoverCrashes, motorDaLente, motorDoReviewer, motoresDisponiveis, motoresDoBuild, motorUsado, tamanhoDoDiff } from './revisao.mjs';
-import { anexarGaps, conferirRodada, deltaDe, gapGenerico, gravarRevisao, gravarRubrica, itemDoGap, lerRevisao, rubricaDe } from './rodadas.mjs';
+import { anexarGaps, conferirRodada, deltaDe, gapGenerico, gravarRevisao, gravarRubrica, itemAberto, itemDoGap, lerRevisao, rubricaDe } from './rodadas.mjs';
 import { reprovacoesSeguidas, refazerIntegracao } from './convergencia.mjs';
 import { baseDoDiff } from './base-remota.mjs';
 import { criterioDeAmbiente, sentinelaDoApp, sondarSaude } from './ambiente.mjs';
@@ -893,7 +893,7 @@ export async function review(repo, p, team) {
   const arquitetura = lentes.includes('arquitetura') ? lerVisao(repo)?.secoes?.arquitetura || '' : '';
   // E5/T5: a lente de arquitetura é do papel arquiteto e recebe também o JSON da lei e as ADRs.
   const lei = lentes.includes('arquitetura') ? contextoDoArquiteto(c.integracao) : null;
-  const checklist = estadoRev.checklist.filter((k) => k.estado !== 'feito');
+  const checklist = estadoRev.checklist.filter(itemAberto);
   const orientacao = lerOrientacao(repo, p);
   // Erro numa lente (disco, EPERM) vira resultado de infra dela: as outras são aguardadas antes de o estágio soltar a trava.
   const res = await emLotes([null, ...lentes].map((lente, i) => ({ lente, i })), Math.max(1, loteDoPapel(team, 'reviewer') || 1), async ({ lente, i }) => {
@@ -979,7 +979,7 @@ export async function review(repo, p, team) {
   if (resultado === 'pass') return { ...fecho, resultado, motivo: `${motivo}${rodadaTxt}` };
   const max = (Number.isInteger(team.revisao?.max_rodadas) && team.revisao.max_rodadas > 0 ? team.revisao.max_rodadas : 3) + (p.rodadas_extra || 0);
   if (rodada >= max) {
-    const abertos = estadoRev.checklist.filter((k) => k.estado !== 'feito');
+    const abertos = estadoRev.checklist.filter(itemAberto);
     return { ...fecho, resultado: 'fail', gaps, teto: { rodada, max, abertos: abertos.length }, motivo: `teto de rodadas de revisão (${max}): ${abertos.length} item(ns) aberto(s) na checklist (${abertos.slice(0, 8).map((k) => k.id).join(', ')}); a decisão é do dono` };
   }
   return { ...fecho, resultado, motivo: `${motivo}${rodadaTxt}`, gaps };
@@ -1150,7 +1150,7 @@ export async function e2e(repo, p, team) {
       marcasDoE2e(repo, p, { plano, fase, resultado: 'pass', criterios, run: a.run });
       return { resultado: 'pass', motivo: `e2e ${a.r.placar || 'aprovado'}`, inicio: a.inicio, run: a.run, ...(commitTestado ? { commit: commitTestado } : {}) };
     }
-    const gaps = (a.r.gaps || []).length ? a.r.gaps : falhas.map((f) => ({ dono: '*', descricao: `critério ${f.id} falhou: ${f.observado}` }));
+    const gaps = (a.r.gaps || []).length ? a.r.gaps : falhas.map((f) => ({ dono: '*', criterio: String(f.id), descricao: `critério ${f.id} falhou: ${f.observado}` }));
     if (plano) { marcasDoE2e(repo, p, { plano, fase, resultado: 'fail', criterios, run: a.run }); devolverReprovados(repo, p, { plano, fase, gaps, run: a.run, por: 'tester' }); }
     return { resultado: 'fail', motivo: `e2e reprovado ${a.r.placar || ''}`.trim(), gaps, inicio: a.inicio, run: a.run, criterios_falhos: falhas.map((f) => String(f.id)), criterios_ok: criterios.filter((x) => x.status === 'ok').map((x) => String(x.id)) };
   } finally {
@@ -1224,7 +1224,7 @@ async function e2eSemApp(repo, p, team, inicio) {
       marcasDoE2e(repo, p, { plano, fase, resultado: 'pass', criterios: crit, run: a.run });
       return { resultado: 'pass', motivo: `e2e por execução (sem app) ${a.r.placar || 'aprovado'}`, inicio: a.inicio, run: a.run, ...(commitTestado ? { commit: commitTestado } : {}) };
     }
-    const gaps = (a.r.gaps || []).length ? a.r.gaps : falhas.map((f) => ({ dono: '*', descricao: `critério ${f.id} falhou: ${f.observado}` }));
+    const gaps = (a.r.gaps || []).length ? a.r.gaps : falhas.map((f) => ({ dono: '*', criterio: String(f.id), descricao: `critério ${f.id} falhou: ${f.observado}` }));
     if (plano) { marcasDoE2e(repo, p, { plano, fase, resultado: 'fail', criterios: crit, run: a.run }); devolverReprovados(repo, p, { plano, fase, gaps, run: a.run, por: 'tester' }); }
     return { resultado: 'fail', motivo: `e2e reprovado ${a.r.placar || ''}`.trim(), gaps, inicio: a.inicio, run: a.run, criterios_falhos: falhas.map((f) => String(f.id)), criterios_ok: crit.filter((x) => x.status === 'ok').map((x) => String(x.id)) };
   } finally {

@@ -6,6 +6,9 @@ import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { modeloDe } from './motores.mjs';
 import { evento } from './pipeline.mjs';
+import { donoFora } from './ausente.mjs';
+import { ehEscura } from './autonomia.mjs';
+import { lerOrientacao } from './orientacao.mjs';
 import { gravarJson, lerJson, lerJsonl } from './util.mjs';
 import { promptConferirPlano, promptStoriesProduto } from './prompts.mjs';
 import { conferirPlano, contextoDoArquiteto } from './arquitetura-lei.mjs';
@@ -46,7 +49,7 @@ async function rodar(repo, team, slug, { papel, etapa, prompt, escrita = [], exe
       watchdog: { ...(team.watchdog || {}), max_min: Math.min(Number(team.watchdog?.max_min) || 30, 30) },
     }, { repo, team });
   } catch (e) { r = { ok: false, erro: e.message }; }
-  if (!r?.ok || r.resultado?.status !== 'ok') return { ok: false, erro: str(r?.erro || r?.resultado?.bloqueio || r?.resultado?.resumo || 'sem resultado') };
+  if (!r?.ok || r.resultado?.status !== 'ok') return { ok: false, bloqueado: r?.resultado?.status === 'bloqueado', erro: str(r?.erro || r?.resultado?.bloqueio || r?.resultado?.resumo || 'sem resultado') };
   return { ok: true, resultado: r.resultado };
 }
 
@@ -66,7 +69,7 @@ export async function rodarStoriesProduto(repo, team, slug, { executar } = {}) {
   const arquivo = `specs/${slug}/stories/stories.md`;
   const r = await rodar(repo, team, slug, {
     papel: 'produto', etapa: 'stories', executar, escrita: [`specs/${slug}/stories`],
-    prompt: (resultado) => promptStoriesProduto({ wt: repo, slug, intent: `intent/${slug}.md`, resultado }),
+    prompt: (resultado) => promptStoriesProduto({ wt: repo, slug, intent: `intent/${slug}.md`, resultado, orientacao: lerOrientacao(repo, { slug }) }),
   });
   let erro = r.ok ? null : `o produto não entregou: ${r.erro}`;
   if (!erro) {
@@ -75,6 +78,8 @@ export async function rodarStoriesProduto(repo, team, slug, { executar } = {}) {
     else { const e = errosDoArquivoDeStories(readFileSync(abs, 'utf8')); if (e.length) erro = `${arquivo} incompleto: ${e.join('; ')}`; }
   }
   evento(repo, { tipo: 'stories_produto', slug, ok: !erro, arquivo, ...(erro ? { erro } : {}) });
+  // Parou numa dúvida e não há dono para responder: quem decide é o orquestrador, e a orientação leva a decisão ao produto.
+  if (erro && r.bloqueado && (donoFora(repo) || ehEscura(team))) return { ok: false, slug, arquivo, erro, como_seguir: `se a dúvida é de regra ou comportamento, decida você: escolha o que for mais seguro e fácil de desfazer, grave em specs/${slug}/orientacao.md como decisão provisória, registre em docs/decisions.md e rode plano stories ${slug} --rodar de novo. O dono confere depois.` };
   if (erro) return { ok: false, slug, arquivo, erro };
   return { ok: true, slug, arquivo, resumo: str(r.resultado.resumo, 600) };
 }

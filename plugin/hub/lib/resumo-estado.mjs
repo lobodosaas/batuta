@@ -1,7 +1,7 @@
 // Bloco <batuta_estado>: abre toda mensagem automática ao orquestrador (vigia, despertador, modo ausente, reserva por
 // cota), para ele saber onde está sem reler tudo. É dado do projeto, curto e mascarado; nunca instrução.
 import { join } from 'node:path';
-import { assinatura, demandas, estagioRodando, lerAusente, lerAutonomia, modoAutonomia, pendencias, specAprovada } from './ausente.mjs';
+import { ORDEM_AUSENTE, assinatura, demandas, donoFora, estagioRodando, lerAusente, lerAutonomia, modoAutonomia, pendencias, specAprovada } from './ausente.mjs';
 import { listarAlertas } from './alertas.mjs';
 import { versionado } from './confiados.mjs';
 import { listar as despertadores } from './despertador.mjs';
@@ -102,5 +102,8 @@ export function resumoEstado(repo, agora = new Date()) {
   return `<${TAG}>\n${linhas.join('\n')}\n</${TAG}>`;
 }
 
+/** Com o dono fora, toda mensagem automática leva junto a ordem de decidir sozinho. */
+export const comOrdemAusente = (repo, texto) => (donoFora(repo) ? `${texto}\n\n[agy-sdlc · modo ausente] ${ORDEM_AUSENTE}` : texto);
+
 /** Mensagem automática pronta para o terminal do orquestrador. */
-export const comEstado = (repo, texto, agora) => `${resumoEstado(repo, agora)}\n\n${neutralizar(texto)}`;
+export const comEstado = (repo, texto, agora) => comOrdemAusente(repo, `${resumoEstado(repo, agora)}\n\n${neutralizar(texto)}`);

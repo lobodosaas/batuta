@@ -14,6 +14,7 @@ import { aprovadoPeloDono, exigeDono, pedidoEncerrado } from './aprovacao.mjs';
 import { ehEscura, modoAutonomia, soDoDono } from './autonomia.mjs';
 import { jaNaBase } from './entregue-fora.mjs';
 import { pendenciaNegacao } from './negacoes.mjs';
+import { versionado } from './confiados.mjs';
 
 export const arqAusente = (repo) => join(repo, '.agy-sdlc', 'ausente.json');
 // Autonomia do plano (dono presente): SPEC aprovada autoriza conduzir o plano inteiro sem pedir licença.
@@ -26,6 +27,13 @@ export const gravarAutonomia = (repo, a) => gravarJson(arqAutonomia(repo), a);
 export const specAprovada = (repo, slug) => aprovado(ler(join(repo, 'specs', slug, 'SPEC.md')));
 export const lerAusente = (repo) => lerJson(arqAusente(repo), null);
 export const gravarAusente = (repo, a) => gravarJson(arqAusente(repo), a);
+/** O dono saiu e o modo está valendo: ligado nesta máquina (não veio versionado no repositório) e não parado. */
+export const donoFora = (repo) => { const a = lerAusente(repo); return !!a && !a.parado && !versionado(repo, '.agy-sdlc/ausente.json'); };
+/**
+ * O que vale com o dono fora, para todo orquestrador. O Claude recebe no gancho de parada; OpenCode, Codex e agy, em cada mensagem automática
+ * (`comOrdemAusente`): sem isso o OpenCode parou na primeira dúvida e esperou o dono.
+ */
+export const ORDEM_AUSENTE = 'O dono não está na tela e autorizou você a seguir sozinho. Não pare e não pergunte: decida pelo caminho seguro e registre a decisão em docs/decisions.md. Dúvida que o intent deixou em aberto também é sua: escolha o que for mais fácil de desfazer, grave em specs/<slug>/orientacao.md (o time lê) e siga. Só espera o dono o que é dele: perigo, segredo, cota, falta de acesso e pergunta da fundação.';
 export function apagarAusente(repo) { try { unlinkSync(arqAusente(repo)); } catch { /* já não existia */ } }
 
 /** Branches que o merge automático nunca toca, salvo liberação explícita (permitir_main no modo ausente, `autonomia.main` no team.json). */

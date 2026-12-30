@@ -20,6 +20,12 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões: 
 - **O orquestrador pode usar os MCPs que o dono liberar.** Em `team.json`, `mcp.orquestrador` lista os servidores remotos (por URL) que o orquestrador recebe além do canal do hub, como a memória do projeto e o gerenciador de issues. Vale para Claude Code, Codex e OpenCode. Servidor local, endereço desta máquina e os nomes `batuta` e `navegador` não entram por essa lista. O dono confere o endereço de cada servidor com `mcp --aprovar-orquestrador` e aprova um por um (`mcp --aprovar-orquestrador <nome> --marca <marca>`); se o endereço mudar depois, o servidor sai até nova aprovação.
 
 ### Corrigido
+- **Com o dono fora, o orquestrador decide a dúvida em vez de esperar.** No OpenCode a instrução mandava perguntar e parar, sem exceção. Agora toda mensagem automática leva a ordem de decidir pelo que é mais fácil de desfazer e registrar, e a decisão chega ao time pela orientação da demanda.
+- **O OpenCode como orquestrador consegue ler o manual do Batuta.** Ele pede licença para a pasta antes de ler o arquivo, e esse pedido era barrado: trabalhava sem os procedimentos nem o modelo do plano. Só a leitura foi liberada, e só nessas pastas.
+- **O modo ausente não desiste mais enquanto o time trabalha.** Com um estágio rodando, o que falta em outro pedido é cobrado uma vez. Antes, oito respostas "aguardando" em poucos segundos contavam como falta de progresso.
+- **Dá para planejar o próximo pedido com outro rodando.** O plano e `docs/decisions.md` eram barrados como se fossem código do produto.
+- **Plano sem as caixas do contrato é completado na hora.** O erro só aparecia na aprovação, com a demanda pronta.
+- **README sem exemplo não reprova mais projeto sem tela.** O testador só roda o exemplo se houver um. E o revisor pode dizer que um achado do testador está fora da SPEC: vira sugestão ao dono e não volta ao dev.
 - **O agente não é mais barrado ao usar a própria pasta de rascunho.** Cada agente ganha a sua, fora do projeto, onde grava, lê e apaga; no Claude Code ela vira a pasta que ele mesmo manda o modelo usar. O rascunho de outra sessão e apagar qualquer coisa fora dela seguem barrados.
 - **O revisor guarda saída no rascunho.** `git diff > arquivo` era barrado porque ele só lê. No código e fora do rascunho, continua sem gravar.
 - **O testador roda o aceite e anota o resultado no mesmo comando.** Parênteses, `nohup`, `nice`, `--outputFile` e `echo $? >> log` faziam a trava achar que ele mexia nos testes.

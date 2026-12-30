@@ -45,7 +45,7 @@ import { deveAcordar, estagioRodando, lerAusente, pendencias, retomarAusente } f
 import { alertarDono, textoAlerta } from '../hub/lib/alertas.mjs';
 import { decidirCotaOrquestrador, registrarCotaOrquestrador } from '../hub/lib/cota-orquestrador.mjs';
 import { orquestradorDoTeam } from '../hub/lib/capacidades.mjs';
-import { comEstado } from '../hub/lib/resumo-estado.mjs';
+import { comEstado, comOrdemAusente } from '../hub/lib/resumo-estado.mjs';
 import * as despertador from '../hub/lib/despertador.mjs';
 import { criarOrqEstado, loginNaTela, naCaixa as estaNaCaixa } from './orq-estado.mjs';
 import { arquivoDaSessao, criarFonteErroApi, criarRetomadaApi, erroDeApiNoFim, erroDeApiNaTela, fimDoArquivo, pedidoNaConversa } from './orq-api-erro.mjs';
@@ -773,7 +773,7 @@ export async function iniciarEstudio(repo, porta = 4710, { novoToken = false, pa
     const texto = lote.map((a) => textoAlerta(a, hubArq)).join('\n\n');
     if (!orq.vivo) { if (lerAusente(repo) && !orq.trocando) orq.iniciar(); else return; } // sem orquestrador aberto e dono presente: fica no registro e na tela
     if (orq.trocando) { filaAlertas = [...lote, ...filaAlertas]; adiarAlertas(); return; }
-    await enviarAoOrq(texto, false, { soClaude: true }).catch(() => {}); // sem o Claude pronto, o alerta fica no registro e na tela
+    await enviarAoOrq(comOrdemAusente(repo, texto), false, { soClaude: true }).catch(() => {}); // sem o Claude pronto, o alerta fica no registro e na tela
   }
   /** Mensagem para o orquestrador OpenCode: um arquivo por mensagem, gravado inteiro antes de aparecer com o nome final. */
   let seqEntradaOc = 0;

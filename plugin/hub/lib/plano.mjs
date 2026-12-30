@@ -275,6 +275,32 @@ function trocarTexto(trecho, tag, classe, novo) {
 }
 
 /**
+ * Põe em cada item (`li[data-id]`) a caixa de status e a evidência do contrato, se faltarem. Sem elas o hub não marca nada, e isso só aparecia
+ * na aprovação, com a demanda pronta. Devolve { html, ids }: os itens completados; o resto fica byte a byte.
+ */
+export function completarCaixas(html) {
+  const ids = [];
+  const novo = String(html || '').replace(/(<li\b([^>]*)>)([\s\S]*?)(<\/li\s*>)/gi, (todo, abre, attrs, corpo, fecha) => {
+    const id = atributos(`<li${attrs}>`)['data-id'];
+    const semStatus = trocarTexto(corpo, 'code', 'status', '') === null;
+    const semEvid = trocarTexto(corpo, 'span', 'evid', '') === null;
+    if (!id || (!semStatus && !semEvid)) return todo;
+    ids.push(normalizarId(id));
+    let c = semStatus ? `<code class="status">[]</code> ${corpo}` : corpo;
+    if (semEvid) {
+      let posta = false;
+      c = c.replace(/<code\b([^>]*)>[\s\S]*?<\/code\s*>/gi, (t, at) => {
+        if (posta || !(atributos(`<code${at}>`).class || '').split(/\s+/).includes('status')) return t;
+        posta = true;
+        return `${t}<span class="evid"></span>`;
+      });
+    }
+    return `${abre}${c}${fecha}`;
+  });
+  return { html: novo, ids };
+}
+
+/**
  * Único escritor das caixas do plano. Troca só o texto de `code.status` e de `span.evid` do `li[data-id=id]`, grava em
  * docs/planos/<slug>/plano.html do repo e, se ele existir lá, da integração (mesmo conteúdo, arquivo temporário + rename)
  * e anexa o evento `marca`. Recusa quando `por` é o dono do item. → { ok, mudou } ou { ok: false, erro }.
@@ -298,9 +324,9 @@ export function marcar(repo, slug, id, { status, evidencia = '', run = '', commi
   if (dono && dono === por.trim().toLowerCase()) return { ok: false, erro: `${por} é o dono do item ${alvo} e não pode marcá-lo` };
   const corpo = achado.m[2];
   const comStatus = trocarTexto(corpo, 'code', 'status', status);
-  if (comStatus === null) return { ok: false, erro: `item ${alvo} sem code.status` };
+  if (comStatus === null) return { ok: false, erro: `item ${alvo} sem code.status: rode "agy-hub plano gerar ${slug}", que completa as caixas` };
   const novoCorpo = trocarTexto(comStatus, 'span', 'evid', textoDeEvidencia(evidencia));
-  if (novoCorpo === null) return { ok: false, erro: `item ${alvo} sem span.evid` };
+  if (novoCorpo === null) return { ok: false, erro: `item ${alvo} sem span.evid: rode "agy-hub plano gerar ${slug}", que completa as caixas` };
   const ini = achado.m.index + achado.m[0].indexOf('>') + 1;
   const novo = html.slice(0, ini) + novoCorpo + html.slice(ini + corpo.length);
   const mudou = novo !== html;

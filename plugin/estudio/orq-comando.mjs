@@ -224,6 +224,7 @@ export function mcpsParaOpencode(arquivos) {
 }
 
 /** Instruções do orquestrador OpenCode: a persona do orquestrador sem shell (a do Antigravity) com as ferramentas do OpenCode. */
+const PLANF3 = ['skills', 'planf3'];
 export function instrucoesOpencodeOrq({ repo, pluginDir = PLUGIN }) {
   const persona = semFrontmatter(readFileSync(join(pluginDir, 'agy-plugin', 'agents', 'sdlc-orquestrador.md'), 'utf8')).split('{{PROCEDIMENTOS}}').join(join(pluginDir, 'procedimentos').replace(/\\/g, '/'));
   return [
@@ -242,6 +243,7 @@ export function instrucoesOpencodeOrq({ repo, pluginDir = PLUGIN }) {
     '- O único servidor MCP é o `batuta`. Não há navegador: o que precisa de navegador vai ao time pelo hub.',
     ...[textoDoCelular({ repo, papel: 'orquestrador', shell: false })].filter(Boolean),
     '- Cada ferramenta passa pela política do hub antes de rodar e a negação traz o motivo. Não insista no que foi negado: siga pelo canal ou deixe a pendência ao dono.',
+    `- Antes de montar um plano, leia \`${join(pluginDir, ...PLANF3).replace(/\\/g, '/')}/SKILL.md\` e um modelo da pasta \`modelos\` ao lado dele: o plano segue aquele HTML.`,
     '- Use uma conversa só. Conversa nova se abre pelo Estúdio (abrir sessão nova na tela do OpenCode fecha o orquestrador).',
     '',
     persona,
@@ -282,7 +284,7 @@ function montarComandoOrqOpencode(o) {
   const procedimentos = join(pluginDir, 'procedimentos');
   // Pastas do orquestrador: a política do papel não limita a pasta (o Claude Code do dono lê e grava onde ele alcança); no OpenCode,
   // sem shell, a ponte confere o caminho real contra estas listas.
-  const leitura = [repo, runDir, procedimentos, join(pluginDir, 'templates')];
+  const leitura = [repo, runDir, procedimentos, join(pluginDir, 'templates'), join(pluginDir, ...PLANF3)];
   const escrita = [repo];
   const ctx = { papel: 'orquestrador', cwd: repo, raiz: repo, leitura, escrita, mcp: [], rede, runDir };
   gravarJson(arqPonte, { harness: 'opencode', runDir, cwd: repo, ctx, eventos, eventosRun: join(runDir, 'eventos.jsonl') }, { privado: true });

@@ -7,13 +7,14 @@
 // devolve a próxima ação (é o "responder para si mesmo"). Para de insistir quando:
 //   - não há pendência, ou um estágio está rodando em segundo plano (a notificação dele acorda o Claude);
 //   - o orquestrador desistiu com `HUB ausente --parar` / `HUB autonomia --parar`;
+//   - um estágio de outra demanda está rodando e ele já foi cobrado uma vez neste ponto (esperar o time não é girar em falso);
 //   - a assinatura do progresso não muda há `limite_voltas` paradas seguidas (girando em falso).
 // Só age na sessão do card Orquestrador (AGY_SDLC_DENTRO_ESTUDIO=1).
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { lerEntrada, raizAdotada } from './comum.mjs';
 import { versionado } from '../hub/lib/confiados.mjs';
-import { assinatura, deveAcordar, gravarAusente, gravarAutonomia, lerAusente, lerAutonomia, modoAutonomia, pendencias, retomarAusente } from '../hub/lib/ausente.mjs';
+import { ORDEM_AUSENTE, assinatura, demandas, deveAcordar, estagioRodando, gravarAusente, gravarAutonomia, lerAusente, lerAutonomia, modoAutonomia, pendencias, retomarAusente } from '../hub/lib/ausente.mjs';
 import { lerJson } from '../hub/lib/util.mjs';
 
 if (process.env.AGY_SDLC_DENTRO_ESTUDIO !== '1') process.exit(0);
@@ -55,6 +56,9 @@ a.assinatura = sig;
 // Só resta esperar o hub repetir (ambiente fora do ar): pede o despertador uma vez e deixa parar. Insistir fazia o orquestrador
 // girar em falso, porque a instrução é justamente não agir. Não é desistência: `parado` fica vazio.
 if (a.voltas >= 1 && itens.every((i) => i.espera)) { gravar(a); process.exit(0); }
+// O time trabalha numa demanda e a pendência é de outra, que muitas vezes só pode esperar: cobra uma vez e deixa parar. O fim do estágio o
+// acorda. Sem isto, oito respostas "aguardando" em segundos viravam desistência. A conta fica em 1 para só valer depois que o estágio acabar.
+if (a.voltas >= 1 && demandas(raiz).some((d) => estagioRodando(raiz, d.slug))) { a.voltas = 1; gravar(a); process.exit(0); }
 if (a.voltas >= (a.limite_voltas || 8)) {
   a.parado = { quando: new Date().toISOString(), motivo: `sem progresso em ${a.voltas} paradas seguidas`, assinatura: sig };
   gravar(a);
@@ -71,7 +75,7 @@ Ainda falta:
 ${passos}
 Regras: nada sai sem revisão; merge só por "entregar" (o hub confere os gates, e main/master só com a liberação do dono); nunca push forçado, nunca apagar dados.
 Escale só pela lista fechada (credencial, acesso, cota, regra de negócio ambígua, escopo novo, esgotado depois de replanejar): uma mensagem consolidada e node "${hub}" autonomia --parar --motivo "<por quê>".`
-  : `[agy-sdlc · modo ausente desde ${aus.desde}] O dono não está na tela e autorizou você a seguir sozinho. Não pare e não pergunte: decida pelo caminho seguro e registre a decisão em docs/decisions.md.
+  : `[agy-sdlc · modo ausente desde ${aus.desde}] ${ORDEM_AUSENTE}
 Ainda falta:
 ${passos}
 Regras: nada sai sem revisão; merge só por "entregar" (o hub confere os gates e nunca vai para main/master${aus.permitir_main ? ', a não ser que o dono tenha liberado' : ''}); nunca push forçado, nunca apagar dados.

@@ -9,7 +9,7 @@ const FORMATO = {
   "itens": [{ "id": "K2", "feito": true, "onde": "arquivo:linha" }] }  // "itens": opcional; só na rodada de correção, um por item pedido`,
   reviewer: `{ "papel": "reviewer", "status": "ok" | "bloqueado", "resumo": "...", "veredito": "aprovado" | "reprovado",
   "itens": [{ "id": "C1 | B3 | A2 ...", "status": "ok" | "falha", "evidencia": "arquivo:linha" }],
-  "checklist": [{ "id": "K1", "status": "feito" | "nao_feito", "evidencia": "arquivo:linha" }],
+  "checklist": [{ "id": "K1", "status": "feito" | "nao_feito" | "fora_da_spec", "evidencia": "arquivo:linha" }],
   "gaps": [{ "dono": "dev-N", "descricao": "o que está errado e o que a SPEC pede", "evidencia": "arquivo:linha", "esperado": "o que deve ficar", "criterio": "id do critério da SPEC, se for um", "item": "K1, se for item da checklist" }],
   "sugestoes": [{ "texto": "melhoria que não bloqueia, em uma frase", "evidencia": "arquivo:linha" }],
   "rubrica": { "resumo": "uma linha: o que a entrega cumpre" },
@@ -254,7 +254,7 @@ export const REGRA_GAP_OBRIGATORIO = '- Sempre `gaps`, nunca `sugestoes`: derrub
 const REFORCO_SEGURANCA = ' Reforço da segurança: pense no que um cliente malicioso ou descuidado manda e o servidor não espera. Exemplos de gap: `GET //` ou caminho estranho que lança exceção sem tratamento e derruba o servidor; JSON malformado, corpo enorme ou cabeçalho inválido que mata o processo; regex catastrófica que trava o laço de eventos; segredo no código ou no log. Se você viu o processo cair, ou pode descrever como ele cai, é `gaps` com o cenário e o arquivo:linha: nunca em `sugestoes`.';
 const PASTA_DIVIDIDA = 'Outros revisores leem a mesma pasta agora: não rode build, testes nem servidor (o hub já rodou o verify), não edite nenhum arquivo e não instale pacotes.';
 
-const linhaItem = (k) => `- ${k.id} [${k.dono}] ${k.arquivo ? `${k.arquivo}${k.linha ? `:${k.linha}` : ''}` : 'sem arquivo'} — ${String(k.descricao).replace(/\s+/g, ' ')}${k.esperado ? ` — esperado: ${String(k.esperado).replace(/\s+/g, ' ')}` : ''}${k.estado === 'nao_feito' ? ' (não feito na rodada anterior)' : ''}`;
+const linhaItem = (k) => `- ${k.id} [${k.dono}] ${k.arquivo ? `${k.arquivo}${k.linha ? `:${k.linha}` : ''}` : 'sem arquivo'} — ${String(k.descricao).replace(/\s+/g, ' ')}${k.esperado ? ` — esperado: ${String(k.esperado).replace(/\s+/g, ' ')}` : ''}${k.origem === 'e2e' ? ' (achado do tester)' : ''}${k.estado === 'nao_feito' ? ' (não feito na rodada anterior)' : ''}`;
 
 /** Re-review: só conferir a checklist e procurar regressão no delta. */
 // O que aparece no diff e não é de dev nenhum. Sem isto o revisor lia a SPEC da fase e o teste de aceite como arquivo fora do pedido, e o
@@ -275,7 +275,7 @@ Esta não é uma revisão nova. A rodada anterior abriu a checklist abaixo e os 
 <checklist>
 ${checklist.map(linhaItem).join('\n').replace(/</g, '‹').replace(/>/g, '›')}
 </checklist>
-1. Para CADA item: "feito" ou "nao_feito", com evidência arquivo:linha, em \`checklist\`. Item não feito também vai em \`gaps\`, com "item": "Kn" e a mesma descrição.
+1. Para CADA item: "feito" ou "nao_feito", com evidência arquivo:linha, em \`checklist\`. Item não feito também vai em \`gaps\`, com "item": "Kn" e a mesma descrição. Exceção: item marcado "achado do tester" que nenhum critério nem o texto da SPEC pede (doc ou exemplo a mais, melhoria) é "fora_da_spec", com a evidência e sem gap: vira sugestão ao dono e não volta ao dev. Defeito no que a SPEC pede nunca é "fora_da_spec".
 2. Procure regressão SÓ nas linhas que mudaram no delta. Regressão é gap, com a evidência no delta.
 3. Critério da SPEC não cumprido continua gap: marque em \`itens\` como falha e ponha o id em "criterio".
 4. Qualquer outro achado (fora do delta, que já existia antes, melhoria, acessibilidade, teste ou doc a mais) vai em \`sugestoes\`, não em \`gaps\`. O hub rebaixa a sugestão o gap novo fora do delta. Exceção: ${REGRA_GAP_OBRIGATORIO.slice(2)}
@@ -446,7 +446,7 @@ ${tarefas.map((t) => `- dev-${t.n}: ${t.resumo}`).join('\n')}
 
 ## O que fazer
 1. Rode a suíte de aceite${comandos.aceite ? `: ${comandos.aceite}${String(comandos.aceite).includes('{arquivos}') ? ` (troque {arquivos} pelos testes de ${comandos.pasta || 'a pasta de aceite'})` : ''}` : ' (o comando de teste do projeto, no package.json ou no README)'}${comandos.verify ? `. O verify do projeto é: ${comandos.verify}` : ''}.
-2. Rode o exemplo de uso do README (o trecho de código ou comando que o README mostra) e confira que a saída bate com o que o README promete.
+2. Rode o exemplo de uso do README, se ele traz um (trecho de código ou comando), e confira que a saída bate com o que ele promete. README sem exemplo não é gap nem falha, a não ser que um critério de aceite peça um.
 3. Para cada critério de aceite, diga qual execução o prova (comando e saída). Critério sem execução que o prove é "falha" ou "nao_executado" com o motivo.
 Cada comando que você rodar é a evidência: sem ao menos uma execução real o e2e é recusado. Ler arquivo não conta.
 Não edite arquivos do projeto e não conserte nada: só observe e relate, com passos para reproduzir cada falha.
@@ -515,15 +515,15 @@ ${achados}${secaoLeiDeArquitetura(lei || {})}`,
 }
 
 /** E5/T6: o produto escreve as stories (uma por fase do plano) e os critérios de aceite, cada um com a forma de prova. */
-export function promptStoriesProduto({ wt, slug, intent, resultado }) {
+export function promptStoriesProduto({ wt, slug, intent, resultado, orientacao = '' }) {
   return promptTecnico('produto', {
-    wt, resultado, contexto: [intent, 'VISION.md (Objetivos e Fora do escopo)'],
+    wt, resultado, orientacao, contexto: [intent, 'VISION.md (Objetivos e Fora do escopo)'],
     tarefa: `Escreva as stories da demanda "${slug}" em specs/${slug}/stories/stories.md. Você só escreve stories e aceites: tarefas, donos de arquivo e verify são do orquestrador.
 Cada story é um resultado que o usuário percebe e vira uma fase do plano. Cada story tem ao menos um critério de aceite, e cada critério é uma frase que um teste ou a tela decide sem opinião (ação -> resultado observável; nada de "rápido", "intuitivo", "bom").
 Cada critério declara como será provado: "teste" (teste de aceite automatizado), "tela" (conferência do tester na tela, só quando não der para automatizar) ou "regressao" (critério de preservação em projeto existente, como "os defaults continuam iguais": já passa na base por definição, então não precisa nascer vermelho; o teste dele roda na base e tem que passar, e continua verde no fim). Use "regressao" só para preservação e nunca como único tipo de uma story: cada story precisa de ao menos um critério "teste" ou "tela" que nasça vermelho.
 Ordem das stories: o aceite de cada story é provado vermelho (falhando) sobre o código das stories anteriores. Por isso, na ordem em que as stories vão ser construídas, cada story tem ao menos um critério que FALHA com o código das stories anteriores e só passa com o código dela. Critério que o código de uma story anterior já faria passar (por exemplo, "consultar os cliques" quando "visitar e contar" já guarda e devolve a contagem, ou "sobrevive ao reinício" quando o armazenamento em arquivo nasceu na story 1) não vira critério de uma story nova: ele entra na story que cria o comportamento. Confira cada story contra as anteriores antes de gravar; story sem nenhum critério vermelho se funde na anterior ou ganha um critério de comportamento novo.
 No arquivo, por story: "## S1 — título" e a lista "- A1 [prova: teste|tela|regressao] ação -> resultado".
-No resultado, "stories" traz o mesmo conteúdo (id, titulo, aceite com id, criterio e prova). Story ou critério sem forma de prova será recusado no "plano gerar".`,
+No resultado, "stories" traz o mesmo conteúdo (id, titulo, aceite com id, criterio e prova). Story ou critério sem forma de prova será recusado no "plano gerar".${orientacao ? '\nO que o intent deixa em aberto e a orientação do orquestrador (abaixo) decide vale como decisão provisória: escreva o critério com ela e siga, sem bloquear por isso.' : ''}`,
   });
 }
 

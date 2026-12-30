@@ -54,7 +54,7 @@ const NEGADO_SISTEMA = /EPERM|operation not permitted|UnauthorizedAccess|Access 
 const ERRO_API = /⚠\s*([A-Z_]+)\s*\(code (\d{3})\)/;
 // Ocioso = rodapé "? for shortcuts" (trabalhando mostra "esc to cancel"). Na abertura também vale "Auto mode:".
 const PRONTO = /for shortcuts|Auto mode: edits/i;
-const PERGUNTA = /Allow (calling this tool|access to this file)\?|Do you want to (proceed|allow)/i;
+const PERGUNTA = /Allow (calling this tool|access to this (file|URL))\?|Do you want to (proceed|allow)/i;
 const NEGAR_CMD = ['git push', 'git pull', 'git fetch', 'git commit', 'git merge', 'git rebase', 'git reset', 'git checkout', 'git switch', 'git stash', 'git clean', 'git tag', 'git remote', 'git worktree', 'gh', 'rm', 'rmdir', 'del', 'Remove-Item', 'curl', 'wget', 'Invoke-WebRequest', 'Invoke-RestMethod', 'ssh', 'scp', 'npm publish', 'format', 'shutdown'];
 /** Passo do transcript do agy → evento do run, com o texto mascarado antes de cortar (null = não vira evento). */
 export function eventoDoTranscript(s, segredos = []) {
@@ -478,6 +478,8 @@ async function rodarSessaoTui(o, estudio, info) {
 
   const passoPedido = () => (harness || !existsSync(logArq) ? null : permissaoAberta(readFileSync(logArq, 'utf8')));
   const tecla = (dados) => api('/api/pty/escrever', { id: ptyId, dados }).catch(() => {});
+  /** A última resposta do agy tem chamada sem resultado e que o hub ainda não respondeu? Sem isso, a pergunta na tela é texto velho. */
+  const semResposta = () => comandosPendentes(transcript()).some((c) => !resolvidos.has(c.passo));
   const resolvidos = new Set(); // passos que o hub já respondeu: o texto do menu ainda pode estar na cauda da tela
   /**
    * Há pedido aberto? Pelo log, ou pela tela com uma chamada ainda sem resultado na transcrição (comando, MCP ou arquivo): o log
@@ -486,7 +488,7 @@ async function rodarSessaoTui(o, estudio, info) {
   const pedidoAberto = async () => {
     if (harness) return false;
     if (passoPedido() !== null) return true;
-    if (!comandosPendentes(transcript()).some((c) => !resolvidos.has(c.passo))) return false;
+    if (!semResposta()) return false;
     const t = await tela();
     const cauda = (t.tela || '').slice(-3000);
     return t.vivo === null || MENU_DE_COMANDO.test(cauda) || PERGUNTA.test(cauda);
@@ -649,7 +651,7 @@ async function rodarSessaoTui(o, estudio, info) {
       continue;
     }
 
-    if (RE.pergunta.test(texto.slice(-1500))) {
+    if (RE.pergunta.test(texto.slice(-1500)) && (harness || semResposta())) {
       // O agy perguntou algo fora das listas: aparece no card para o dono responder; só cutuca se travar.
       if (Date.now() - ultimaMudanca > 60000 && !sessao.perguntaAvisada) { sessao.perguntaAvisada = true; anexarJsonl(eventos, { tipo: 'cutucada', motivo: `o ${INFO_MOTORES[motor]?.rotulo || motor} está esperando uma resposta no terminal (permissão)` }); await alertar(runDir, 'pergunta', texto.slice(-1500).replace(/\x1b\[[0-9;?]*[a-zA-Z]/g, '').split('\n').map((l) => l.trim()).filter(Boolean).slice(-6).join(' | ')); }
       continue;

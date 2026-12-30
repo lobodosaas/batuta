@@ -37,7 +37,7 @@ test('comandosPendentes: os da última resposta que ainda não têm resultado, c
 });
 
 /** TUI falsa do agy que pede permissão para `cmd` no passo 2 e entrega o resultado depois da resposta. */
-async function comPedido(cmd, { menu = '> 1. Yes, run command\n  4. No, cancel', outros = [], controle = null, semLog = false, semEvento = 5, pergunta = 'Run this command?', origens = null, maxMin = null } = {}) {
+async function comPedido(cmd, { menu = '> 1. Yes, run command\n  4. No, cancel', outros = [], controle = null, semLog = false, semEvento = 5, pergunta = 'Run this command?', origens = null, maxMin = null, rastro = false } = {}) {
   const casa = pasta(), cwd = pasta(), runDir = join(pasta(), 'specs', 'x', 'runs', 'build-1', 'dev-1');
   mkdirSync(runDir, { recursive: true });
   const sid = '11111111-2222-3333-4444-555555555555';
@@ -65,7 +65,7 @@ async function comPedido(cmd, { menu = '> 1. Yes, run command\n  4. No, cancel',
         }
       }
       res.setHeader('content-type', 'application/json');
-      res.end(JSON.stringify(req.url.startsWith('/api/pty/tela') ? { vivo: true, tela: st.aberto ? `${pergunta}\n${menu}\n esc to cancel` : '? for shortcuts' } : { ok: true }));
+      res.end(JSON.stringify(req.url.startsWith('/api/pty/tela') ? { vivo: true, tela: st.aberto ? `${pergunta}\n${menu}\n esc to cancel` : `${rastro && st.teclas.length ? `${pergunta}\n${menu}\n` : ''}? for shortcuts` } : { ok: true }));
     });
   });
   await new Promise((ok) => srv.listen(0, '127.0.0.1', ok));
@@ -158,4 +158,16 @@ test('troca de motor com uma pergunta aberta: vale na hora, mesmo atrás de uma 
   assert.deepEqual(r.trocar, { motor: 'opencode', modelo: null }, JSON.stringify(r));
   assert.deepEqual(st.teclas, []);
   assert.equal(st.textos.length, 1, 'a cutucada não é colada por cima da pergunta');
+});
+
+test('endereço na tela, sem linha no log (o agente grava na pasta dele): a cutucada não dá Enter', { timeout: 120000 }, async () => {
+  const { st } = await comPedido(NAVEGA, { pergunta: 'Browser action\nexemplo.com\nAllow access to this URL?', menu: MENU_URL, semLog: true, semEvento: 0.1, maxMin: 0.6 });
+  assert.deepEqual(st.teclas, [], 'o Enter liberaria o endereço');
+  assert.equal(st.textos.length, 1, 'nada é colado por cima da pergunta');
+});
+
+test('endereço recusado: a pergunta velha ainda no fim da tela não segura o agente', { timeout: 120000 }, async () => {
+  const { r, st } = await comPedido(NAVEGA, { pergunta: 'Browser action\nexemplo.com\nAllow access to this URL?', menu: MENU_URL, maxMin: 0.8, rastro: true });
+  assert.deepEqual(st.teclas, ['\x1b']);
+  assert.equal(r.ok, true, JSON.stringify(r));
 });

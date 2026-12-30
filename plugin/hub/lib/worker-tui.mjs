@@ -92,6 +92,18 @@ export function comandosPendentes(passos) {
   return r.tool_calls.map((c, i) => ({ passo: r.step_index + 1 + i, cmd: c?.name === 'run_command' ? String(valorDoArg(c.args?.CommandLine)) : null })).filter((c) => !feitos.has(c.passo));
 }
 const MENU_DE_COMANDO = /1\.\s*Yes, run command/i;
+/** Rodapé do agy livre, com e sem a status line. */
+const RODAPE_LIVRE = /for shortcuts|Context: \d+% \| Model:/i;
+/**
+ * Há pergunta do agy aberta na tela? A tela é o fluxo do terminal, e a pergunta já respondida continua nela. A prova de que
+ * fechou é o rodapé livre desenhado depois dela: com a pergunta aberta, o rodapé é "esc to cancel". Sem essa prova, conta
+ * como aberta: na dúvida ninguém dá Enter, porque ele aprovaria.
+ */
+export function perguntaNaTela(tela, res = [PERGUNTA, MENU_DE_COMANDO]) {
+  const t = String(tela || '');
+  const ultima = Math.max(...res.flatMap((re) => [-1, ...[...t.matchAll(new RegExp(re.source, 'gi'))].map((m) => m.index)]));
+  return ultima >= 0 && !RODAPE_LIVRE.test(t.slice(ultima));
+}
 /** Endereço da pergunta "Allow access to this URL?" (agy 1.6.5), se ela é a última da tela: está na linha acima dela. */
 export function enderecoPedido(tela) {
   const m = [...String(tela || '').matchAll(/([^\s]+)\s*\r?\n\s*Allow access to this URL\?/g)].at(-1);
@@ -478,21 +490,18 @@ async function rodarSessaoTui(o, estudio, info) {
 
   const passoPedido = () => (harness || !existsSync(logArq) ? null : permissaoAberta(readFileSync(logArq, 'utf8')));
   const tecla = (dados) => api('/api/pty/escrever', { id: ptyId, dados }).catch(() => {});
-  /** A última resposta do agy tem chamada sem resultado e que o hub ainda não respondeu? Sem isso, a pergunta na tela é texto velho. */
-  const semResposta = () => comandosPendentes(transcript()).some((c) => !resolvidos.has(c.passo));
-  const resolvidos = new Set(); // passos que o hub já respondeu: o texto do menu ainda pode estar na cauda da tela
   /**
-   * Há pedido aberto? Pelo log, ou pela tela com uma chamada ainda sem resultado na transcrição (comando, MCP ou arquivo): o log
-   * fica onde o agente grava, então "sem pedido" no log não basta para dar Enter. Tela que não deu para ler conta como aberto.
+   * Há pedido aberto? Pelo log ou pela tela: o log fica onde o agente grava, e a transcrição pode atrasar, então "sem pedido"
+   * neles não basta para dar Enter. Tela que não deu para ler conta como aberto.
    */
   const pedidoAberto = async () => {
     if (harness) return false;
     if (passoPedido() !== null) return true;
-    if (!semResposta()) return false;
     const t = await tela();
-    const cauda = (t.tela || '').slice(-3000);
-    return t.vivo === null || MENU_DE_COMANDO.test(cauda) || PERGUNTA.test(cauda);
+    return t.vivo === null || (t.vivo && perguntaNaTela((t.tela || '').slice(-3000)));
   };
+  /** Depois do Esc: espera a tela mostrar que o pedido fechou, para a explicação da recusa poder entrar. */
+  const esperarFechar = async () => { for (let i = 0; i < 10 && await pedidoAberto(); i++) await dormir(500); };
   const pedidosVistos = new Map(); // passo → { voltas, registrado }: a transcrição e a tela podem chegar depois do log
   const VOLTAS_DO_PEDIDO = 4;
   /**
@@ -513,7 +522,7 @@ async function rodarSessaoTui(o, estudio, info) {
       await tecla('\x1b');
       for (let i = 0; i < 6 && passoPedido() === passo; i++) await dormir(500);
       if (passoPedido() === passo) return;
-      comandosPendentes(passos).forEach((c) => resolvidos.add(c.passo));
+      await esperarFechar();
       await enviar(`O hub não liberou o endereço ${alvo}: esta sessão só abre o app do teste e os endereços que o dono listou em e2e.origens do team.json. Se um critério depende dele, diga isso no resultado. Continue a MESMA tarefa. ${LEMBRETE_ENTREGA}`, 'endereço negado pela política');
       return;
     }
@@ -529,8 +538,9 @@ async function rodarSessaoTui(o, estudio, info) {
       await tecla(d.decisao === 'permitir' ? '\r' : '\x1b');
       for (let i = 0; i < 6 && passoPedido() === passo; i++) await dormir(500);
       if (passoPedido() === passo) return;
-      if (d.decisao === 'permitir') resolvidos.add(passo); else pendentes.forEach((c) => resolvidos.add(c.passo)); // Esc cancela a resposta inteira
-      if (d.decisao !== 'permitir') await enviar(`${explicarNegacao(d, ctx, { resultado: resultadoArq })} Continue a MESMA tarefa. ${LEMBRETE_ENTREGA}`, 'comando negado pela política');
+      if (d.decisao === 'permitir') return;
+      await esperarFechar();
+      await enviar(`${explicarNegacao(d, ctx, { resultado: resultadoArq })} Continue a MESMA tarefa. ${LEMBRETE_ENTREGA}`, 'comando negado pela política');
       return;
     }
     if (v.voltas === VOLTAS_DO_PEDIDO) await alertar(runDir, 'pergunta', `o agy pede permissão no terminal e o hub não conseguiu responder${curto ? `: ${curto} (${d.decisao}: ${d.regra})` : ''}`);
@@ -651,7 +661,7 @@ async function rodarSessaoTui(o, estudio, info) {
       continue;
     }
 
-    if (RE.pergunta.test(texto.slice(-1500)) && (harness || semResposta())) {
+    if (harness ? RE.pergunta.test(texto.slice(-1500)) : perguntaNaTela(texto.slice(-3000), [PERGUNTA])) {
       // O agy perguntou algo fora das listas: aparece no card para o dono responder; só cutuca se travar.
       if (Date.now() - ultimaMudanca > 60000 && !sessao.perguntaAvisada) { sessao.perguntaAvisada = true; anexarJsonl(eventos, { tipo: 'cutucada', motivo: `o ${INFO_MOTORES[motor]?.rotulo || motor} está esperando uma resposta no terminal (permissão)` }); await alertar(runDir, 'pergunta', texto.slice(-1500).replace(/\x1b\[[0-9;?]*[a-zA-Z]/g, '').split('\n').map((l) => l.trim()).filter(Boolean).slice(-6).join(' | ')); }
       continue;

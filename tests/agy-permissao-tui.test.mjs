@@ -7,7 +7,7 @@ import { createServer } from 'node:http';
 import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { comandosPendentes, permissaoAberta, rodarAgenteTui } from '../plugin/hub/lib/worker-tui.mjs';
+import { comandosPendentes, perguntaNaTela, permissaoAberta, rodarAgenteTui } from '../plugin/hub/lib/worker-tui.mjs';
 import { lerJsonl } from '../plugin/hub/lib/util.mjs';
 
 const pasta = () => mkdtempSync(join(tmpdir(), 'agy-perm-'));
@@ -37,7 +37,7 @@ test('comandosPendentes: os da última resposta que ainda não têm resultado, c
 });
 
 /** TUI falsa do agy que pede permissão para `cmd` no passo 2 e entrega o resultado depois da resposta. */
-async function comPedido(cmd, { menu = '> 1. Yes, run command\n  4. No, cancel', outros = [], controle = null, semLog = false, semEvento = 5, pergunta = 'Run this command?', origens = null, maxMin = null, rastro = false } = {}) {
+async function comPedido(cmd, { menu = '> 1. Yes, run command\n  4. No, cancel', outros = [], controle = null, semLog = false, semEvento = 5, pergunta = 'Run this command?', origens = null, maxMin = null, rastro = false, semChamada = false } = {}) {
   const casa = pasta(), cwd = pasta(), runDir = join(pasta(), 'specs', 'x', 'runs', 'build-1', 'dev-1');
   mkdirSync(runDir, { recursive: true });
   const sid = '11111111-2222-3333-4444-555555555555';
@@ -61,7 +61,7 @@ async function comPedido(cmd, { menu = '> 1. Yes, run command\n  4. No, cancel',
           st.textos.push({ dados: b.dados, comPedidoAberto: st.aberto }); st.naCaixa = b.dados;
         } else if (st.naCaixa) { // o Enter envia o que foi colado
           b.dados = st.naCaixa; st.naCaixa = null;
-          if (st.textos.length === 1) { escrever({ step_index: 0, type: 'USER_INPUT', content: b.dados }, chama(1, cmd, ...outros)); if (!semLog) appendFileSync(st.log, pede(2)); st.aberto = true; for (const c of [controle].flat().filter(Boolean)) appendFileSync(join(runDir, 'controle.jsonl'), `${JSON.stringify(c)}\n`); } else { escrever({ step_index: 4, type: 'USER_INPUT', content: b.dados }); fim(5); }
+          if (st.textos.length === 1) { escrever({ step_index: 0, type: 'USER_INPUT', content: b.dados }, ...(semChamada ? [] : [chama(1, cmd, ...outros)])); if (!semLog) appendFileSync(st.log, pede(2)); st.aberto = true; for (const c of [controle].flat().filter(Boolean)) appendFileSync(join(runDir, 'controle.jsonl'), `${JSON.stringify(c)}\n`); } else { escrever({ step_index: 4, type: 'USER_INPUT', content: b.dados }); fim(5); }
         }
       }
       res.setHeader('content-type', 'application/json');
@@ -170,4 +170,29 @@ test('endereço recusado: a pergunta velha ainda no fim da tela não segura o ag
   const { r, st } = await comPedido(NAVEGA, { pergunta: 'Browser action\nexemplo.com\nAllow access to this URL?', menu: MENU_URL, maxMin: 0.8, rastro: true });
   assert.deepEqual(st.teclas, ['\x1b']);
   assert.equal(r.ok, true, JSON.stringify(r));
+});
+
+test('perguntaNaTela: só o rodapé livre desenhado depois da pergunta prova que ela fechou', () => {
+  const url = `127.0.0.1:5180\nAllow access to this URL?\n${MENU_URL}\n  Navigate\nesc to cancelauto · sdlc-tester\n`;
+  const livre = '? for shortcutsauto · sdlc-tester\n';
+  assert.equal(perguntaNaTela(url), true);
+  assert.equal(perguntaNaTela(`${livre}${url}`), true, 'rodapé de antes não vale');
+  assert.equal(perguntaNaTela(`${url}  Interrupted · What should Antigravity CLI do instead?\n${livre}`), false);
+  assert.equal(perguntaNaTela(`${url}${livre}Generating...\nesc to cancel`), false, 'já fechou; o agente voltou a trabalhar');
+  assert.equal(perguntaNaTela(`${url}${livre}${url}`), true, 'pergunta nova depois da fechada');
+  assert.equal(perguntaNaTela('Run this command?\n> 1. Yes, run command\nesc to cancel'), true);
+  assert.equal(perguntaNaTela(`${url}Generating...\nesc to cancel`), true, 'na dúvida, aberta');
+  assert.equal(perguntaNaTela(livre), false);
+});
+
+test('pergunta na tela sem linha no log e sem a chamada na conversa (gravação atrasada): nenhum Enter', { timeout: 120000 }, async () => {
+  const { st } = await comPedido(NAVEGA, { pergunta: 'Browser action\nexemplo.com\nAllow access to this URL?', menu: MENU_URL, semLog: true, semChamada: true, semEvento: 0.1, maxMin: 0.6 });
+  assert.deepEqual(st.teclas, []);
+  assert.equal(st.textos.length, 1);
+});
+
+test('comando na tela sem linha no log e sem a chamada na conversa: nenhum Enter', { timeout: 120000 }, async () => {
+  const { st } = await comPedido('git push origin main', { semLog: true, semChamada: true, semEvento: 0.1, maxMin: 0.6 });
+  assert.deepEqual(st.teclas, []);
+  assert.equal(st.textos.length, 1);
 });

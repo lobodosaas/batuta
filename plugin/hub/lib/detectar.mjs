@@ -26,14 +26,41 @@ export const lerJsonc = (arq) => {
   try { return JSON.parse(semComentarios(limpo).replace(/,(\s*[}\]])/g, '$1')); } catch { return null; }
 };
 
-/** Gerenciador de pacotes pelo lockfile: comando de instalação limpa e de rodar script. */
+const GERENCIADORES = [
+  { nome: 'pnpm', locks: ['pnpm-lock.yaml'], instalar: 'pnpm install --frozen-lockfile', rodar: (s) => `pnpm ${s}` },
+  { nome: 'yarn', locks: ['yarn.lock'], instalar: 'yarn install --frozen-lockfile', rodar: (s) => `yarn ${s}` },
+  { nome: 'bun', locks: ['bun.lock', 'bun.lockb'], instalar: 'bun install --frozen-lockfile', rodar: (s) => `bun run ${s}` },
+  { nome: 'npm', locks: ['package-lock.json'], instalar: 'npm ci --no-audit --no-fund', rodar: (s) => (s === 'test' ? 'npm test' : `npm run ${s}`) },
+];
+/**
+ * Gerenciador de pacotes pelo lockfile: comando de instalação limpa e de rodar script. Com mais de um lockfile, vale o que
+ * mudou por último no git: o outro é sobra de quem trocou de gerenciador, e a instalação limpa por ele falha.
+ */
 function gerenciador(repo) {
-  if (existsSync(join(repo, 'pnpm-lock.yaml'))) return { nome: 'pnpm', instalar: 'pnpm install --frozen-lockfile', rodar: (s) => `pnpm ${s}`, lock: 'pnpm-lock.yaml' };
-  if (existsSync(join(repo, 'yarn.lock'))) return { nome: 'yarn', instalar: 'yarn install --frozen-lockfile', rodar: (s) => `yarn ${s}`, lock: 'yarn.lock' };
-  if (existsSync(join(repo, 'bun.lockb')) || existsSync(join(repo, 'bun.lock'))) return { nome: 'bun', instalar: 'bun install --frozen-lockfile', rodar: (s) => `bun run ${s}`, lock: 'bun.lock' };
-  if (existsSync(join(repo, 'package-lock.json'))) return { nome: 'npm', instalar: 'npm ci --no-audit --no-fund', rodar: (s) => (s === 'test' ? 'npm test' : `npm run ${s}`), lock: 'package-lock.json' };
-  return { nome: 'npm', instalar: 'npm install --no-audit --no-fund', rodar: (s) => (s === 'test' ? 'npm test' : `npm run ${s}`), lock: null };
+  const achados = GERENCIADORES.flatMap((g) => g.locks.filter((l) => existsSync(join(repo, l))).map((lock) => ({ ...g, lock })));
+  if (!achados.length) return { ...GERENCIADORES.at(-1), instalar: 'npm install --no-audit --no-fund', lock: null };
+  if (new Set(achados.map((a) => a.nome)).size === 1) return achados[0];
+  const mudou = (l) => Number(git(repo, ['log', '-1', '--format=%ct', '--', l], { permitirFalha: true }) || 0);
+  return achados.map((a) => ({ a, t: mudou(a.lock) })).sort((x, y) => y.t - x.t)[0].a; // empate: a ordem da lista
 }
+
+/** tsconfig que confere os arquivos do app, ou null. A raiz só com `references` não confere nenhum (modelo do Vite). */
+function tsconfigDoApp(repo, deps) {
+  if (!deps.typescript) return null;
+  if (existsSync(join(repo, 'tsconfig.app.json'))) return 'tsconfig.app.json';
+  const raiz = lerJsonc(join(repo, 'tsconfig.json'));
+  return raiz && !(Array.isArray(raiz.files) && !raiz.files.length && !raiz.include) ? 'tsconfig.json' : null;
+}
+
+/** Testes em supabase/tests: 'deno' (rodam sozinhos), 'sql' (pedem o banco no ar) ou null. */
+function testesDoSupabase(repo) {
+  let nomes = [];
+  try { nomes = readdirSync(join(repo, 'supabase', 'tests'), { recursive: true }).map(String); } catch { return null; }
+  if (nomes.some((n) => /[._]test\.[cm]?[jt]sx?$/.test(n) && /\bDeno\.test\b/.test(ler(join(repo, 'supabase', 'tests', n)) || ''))) return 'deno';
+  return nomes.some((n) => /\.sql$/.test(n)) ? 'sql' : null;
+}
+// Sem a variável, o Deno instala o package.json no node_modules do worktree e quebra a conferência de tipos.
+const DENO_SUPABASE = `${process.platform === 'win32' ? 'set "DENO_NO_PACKAGE_JSON=1" && ' : 'DENO_NO_PACKAGE_JSON=1 '}deno test --no-lock -A supabase/tests`;
 
 /** O projeto varre todos os arquivos (então worktrees dentro dele entrariam no typecheck/testes)? */
 function varreTudo(repo) {
@@ -174,13 +201,21 @@ export function detectarProjeto(repo) {
   const andamento = worktrees > 1 || commits > 50;
   if (andamento) evid.push(`projeto em andamento: ${commits} commits, ${worktrees} worktree(s)`);
 
-  // Verify: typecheck + testes (scripts existentes), senão build.
+  // Verify: tipos + testes do banco + testes do app, do mais rápido ao mais demorado; sem script de tipos nem de teste, também o build.
   const partes = [];
   if (scripts.typecheck) partes.push(pm.rodar('typecheck'));
   else if (scripts['type-check']) partes.push(pm.rodar('type-check'));
-  if (scripts.test && !/no test specified/.test(scripts.test)) partes.push(pm.rodar('test'));
-  if (!partes.length && scripts.build) partes.push(pm.rodar('build'));
-  if (partes.length) { sug.verify = { cmd: partes.join(' && '), timeout_s: 1500 }; evid.push(`verify = ${sug.verify.cmd}: scripts do package.json`); }
+  else {
+    const ts = tsconfigDoApp(repo, deps);
+    if (ts) { partes.push(`npx tsc -p ${ts} --noEmit`); avisos.push(`o projeto não tem script de typecheck: o verify confere os tipos por ${ts}. Rode "npx tsc -p ${ts} --noEmit" uma vez na base: se já falha hoje, o time não passa do build`); }
+  }
+  const banco = testesDoSupabase(repo);
+  if (banco === 'deno') partes.push(DENO_SUPABASE);
+  else if (banco === 'sql') avisos.push('os testes de supabase/tests são SQL e pedem um banco no ar: ficaram fora do verify');
+  const temTeste = scripts.test && !/no test specified/.test(scripts.test);
+  if (temTeste) partes.push(pm.rodar('test'));
+  if (!temTeste && !scripts.typecheck && !scripts['type-check'] && scripts.build) partes.push(pm.rodar('build'));
+  if (partes.length) { sug.verify = { cmd: partes.join(' && '), timeout_s: 1500 }; evid.push(`verify = ${sug.verify.cmd}: package.json, tsconfig e supabase/tests`); }
   else if (pkg) avisos.push('package.json sem typecheck/test/build: o verify fica vazio e o e2e vira a única prova');
   else if (existsSync(join(repo, 'pyproject.toml')) || existsSync(join(repo, 'pytest.ini'))) { sug.verify = { cmd: 'python -m pytest -q', timeout_s: 1500 }; evid.push('verify = pytest: pyproject/pytest.ini'); }
   else if (existsSync(join(repo, 'Cargo.toml'))) { sug.verify = { cmd: 'cargo test', timeout_s: 1500 }; evid.push('verify = cargo test: Cargo.toml'); }

@@ -81,3 +81,50 @@ test('adopt de verdade: grava a detecção no team.json e, com --ignorar-local, 
   assert.ok(de_novo.ja_existiam.some((f) => /team\.json/.test(f)));
   assert.ok(de_novo.sugestao_nao_aplicada);
 });
+
+/** Projeto mínimo com os arquivos dados: { caminho: conteúdo }. */
+function projetoCom(arquivos) {
+  const repo = mkdtempSync(join(tmpdir(), 'agy-det-prova-'));
+  git(repo, 'init', '-q', '-b', 'main');
+  for (const [a, c] of Object.entries(arquivos)) { mkdirSync(dirname(join(repo, a)), { recursive: true }); writeFileSync(join(repo, a), typeof c === 'string' ? c : JSON.stringify(c)); }
+  commit(repo, 'init');
+  return repo;
+}
+const PKG_TS = { name: 'x', scripts: { test: 'vitest run' }, devDependencies: { vitest: '3', typescript: '5' } };
+const DENO = (process.platform === 'win32' ? 'set "DENO_NO_PACKAGE_JSON=1" && ' : 'DENO_NO_PACKAGE_JSON=1 ') + 'deno test --no-lock -A supabase/tests';
+const verifyDe = (repo) => hub(repo, 'adopt', '--simular').team_sugerido.verify.cmd;
+
+test('verify: TypeScript sem script de typecheck confere os tipos pelo tsconfig do app', () => {
+  // O modelo do Vite deixa a raiz só com referências: conferir por ela não olha arquivo nenhum.
+  assert.equal(verifyDe(projetoCom({ 'package.json': PKG_TS, 'package-lock.json': '{}', 'tsconfig.json': { files: [], references: [{ path: './tsconfig.app.json' }] }, 'tsconfig.app.json': {} })), 'npx tsc -p tsconfig.app.json --noEmit && npm test');
+  assert.equal(verifyDe(projetoCom({ 'package.json': PKG_TS, 'package-lock.json': '{}', 'tsconfig.json': {} })), 'npx tsc -p tsconfig.json --noEmit && npm test');
+});
+
+test('verify: não inventa conferência de tipos onde não há TypeScript, nem repete a do projeto', () => {
+  assert.equal(verifyDe(projetoCom({ 'package.json': { name: 'x', scripts: { test: 'vitest run' }, devDependencies: { vitest: '3' } }, 'package-lock.json': '{}', 'tsconfig.json': {} })), 'npm test', 'tsconfig só do editor, sem o typescript instalado');
+  assert.equal(verifyDe(projetoCom({ 'package.json': PKG_TS, 'package-lock.json': '{}', 'tsconfig.json': { files: [], references: [{ path: './outro.json' }] } })), 'npm test', 'raiz só com referências e sem tsconfig.app.json');
+  assert.equal(verifyDe(projetoCom({ 'package.json': { ...PKG_TS, scripts: { test: 'vitest run', typecheck: 'tsc -b' } }, 'package-lock.json': '{}', 'tsconfig.app.json': {} })), 'npm run typecheck && npm test');
+});
+
+test('verify: TypeScript sem script de teste confere os tipos e continua montando o app', () => {
+  assert.equal(verifyDe(projetoCom({ 'package.json': { ...PKG_TS, scripts: { build: 'vite build' } }, 'package-lock.json': '{}', 'tsconfig.json': {} })), 'npx tsc -p tsconfig.json --noEmit && npm run build');
+});
+
+test('verify: testes Deno do Supabase entram; os de SQL, que pedem um banco no ar, só avisam', () => {
+  const deno = projetoCom({ 'package.json': PKG_TS, 'package-lock.json': '{}', 'supabase/tests/a_contract_test.ts': "Deno.test('a', () => {});\n" });
+  assert.equal(verifyDe(deno), `${DENO} && npm test`);
+  const sql = projetoCom({ 'package.json': PKG_TS, 'package-lock.json': '{}', 'supabase/tests/a.test.sql': 'select 1;\n' });
+  assert.equal(verifyDe(sql), 'npm test');
+  assert.equal(hub(sql, 'adopt', '--simular').avisos.filter((a) => /supabase\/tests/.test(a)).length, 1);
+});
+
+test('gerenciador: com dois lockfiles vale o mudado por último no git, não o primeiro da lista', () => {
+  const repo = projetoCom({ 'package.json': PKG_TS, 'bun.lock': '{}' });
+  writeFileSync(join(repo, 'package-lock.json'), '{}');
+  git(repo, 'add', '.');
+  execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'npm'], { windowsHide: true, cwd: repo, env: { ...process.env, GIT_COMMITTER_DATE: '2030-01-01T00:00:00Z' } });
+  const t = hub(repo, 'adopt', '--simular').team_sugerido;
+  assert.equal(t.preparar.cmd, 'npm ci --no-audit --no-fund');
+  assert.equal(t.verify.cmd, 'npm test');
+  assert.match(hub(projetoCom({ 'package.json': PKG_TS, 'bun.lock': '{}' }), 'adopt', '--simular').team_sugerido.preparar.cmd, /^bun install/, 'um lockfile só: como antes');
+});

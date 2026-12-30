@@ -803,7 +803,7 @@ export async function agenteUnico(repo, p, team, papel, montarPrompt, extra = {}
       // Conversa reaberta: o prompt é o mesmo (a re-revisão se basta); se ela não abrir, a sessão nova o recebe igual.
       ...(extra.retomar ? { retomar: extra.retomar, promptNovo: complemento ? `${basePrompt}\n\n${complemento}` : basePrompt } : {}),
       permissoes: { ...permBase(repo, team), escrita: [runDir, ...(extra.escrita || [])], mcp: team.mcp[papel] || [], ...(extra.rede ? { rede: extra.rede } : {}), ...(extra.origens ? { origens: extra.origens } : {}), ...(extra.permissoes || {}), ...(papel === 'tester' && team.e2e?.navegador_visivel === true ? { navegador_visivel: true } : {}) },
-      ...(extra.urlDoApp ? { urlDoApp: extra.urlDoApp } : {}), watchdog: team.watchdog, ...modeloDe(team, papel), aoTerminar: extra.aoTerminar, ...(extra.segredos?.length ? { segredos: extra.segredos, arquivoSegredos: extra.arquivoSegredos } : {}),
+      ...(extra.urlDoApp ? { urlDoApp: extra.urlDoApp } : {}), ...(extra.poupar ? { poupar: extra.poupar } : {}), watchdog: team.watchdog, ...modeloDe(team, papel), aoTerminar: extra.aoTerminar, ...(extra.segredos?.length ? { segredos: extra.segredos, arquivoSegredos: extra.arquivoSegredos } : {}),
     };
   });
   let r = await executarPapel(extra.run || novoRun(c, p.estagio, t));
@@ -1088,6 +1088,7 @@ export async function e2e(repo, p, team) {
   };
   const subiuEm = Date.now();
   let app = subirApp();
+  const poupar = () => [app.pid]; // o app é do estágio: o fim (ou a troca) da sessão do tester não o encerra
   let sentinela;
   let estudio = null; // D-10
   /** O que o tester precisa ver e não pode ficar nos arquivos do run: uma lista só para os dois lançamentos e para a varredura. */
@@ -1115,7 +1116,7 @@ export async function e2e(repo, p, team) {
     const delta = deltaDoE2e(p, team, plano, fase);
     const montarPrompt = ({ c: cc, runDir, resultado }, notaQueda = '') => promptTester({ slug: p.slug, repo, wt: cc.integracao, spec: cc.spec, url: estudio?.url || url, criterios: criteriosDoPrompt, tarefas, licoes: licoesDaDemanda(repo, p.slug, team), resultado, orientacao, tmp: join(runDir, 'tmp'), notaQueda, delta, provadosPorTeste, comandos, conta: conta.ok ? conta : null });
     let a = await agenteUnico(repo, p, team, 'tester', (o) => montarPrompt(o),
-      { run, escrita: [tmp], urlDoApp: url, origens, segredos: segredosDoE2e(), arquivoSegredos, aoTerminar: (runDir) => guardarPlaywright(c.integracao, runDir, segredosVarridos()) });
+      { run, escrita: [tmp], urlDoApp: url, poupar, origens, segredos: segredosDoE2e(), arquivoSegredos, aoTerminar: (runDir) => guardarPlaywright(c.integracao, runDir, segredosVarridos()) });
     a = ocultarSegredos(a);
     if (!a.r && a.resultado === 'erro' && a.resultado_agente?.status === 'bloqueado' && ehPedidoDeLogin(`${a.resultado_agente.bloqueio || ''} ${a.resultado_agente.resumo || ''} ${a.motivo || ''}`)) return { ...a, pedido_conta: true };
     if (!a.r) return a;
@@ -1128,7 +1129,7 @@ export async function e2e(repo, p, team) {
     if (voltou) {
       const hora = new Date(sentinela.primeiraQueda() || Date.now()).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
       a = await agenteUnico(repo, p, team, 'tester', (o) => montarPrompt(o, `O app caiu às ${hora} e voltou; refaça os critérios depois desse horário.`),
-        { run, escrita: [tmp], urlDoApp: url, origens, segredos: segredosDoE2e(), arquivoSegredos, aoTerminar: (runDir) => guardarPlaywright(c.integracao, runDir, segredosVarridos()) });
+        { run, escrita: [tmp], urlDoApp: url, poupar, origens, segredos: segredosDoE2e(), arquivoSegredos, aoTerminar: (runDir) => guardarPlaywright(c.integracao, runDir, segredosVarridos()) });
       a = ocultarSegredos(a);
       if (!a.r) return a;
     }

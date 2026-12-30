@@ -170,7 +170,7 @@ async function rodarSessao(o, abertos, info) {
     Object.assign(sessao, extra);
     gravarJson(join(runDir, 'sessao.json'), sessao);
     cliente.kill();
-    const sobra = o.pastaDividida || outrosNaPasta(cwd) ? [] : encerrarProcessosEm(cwd); // processos que o agente deixou rodando no worktree (dividida: o estágio limpa no fim)
+    const sobra = o.pastaDividida || outrosNaPasta(cwd) ? [] : encerrarProcessosEm(cwd, { poupar: o.poupar?.() }); // processos que o agente deixou rodando no worktree (dividida: o estágio limpa no fim)
     if (sobra.length) anexarJsonl(eventos, { tipo: 'limpeza', encerrados: sobra.length, exemplos: sobra.slice(0, 3).map((p) => p.cmd) });
   };
 

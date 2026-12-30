@@ -72,12 +72,12 @@ export const semPersona = (log, persona) => String(log || '').includes(`Agent "$
 export const avisoSemPersona = (persona) => `o agy não achou a persona ${persona}: o plugin agy-sdlc está ausente ou desligado no agy. Confira com "agy agents"; ligue com "agy plugin enable agy-sdlc" ou rode o doctor --fix do hub`;
 /**
  * Pedido de permissão aberto na TUI do agy, lido do log dela ("Surfacing tool confirmation ... at step 8" sem o "Responding ...
- * stepIdx=8" depois). → número do passo, ou null. Só o trecho da última abertura conta: o pedido de uma TUI que caiu não vale.
+ * stepIdx=8" depois; no Esc do agy 1.6.5, "Interrupt cleared pending tool confirmation", sem o passo). → número do passo, ou null. Só o trecho da última abertura conta: o pedido de uma TUI que caiu não vale.
  */
 export function permissaoAberta(log) {
   const t = String(log || '');
   const abertos = new Set();
-  for (const m of t.slice(Math.max(0, t.lastIndexOf('Launching CLI mode'))).matchAll(/Surfacing tool confirmation: .*? at step (\d+)|Responding to tool confirmation: .*?stepIdx=(\d+)/g)) { if (m[1]) abertos.add(Number(m[1])); else abertos.delete(Number(m[2])); }
+  for (const m of t.slice(Math.max(0, t.lastIndexOf('Launching CLI mode'))).matchAll(/Surfacing tool confirmation: .*? at step (\d+)|Responding to tool confirmation: .*?stepIdx=(\d+)|Interrupt cleared pending tool confirmation/g)) { if (m[1]) abertos.add(Number(m[1])); else if (m[2]) abertos.delete(Number(m[2])); else abertos.clear(); }
   return abertos.size ? [...abertos].at(-1) : null;
 }
 /**
@@ -92,6 +92,11 @@ export function comandosPendentes(passos) {
   return r.tool_calls.map((c, i) => ({ passo: r.step_index + 1 + i, cmd: c?.name === 'run_command' ? String(valorDoArg(c.args?.CommandLine)) : null })).filter((c) => !feitos.has(c.passo));
 }
 const MENU_DE_COMANDO = /1\.\s*Yes, run command/i;
+/** Endereço da pergunta "Allow access to this URL?" (agy 1.6.5), se ela é a última da tela: está na linha acima dela. */
+export function enderecoPedido(tela) {
+  const m = [...String(tela || '').matchAll(/([^\s]+)\s*\r?\n\s*Allow access to this URL\?/g)].at(-1);
+  return m && !/\n\s*\S*\s*1\.\s*Yes, run command/i.test(String(tela).slice(m.index)) ? m[1].slice(0, 200) : null;
+}
 /** Argumento da chamada no transcript: o agy grava cada valor como JSON (`"\"node --test\""`). */
 const valorDoArg = (v) => { if (typeof v !== 'string') return v ?? ''; try { const x = JSON.parse(v); return typeof x === 'string' ? x : v; } catch { return v; } };
 /** Nome e título de uma chamada de ferramenta do agy, no formato que o modo ACP já grava. */
@@ -321,7 +326,9 @@ async function rodarSessaoTui(o, estudio, info) {
       if (h.esforco && h.esforco !== o.esforco) anexarJsonl(eventos, { tipo: 'esforco-ajustado', pedido: o.esforco, aplicado: h.esforco, niveis: NIVEIS_HARNESS[motor] });
     }
   } else {
-    const allow = [...(o.permissoes?.leitura || []).map((p) => `read_file(${p})`), `write_file(${cwd})`, `write_file(${runDir})`, ...(o.permissoes?.escrita || []).map((p) => `write_file(${p})`), ...(o.permissoes?.mcp || []).map((m) => `mcp(${m}/*)`), ...(canalRegistrado ? ['mcp(batuta/*)'] : [])];
+    const allow = [...(o.permissoes?.leitura || []).map((p) => `read_file(${p})`), `write_file(${cwd})`, `write_file(${runDir})`, ...(o.permissoes?.escrita || []).map((p) => `write_file(${p})`), ...(o.permissoes?.mcp || []).map((m) => `mcp(${m}/*)`), ...(canalRegistrado ? ['mcp(batuta/*)'] : []),
+      // O agy 1.6.5 pede licença por endereço, além do MCP: os do app do e2e já vão liberados, com a porta.
+      ...(o.permissoes?.origens || []).map((u) => `execute_url(${new URL(u).host})`)];
     const deny = NEGAR_CMD.map((c) => `command(${c})`);
     gravarJson(settingsArq, { permissions: { allow: [...new Set(allow)], deny } });
     confiarPasta(cwd);
@@ -424,7 +431,7 @@ async function rodarSessaoTui(o, estudio, info) {
     try { await api('/api/pty/encerrar', { id: ptyId }); } catch { /* já saiu */ }
     if (canalRegistrado) removerSessaoCanal({ cwd, token });
     // Servidores/smokes que o agente subiu em segundo plano e não encerrou seguram arquivos do worktree (EPERM depois).
-    const sobra = o.pastaDividida ? [] : encerrarProcessosEm(cwd); // dividida: o estágio limpa no fim
+    const sobra = o.pastaDividida ? [] : encerrarProcessosEm(cwd, { poupar: o.poupar?.() }); // dividida: o estágio limpa no fim
     if (sobra.length) anexarJsonl(eventos, { tipo: 'limpeza', encerrados: sobra.length, exemplos: sobra.slice(0, 3).map((p) => p.cmd) });
   };
 
@@ -495,6 +502,19 @@ async function rodarSessaoTui(o, estudio, info) {
     pedidosVistos.set(passo, v);
     v.voltas++;
     const ctx = { papel, cwd, ...(o.permissoes || {}), runDir };
+    // Endereço: o que esta sessão pode abrir já foi liberado na abertura (execute_url), então o que o agy pergunta está fora.
+    const endereco = comandosPendentes(passos).some((c) => c.passo === passo && c.cmd === null) ? enderecoPedido(tela_.slice(-3000)) : null;
+    if (endereco && v.voltas < VOLTAS_DO_PEDIDO) {
+      const alvo = mascarar(semSegredos(endereco, o.segredos));
+      if (!v.registrado) { v.registrado = true; anexarJsonl(eventos, { tipo: 'permissao', ferramenta: 'execute_url', alvo, decisao: 'negar', regra: 'endereco-fora-do-e2e', via: 'tui' }); }
+      if (passoPedido() !== passo) return; // respondido enquanto o hub decidia (o dono, pelo card)
+      await tecla('\x1b');
+      for (let i = 0; i < 6 && passoPedido() === passo; i++) await dormir(500);
+      if (passoPedido() === passo) return;
+      comandosPendentes(passos).forEach((c) => resolvidos.add(c.passo));
+      await enviar(`O hub não liberou o endereço ${alvo}: esta sessão só abre o app do teste e os endereços que o dono listou em e2e.origens do team.json. Se um critério depende dele, diga isso no resultado. Continue a MESMA tarefa. ${LEMBRETE_ENTREGA}`, 'endereço negado pela política');
+      return;
+    }
     // Com mais de um comando pendente não dá para ter certeza de qual está na tela: só aprova se todos passarem na política.
     const pendentes = comandosPendentes(passos);
     const decisoes = pendentes.some((c) => c.passo === passo) && pendentes.every((c) => c.cmd?.trim()) // outra ferramenta pendente: espera ela acabar, ou fica para o dono
@@ -554,9 +574,15 @@ async function rodarSessaoTui(o, estudio, info) {
     const ctl = lerJsonl(controleArq);
     // Conta cada pedido como lido antes de atender: o "trocar" sai daqui com return, e a sessão seguinte do mesmo
     // run começa depois dele (salvo no sessao.json pelo fechar), sem trocar de novo nem repetir o resto do lote.
-    for (const c of ctl.slice(sessao.controleLidos)) {
-      // Mensagem e cutucada esperam a decisão do pedido de permissão aberto (enviar() não cola nada com ele na tela).
-      if (['mensagem', 'cutucar'].includes(c.acao) && await pedidoAberto()) break;
+    const novos = ctl.slice(sessao.controleLidos);
+    for (const [i, c] of novos.entries()) {
+      // Mensagem e cutucada esperam a decisão do pedido de permissão aberto (enviar() não cola nada com ele na tela). Com uma
+      // troca de motor atrás delas na fila, não: esta sessão vai fechar, e a troca é justamente a saída da pergunta parada.
+      if (['mensagem', 'cutucar'].includes(c.acao) && await pedidoAberto()) {
+        if (!novos.slice(i + 1).some((x) => x.acao === 'trocar' && x.motor)) break;
+        sessao.controleLidos++;
+        continue;
+      }
       sessao.controleLidos++;
       anexarJsonl(eventos, { tipo: 'controle', acao: c.acao, texto: c.texto || '' });
       if (c.acao === 'mensagem' && c.texto) await enviar(`Orientação do orquestrador: ${String(c.texto).slice(0, 4000)}\nContinue a MESMA tarefa considerando isso. ${LEMBRETE_ENTREGA}`, 'orientação do orquestrador');

@@ -1213,7 +1213,11 @@ const comandos = {
       appendFileSync(join(dir, 'controle.jsonl'), JSON.stringify({ acao, texto: String(flags.texto || ''), ...troca }) + '\n');
     }
     evento(repo, { slug, tipo: 'controle', agente, run, acao });
-    saida({ ok: true, slug, run, agente, acao, via: r ? 'estudio' : 'arquivo' });
+    // Pergunta aberta no terminal do agy: a mensagem fica na fila até alguém responder. Sem dizer isso, "ok" parecia entregue.
+    const { permissaoAberta } = await import('./lib/worker-tui.mjs');
+    const log = join(dir, 'agy-tui.log');
+    const espera = ['mensagem', 'cutucar'].includes(acao) && existsSync(log) && permissaoAberta(readFileSync(log, 'utf8')) !== null;
+    saida({ ok: true, slug, run, agente, acao, via: r ? 'estudio' : 'arquivo', ...(espera ? { espera: 'há uma pergunta aberta no terminal do agente: isto só chega depois que alguém responder no card. A troca de motor (trocar) vale na hora' } : {}) });
   },
 
   // Encerra o estágio em andamento (agentes e processo do hub) e deixa a demanda bloqueada para retomar depois.

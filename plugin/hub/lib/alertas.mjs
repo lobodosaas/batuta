@@ -10,7 +10,7 @@ import { MOTORES } from './motores.mjs';
 /** Códigos e o que o orquestrador deve fazer. A ação vai junto no texto do alerta. */
 export const ALERTAS = {
   bloqueado: { nivel: 'atencao', acao: 'leia o motivo no resultado.json; se for ambiente (permissão, dependência, porta), corrija e relance o agente; se for a tarefa, escreva orientacao.md ou mande uma mensagem a ele' },
-  pergunta: { nivel: 'atencao', acao: 'o agente está parado numa pergunta do agy; veja a tela (agy-hub controle <slug> <agente> tela) e responda ou relance' },
+  pergunta: { nivel: 'atencao', acao: 'o agente está parado numa pergunta do agy; veja a tela (agy-hub controle <slug> <agente> tela). Mensagem e cutucada só chegam depois que alguém responder no card do agente; relançar costuma repetir a pergunta. Sem o dono por perto, troque o motor (controle <slug> <agente> trocar --motor ...), que vale na hora' },
   sandbox: { nivel: 'atencao', acao: 'um comando do agente foi negado pelo sistema (EPERM/acesso negado): é ambiente, não código; corrija a permissão ou o preparo do worktree e relance o agente' },
   sem_resultado: { nivel: 'info', acao: 'o agente terminou sem resultado.json válido (nem bloco json na resposta) mesmo depois de cobrado: o hub repete uma vez numa sessão nova, sem gastar tentativa de build' },
   infra_repeticao: { nivel: 'info', acao: 'o hub está repetindo o agente numa sessão nova (falha de infra: sem resultado, caiu, travou); só acompanhe' },

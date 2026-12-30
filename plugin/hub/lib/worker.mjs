@@ -41,6 +41,19 @@ const ativosPorCwd = new Map();
 const chaveCwd = (cwd) => resolve(String(cwd)).toLowerCase();
 const outrosNaPasta = (cwd) => (ativosPorCwd.get(chaveCwd(cwd)) || 0) > 1;
 
+/**
+ * Por que a ferramenta falhou e em quê, do update do ACP: { erro?, alvo? }. O texto vem em `content` ou em `rawOutput`, conforme a IA; o alvo
+ * (arquivo, comando, endereço), do pedido, porque o título costuma ser só o nome da ferramenta.
+ */
+export function falhaDoUpdate(u, reg = {}) {
+  const doConteudo = (Array.isArray(u.content) ? u.content : []).map((c) => c?.content?.text ?? c?.text).filter((x) => typeof x === 'string' && x.trim()).join('\n');
+  const cru = typeof u.rawOutput === 'string' ? u.rawOutput : u.rawOutput?.error;
+  const erro = doConteudo || (typeof cru === 'string' ? cru : cru?.message) || '';
+  const i = reg.entrada && typeof reg.entrada === 'object' ? reg.entrada : {};
+  const alvo = [i.path, i.filePath, i.file_path, i.command, i.url, i.pattern].find((x) => typeof x === 'string' && x.trim()) || '';
+  return { ...(erro ? { erro: mascarar(erro).trim().slice(0, 600) } : {}), ...(alvo ? { alvo: mascarar(alvo).slice(0, 200) } : {}) };
+}
+
 export async function rodarAgente(o) {
   const abertos = [];
   const info = { retomada: false };
@@ -152,7 +165,7 @@ async function rodarSessao(o, abertos, info) {
         const reg = { ferramenta: u.name || ant.ferramenta || u.kind || '', base: u.title || ant.base || '', chamadas: (typeof u.rawInput?.code === 'string' && chamadasDoCodigo(u.rawInput.code)) || ant.chamadas || '', entrada: u.rawInput ?? ant.entrada ?? null };
         if (u.toolCallId) passosAbertos.set(u.toolCallId, reg);
         if (tipo === 'tool_call' || u.status === 'completed' || u.status === 'failed') {
-          anexarJsonl(eventos, { tipo: 'passo', ferramenta: reg.ferramenta, titulo: mascarar(reg.chamadas ? `${reg.base || 'execute'}: ${reg.chamadas}` : reg.base), status: u.status || 'pending', toolCallId: u.toolCallId });
+          anexarJsonl(eventos, { tipo: 'passo', ferramenta: reg.ferramenta, titulo: mascarar(reg.chamadas ? `${reg.base || 'execute'}: ${reg.chamadas}` : reg.base), status: u.status || 'pending', toolCallId: u.toolCallId, ...(u.status === 'failed' ? falhaDoUpdate(u, reg) : {}) });
           if (u.status === 'failed') { const saida = JSON.stringify(u.content || u.rawOutput || ''); if (/EPERM|operation not permitted|UnauthorizedAccess|Access is denied|EACCES/i.test(saida)) alertar(runDir, 'sandbox', mascarar(`${u.title || ''}: ${saida}`).slice(0, 600)); }
         }
       }

@@ -1087,6 +1087,20 @@ const comandos = {
     saida({ ok: true, ...metricas(repo, lerTeam(repo)) });
   },
 
+  // O que deu errado, somado por causa: ferramenta que falhou, trava que barrou, IA que caiu, trabalho que parou.
+  //   erros [--dias N]   (padrão 7; 0 = desde sempre)   --todos: todos os projetos da máquina, só o dono (texto de um projeto não vai para o time de outro)
+  async erros() {
+    const dias = flags.dias === undefined ? 7 : Number(flags.dias);
+    if (!Number.isInteger(dias) || dias < 0 || dias > 3650) throw new Error('erros: --dias é um número de dias (0 = desde sempre)');
+    if (flags.todos) exigirDono('`erros --todos`');
+    const { relatorioDeErros } = await import('./lib/erros.mjs');
+    const { listarProjetos, nomeDoProjeto } = await import('./lib/projetos.mjs');
+    let projetos;
+    if (flags.todos) projetos = listarProjetos();
+    else { const repo = repoAdotado(); projetos = { [nomeDoProjeto(repo)]: repo }; }
+    saida({ ok: true, ...relatorioDeErros({ projetos, dias }) });
+  },
+
   // Apaga os worktrees da demanda (desfazendo antes os links do preparo). Só depois de entregue, ou com --forcar.
   async navegador() {
     // Navegador visível do projeto (Linux sem tela): o orquestrador opera pelo CDP; o dono assiste no card do Estúdio.

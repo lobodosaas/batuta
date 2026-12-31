@@ -123,6 +123,7 @@ export const FERRAMENTAS_ORQUESTRADOR = [
   { name: 'hub_reject', description: 'Reprova a demanda no estágio aprovar, com os gaps (e lições gerais opcionais).', inputSchema: obj({ slug: SLUG, gaps: { type: 'array', items: { type: 'object' }, minItems: 1, maxItems: 100 }, licoes: { type: 'array', items: str({ maxLength: 300 }), maxItems: 3 } }, ['slug', 'gaps']) },
   { name: 'hub_retomar', description: 'Retoma uma demanda bloqueada ou esgotada (as formas do dono não existem aqui).', inputSchema: obj({ slug: SLUG, motivo: str({ maxLength: 500 }), mais_tentativas: { type: 'integer', minimum: 1, maximum: 10 } }, ['slug']) },
   { name: 'hub_entregar', description: 'Entrega (merge/PR) a demanda concluída. A confirmação do dono não passa por aqui.', inputSchema: obj({ slug: SLUG }, ['slug']) },
+  { name: 'hub_guardar', description: 'Guarda no GitHub privado do dono uma cópia do que está em andamento (branches copia/...). Sem slug: tudo. Nunca mexe na base nem sobrescreve.', inputSchema: obj({ slug: SLUG }) },
   { name: 'hub_despertar', description: 'Agenda um despertar (em), lista (listar) ou cancela (cancelar: id).', inputSchema: obj({ em: str({ maxLength: 40 }), nota: str({ maxLength: 500 }), listar: { type: 'boolean' }, cancelar: str({ maxLength: 80 }) }) },
   { name: 'hub_alerta', description: 'Avisa o dono (escala, pendência ou aviso).', inputSchema: obj({ tipo: str({ maxLength: 40 }), texto: str({ maxLength: 1000 }), slug: SLUG }, ['tipo', 'texto']) },
   { name: 'hub_alertas', description: 'Alertas recentes do time.', inputSchema: obj({ slug: SLUG, n: { type: 'integer', minimum: 1, maximum: 200 } }) },
@@ -353,6 +354,7 @@ export function chamarFerramentaOrquestrador(ctx, nome, args = {}) {
       }
       case 'hub_retomar': { const x = ['retomar', a.slug]; ligar(x, 'motivo', a.motivo); ligar(x, 'mais-tentativas', a.mais_tentativas); return rodarCli(repo, x); }
       case 'hub_entregar': return rodarCli(repo, ['entregar', a.slug]);
+      case 'hub_guardar': return rodarCli(repo, ['guardar', ...(a.slug ? [a.slug] : [])]);
       case 'hub_despertar': {
         if (a.listar) return rodarCli(repo, ['despertar', '--listar']);
         if (a.cancelar) return rodarCli(repo, ['despertar', '--cancelar', a.cancelar]);

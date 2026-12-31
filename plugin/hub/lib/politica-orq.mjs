@@ -196,7 +196,7 @@ export function shellDoOrquestrador({ cmd, raiz, cwd, sempre = false }) {
   const motivo = comandoDoDono(cmd, { pastasWt: [wtDir, abs, relative(raiz, abs)].filter((p) => typeof p === 'string' && p && !p.startsWith('..')), cwdRel: cwdRel.startsWith('..') ? '' : cwdRel });
   if (motivo) return motivo;
   // Publicar na rede (push) é do dono: o orquestrador deixa a branch pronta e pede a ele. Vale com ou sem sandbox (no Windows não há).
-  if (casaLiteral(GIT_PUSH, cmd)) return '`git push` é do dono: o orquestrador deixa a branch pronta e pede a ele (Estúdio ou o terminal dele); não publica na rede. A entrega é `HUB entregar`.';
+  if (casaLiteral(GIT_PUSH, cmd)) return '`git push` é do dono: o orquestrador deixa a branch pronta e pede a ele (Estúdio ou o terminal dele); não publica na rede. Para guardar no GitHub o que está em andamento, `HUB guardar` (só branches copia/...). A entrega é `HUB entregar`.';
   if (casaLiteral(GH_PR, cmd)) return '`gh pr create` e `gh pr merge` são do dono: a entrega é `HUB entregar` (o hub faz o merge ou o push e a PR, com os gates).';
   // Escrita por shell (redirecionamento, tee, cp, mv, sed -i, Set-Content, node -e...): cada alvo passa pelo MESMO limite da ferramenta de arquivo
   // (limite da persona e regras do hub e do dono). Alvo que não dá para ler é negado: no Windows o Codex roda sem sandbox e a ponte é a trava.

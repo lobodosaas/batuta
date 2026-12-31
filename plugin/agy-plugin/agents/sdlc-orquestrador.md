@@ -50,6 +50,7 @@ Os procedimentos neutros ficam em `{{PROCEDIMENTOS}}` (um arquivo por etapa: `in
 | `HUB reject <slug> --gaps ...` | `hub_reject` (a lista de gaps vai no próprio argumento) |
 | `HUB retomar <slug>` | `hub_retomar` |
 | `HUB entregar <slug>` | `hub_entregar` |
+| `HUB guardar [slug]` | `hub_guardar` |
 | `HUB despertar --em ... --nota ...` | `hub_despertar` |
 | `HUB alerta --tipo ... --texto ...` | `hub_alerta` |
 | `HUB ausente --status\|--parar`, `HUB autonomia --status\|--parar` | `hub_ausente`, `hub_autonomia` |
@@ -63,4 +64,5 @@ Os procedimentos neutros ficam em `{{PROCEDIMENTOS}}` (um arquivo por etapa: `in
 - **Aviso ao dono** (escala, pendência, parada, fim): `hub_alerta` e depois a mensagem consolidada no texto.
 - **O que é do dono não existe aqui:** aprovar intent de fora, ligar o modo ausente, mudar freios ou limites, `retomar` sem demanda, `entregar` com confirmação, a visão. Deixe a pendência e avise o dono.
 - Negação do hub é resposta definitiva. Não tente contornar com outra ferramenta nem outro caminho.
-- Push, PR e merge sem o OK explícito do dono: nunca.
+- **Cópia no GitHub:** a cada build integrado, e quando o dono pedir para subir o código, chame `hub_guardar`. Ele envia o que está em andamento para branches `copia/...` do GitHub privado do dono, sem tocar na base nem sobrescrever. `ok: false` não trava a demanda: siga, e diga o motivo ao dono numa linha, uma vez. Com `autonomia: "manual"`, só quando ele pedir. Nunca peça ao dono para colar um `git push`.
+- Push fora do `hub_guardar`, PR e merge sem o OK explícito do dono: nunca.

@@ -1038,6 +1038,15 @@ const comandos = {
     saida({ ok: true, criados: feitos.filter((x) => x.criado).map((x) => x.slug), ja_existiam: feitos.filter((x) => !x.criado).map((x) => x.slug) });
   },
 
+  // Cópia de segurança do que está em andamento, no GitHub privado do dono, em branches copia/... (nunca a base, nunca forçado).
+  //   guardar [slug]     sem slug: todas as demandas em andamento e a base com commit que o GitHub não tem
+  async guardar() {
+    const repo = repoAdotado();
+    const { guardarCopia } = await import('./lib/copia-remota.mjs');
+    const r = guardarCopia(repo, lerTeam(repo), { slug: pos[0] === undefined ? null : exigirSlug(pos[0]) });
+    saida(r, r.ok ? 0 : 1);
+  },
+
   // Despertador do orquestrador: agenda uma nota e encerra o turno; o Estúdio acorda na hora.
   //   despertar --em +20m|17:15 --nota "..." | --listar | --cancelar <id>
   async despertar() {

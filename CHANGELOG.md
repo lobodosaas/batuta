@@ -5,6 +5,7 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões: 
 ## [Não lançado]
 
 ### Adicionado
+- **O orquestrador guarda no GitHub o que está em andamento.** Ele era barrado e pedia ao dono para colar um `git push`; até lá, o código ficava só no PC. Agora `agy-hub guardar` envia uma cópia para branches `copia/...`, só em repositório privado do dono. Não mexe na `main`, não sobrescreve cópia antiga e deixa de fora a parte que tiver chave secreta. O `git push` direto segue barrado.
 - **Página Erros no portal.** Junta o que deu problema em todos os projetos da máquina e mostra do mais repetido ao menos repetido: ferramenta que falhou, trava que barrou, IA que caiu ou não abriu, trabalho que parou. Cada item abre com os projetos, os casos mais recentes e o motivo. O comando `agy-hub erros` devolve o mesmo para um projeto; `--todos` é só do dono.
 - **A prova automática de projeto novo confere mais.** Além dos testes do app, o `adopt` inclui os tipos do TypeScript mesmo sem script de typecheck, e os testes Deno de `supabase/tests`. Antes, erro desses dois tipos passava pelo build e pela revisão e só aparecia na aprovação. Projeto já adotado não muda sozinho.
 - **Projeto novo já nasce com a IA que você escolheu.** Um arquivo desta máquina, `~/.agy-sdlc/padrao-time.json`, guarda a ferramenta e o modelo de cada papel, e todo projeto adotado dali em diante recebe essa escolha. Projeto que já existe não muda. Sem o arquivo, vale o padrão de fábrica.

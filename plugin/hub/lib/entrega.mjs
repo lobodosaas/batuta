@@ -110,6 +110,10 @@ export function conferirRemoto(repo, team = null) {
   if (dono.toLowerCase() !== String(login).trim().toLowerCase() && !organizacao && !aceito) return { ok: false, repo: slug, motivo: `o remoto ${slug} é de ${dono}, e o usuário autenticado no gh é ${String(login).trim()}; para liberar, grave "entrega": { "remoto_permitido": "${slug}" } no team.json` };
   return { ok: true, repo: slug };
 }
+/** O repositório do GitHub é privado? null se não deu para conferir. */
+export function ehPrivado(repo, slug) {
+  try { const r = JSON.parse(gh(['repo', 'view', slug, '--json', 'isPrivate'], repo)); return typeof r?.isPrivate === 'boolean' ? r.isPrivate : null; } catch { return null; }
+}
 const dormir = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
 /** Corpo da PR da entrega: a demanda, os estágios e, se existir, a rubrica da revisão (critérios, checklist, sugestões). */

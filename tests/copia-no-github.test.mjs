@@ -9,6 +9,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { guardarCopia } from '../plugin/hub/lib/copia-remota.mjs';
 import { FERRAMENTAS_ORQUESTRADOR, chamarFerramentaOrquestrador } from '../plugin/hub/lib/canal-orquestrador.mjs';
+import { repoDoRemoto } from '../plugin/hub/lib/entrega.mjs';
 import { shellDoOrquestrador } from '../plugin/hub/lib/politica-orq.mjs';
 
 const HUB = fileURLToPath(new URL('../plugin/hub/agy-hub.mjs', import.meta.url));
@@ -155,6 +156,30 @@ test('chave secreta em commit da base que só existe no PC também barra a parte
   gravar(p.repo, { 'specs/chat/pipeline.json': JSON.stringify({ slug: 'chat', estado: 'rodando', estagio: 'build', branch: 'feat/chat', base: 'main', estagios: ['build'], historico: [] }) });
   const r = p.guardar();
   assert.deepEqual([r.ok, r.guardadas, r.falhas.map((x) => x.parte).sort()], [false, [], ['chat', 'main']], JSON.stringify(r));
+});
+
+test('chave secreta que entrou só na junção, ou em arquivo que o git trata como binário, também barra', () => {
+  const chave = `AKIA${'Z9Y8'.repeat(4)}`;
+  const juncao = projeto(); const r1 = juncao.repo;
+  git(r1, 'checkout', '-q', '-b', 'lado', 'main'); commitar(r1, { 'lado.txt': 'x' });
+  git(r1, 'checkout', '-q', 'feat/chat'); git(r1, 'merge', '-q', '--no-ff', '--no-commit', 'lado'); commitar(r1, { 'k.txt': chave }, 'junção'); git(r1, 'checkout', '-q', 'main');
+  assert.equal(git(r1, 'rev-list', '--parents', '-n', '1', 'feat/chat').split(' ').length, 3, 'é um commit de junção');
+  const binario = projeto(); const r2 = binario.repo;
+  git(r2, 'checkout', '-q', 'feat/chat'); commitar(r2, { '.gitattributes': '*.dat -diff\n', 'k.dat': chave, 'n.bin': `\0${chave}` }); git(r2, 'checkout', '-q', 'main');
+  for (const [nome, p] of Object.entries({ juncao, binario })) {
+    const r = p.guardar();
+    assert.equal(r.ok, false, nome); assert.match(r.falhas[0].motivo, /chave secreta/, nome); assert.equal(p.remotas()['copia/chat'], undefined, nome);
+  }
+});
+
+test('só o endereço do próprio GitHub vale: o nome github.com dentro de outro endereço não engana', () => {
+  for (const u of ['https://github.com/dono/projeto', 'https://github.com/dono/projeto.git', 'https://x:t@github.com/dono/projeto.git', 'git@github.com:dono/projeto.git', 'ssh://git@github.com/dono/projeto.git', 'ssh://git@ssh.github.com:443/dono/projeto.git', 'https://GitHub.com/dono/projeto/']) assert.equal(repoDoRemoto(u), 'dono/projeto', u);
+  for (const u of ['https://mau.example/github.com/dono/projeto.git', 'https://mau.example/?github.com/dono/projeto', 'https://naogithub.com/dono/projeto', 'https://github.com.mau.example/dono/projeto', 'https://github.com@mau.example/dono/projeto', 'https://mau.example#@github.com/dono/projeto', 'mau:github.com/dono/projeto', 'git@mau.example:github.com/dono/projeto.git', 'ssh://mau.example/github.com/dono/projeto', 'ext::sh -c x github.com/dono/projeto', '//mau/github.com/dono/projeto', 'file://mau/github.com/dono/projeto', 'git://mau.example/github.com/dono/projeto']) assert.equal(repoDoRemoto(u), null, u);
+  const p = projeto();
+  git(p.repo, 'remote', 'set-url', 'origin', 'https://mau.invalid/github.com/dono/projeto.git');
+  const r = p.guardar(); assert.equal(r.ok, false); assert.match(r.erro, /não reconheci/);
+  git(p.repo, 'remote', 'set-url', 'origin', p.bare); git(p.repo, 'config', 'remote.origin.pushurl', 'https://mau.invalid/github.com/dono/projeto.git');
+  assert.match(p.guardar().erro, /endereço de envio/);
 });
 
 test('pipeline apontando para a base ou para outro nome não vira envio', () => {

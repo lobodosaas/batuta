@@ -79,9 +79,16 @@ export function gates(p, { base, ausente, confirmado, plano = false, team = null
 const gh = (args, cwd) => { const [cmd, ...pre] = (process.env.AGY_SDLC_GH_BIN || 'gh').split('|'); return execFileSync(cmd, [...pre, ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true }).trim(); };
 function temGh() { try { gh(['--version']); return true; } catch { return false; } }
 
+// O servidor tem de ser o próprio github.com: o nome solto no meio do endereço (`https://outro/github.com/dono/repo`) passaria na
+// conferência do gh e o código iria para o outro. Pasta local (um espelho na máquina) segue valendo; `//servidor/...` é rede e não entra.
+const NO_GITHUB = [
+  String.raw`https?:\/\/(?:[^/@\\\s?#]*@)?github\.com(?::443)?\/`, String.raw`ssh:\/\/(?:[\w.-]+@)?(?:ssh\.)?github\.com(?::\d+)?\/`, String.raw`(?:\w[\w.-]*@)?github\.com:\/?`,
+  process.platform === 'win32' ? String.raw`[A-Z]:[/\\](?:[^:]*[/\\])?github\.com[/\\]` : String.raw`\/(?!\/)(?:[^:]*\/)?github\.com\/`,
+].join('|');
+const REPO_NO_GITHUB = new RegExp(String.raw`^(?:${NO_GITHUB})([^/\\:\s]+)[/\\]([^/\\\s]+?)(?:\.git)?[/\\]?$`, 'i');
 /** "dono/repo" do remoto no GitHub (https, ssh ou scp), ou null. */
 export function repoDoRemoto(url) {
-  const m = /github\.com[:/\\]+([^/\\:\s]+)[/\\]([^/\\\s]+?)(?:\.git)?[/\\]?$/i.exec(String(url || '').trim());
+  const m = REPO_NO_GITHUB.exec(String(url || '').trim());
   return m ? `${m[1]}/${m[2]}` : null;
 }
 const PERMISSOES_DE_ESCRITA = ['ADMIN', 'MAINTAIN', 'WRITE'];

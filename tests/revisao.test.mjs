@@ -482,8 +482,8 @@ process.exit(1)`);
   const p = projeto({ envExtra: env });
   p.aprovar();
   git(remoto, 'init', '-q', '--bare');
-  // F39: o dono/repo sai do origin; o host .invalid garante que nenhum fetch chega à rede.
-  git(p.repo, 'remote', 'add', 'origin', 'https://git.invalid/github.com/x/y.git');
+  // F39: o dono/repo sai do origin; a pasta que não existe garante que nenhum fetch chega à rede.
+  git(p.repo, 'remote', 'add', 'origin', join(remoto, 'github.com', 'x', 'y.git'));
   git(p.repo, 'config', 'remote.origin.pushurl', remoto);
   {
     const rodar = (c) => { writeFileSync(env.GH_CENARIO, JSON.stringify(c)); writeFileSync(env.GH_LOG, ''); return p.hub('entregar', 'todo', '--confirmado'); };

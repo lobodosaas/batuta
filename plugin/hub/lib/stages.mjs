@@ -547,15 +547,18 @@ async function construir(repo, p, team, estadoTarefas) {
   // Jogar fora: reprovações seguidas desde o último recomeço → todos recomeçam do commit inicial da demanda.
   // Correção que não é do dev (arquitetura, teste de aceite) já feita: o hub confere tudo de novo sem acordar dev nenhum.
   const soConferir = !!p.so_conferir && !gaps.length;
-  const refazer = !soConferir && !!p.commit_inicial && team.refazer_apos > 0 && p.adw !== 'enxame' && reprovacoesSeguidas(p) >= team.refazer_apos; // a mãe não recomeça do zero: perderia as fases
+  let refazer = !soConferir && !!p.commit_inicial && team.refazer_apos > 0 && p.adw !== 'enxame' && reprovacoesSeguidas(p) >= team.refazer_apos; // a mãe não recomeça do zero: perderia as fases
   let headRefazer;
   if (refazer) {
     const reset = refazerIntegracao(c.integracao, p, p.base);
-    if (!reset.ok) return { resultado: 'erro', motivo: reset.motivo, inicio, run };
-    headRefazer = head(c.integracao);
+    if (!reset.ok && !reset.conflito) return { resultado: 'erro', motivo: reset.motivo, inicio, run };
     p.refeito_em = t;
-    esquecer(repo, p.slug); // jogar fora: as conversas guardadas (devs e reviewer) levariam a abordagem descartada
-    anexarJsonl(join(c.runs, 'eventos-hub.jsonl'), { t: agora(), tipo: 'refazer', tentativa: t, reprovacoes: team.refazer_apos, alvo: reset.alvo, base: reset.base });
+    refazer = reset.ok;
+    if (refazer) {
+      headRefazer = head(c.integracao);
+      esquecer(repo, p.slug); // jogar fora: as conversas guardadas (devs e reviewer) levariam a abordagem descartada
+      anexarJsonl(join(c.runs, 'eventos-hub.jsonl'), { t: agora(), tipo: 'refazer', tentativa: t, reprovacoes: team.refazer_apos, alvo: reset.alvo, base: reset.base });
+    } else evento(repo, { slug: p.slug, tipo: 'recomeco_dispensado', tentativa: t, motivo: reset.motivo }); // recomeçar daria conflito com a base: corrige em cima do que está pronto
   }
   const rodar = soConferir ? [] : refazer || t === 1 || comGap.has('*') || !tarefas.some((x) => comGap.has(`dev-${x.n}`))
     ? tarefas : tarefas.filter((x) => comGap.has(`dev-${x.n}`));

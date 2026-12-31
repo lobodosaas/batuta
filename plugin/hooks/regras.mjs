@@ -8,6 +8,7 @@ import { lerAusente } from '../hub/lib/ausente.mjs';
 import { lerJson } from '../hub/lib/util.mjs';
 import { confiado, versionado } from '../hub/lib/confiados.mjs';
 import { textoDoCelular } from '../hub/lib/celular.mjs';
+import { TEXTO_LIVRE, modoLivre } from '../hub/lib/politica-orq.mjs';
 
 if (!sessaoDoEstudio()) process.exit(0);
 const ent = lerEntrada();
@@ -35,5 +36,5 @@ const linhaAusente = aus && !aus.parado
 const linhaPlano = confirmado && !aus && lerJson(join(raiz, '.agy-sdlc', 'team.json'), {})?.autonomia !== 'manual'
   ? `\nAUTONOMIA DO PLANO: SPEC com Status approved é autorização do dono para o plano inteiro. Conduza os estágios, entregue na base com node "${hub}" entregar <slug> (nunca main/master) e siga para a próxima SPEC aprovada, sem perguntar se pode prosseguir. Código já integrado por fora numa branch ou PR: node "${hub}" entregar <slug> --fora <ref> --motivo "..." (já na base, o hub registra sozinho). Escale só pela lista fechada, numa mensagem consolidada, e rode node "${hub}" autonomia --parar --motivo "...".`
   : '';
-const ctx = `${regras}\nHub do agy-sdlc: node "${hub}" <cmd> (status, init, stage, approve, reject, retomar, entregar, autonomia, ausente, presente, estudio, painel, cronograma, memoria, doctor).\nProjeto adotado: ${raiz}\n${linhaEstudio}${linhaAusente}${linhaPlano}\n${confirmado ? textoDoCelular({ repo: raiz, papel: 'orquestrador' }) : ''}`;
+const ctx = `${regras}\nHub do agy-sdlc: node "${hub}" <cmd> (status, init, stage, approve, reject, retomar, entregar, autonomia, ausente, presente, estudio, painel, cronograma, memoria, doctor).\nProjeto adotado: ${raiz}\n${linhaEstudio}${linhaAusente}${linhaPlano}${modoLivre(raiz) ? `\n${TEXTO_LIVRE}` : ''}\n${confirmado ? textoDoCelular({ repo: raiz, papel: 'orquestrador' }) : ''}`;
 process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: ctx } }));

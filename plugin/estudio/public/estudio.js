@@ -1655,6 +1655,7 @@
       sel.replaceChildren(...autonomiaCarregada.modos.map((m) => Object.assign(el('option', '', t(`time.autonomia.${m}`)), { value: m })));
       sel.value = autonomiaCarregada.modo;
       $('#time-autonomia-retomadas').value = autonomiaCarregada.retomadas_max;
+      $('#time-autonomia-livre').checked = autonomiaCarregada.livre === true;
     }
     ajudaAutonomia();
     try {
@@ -1938,7 +1939,8 @@
     if (autonomiaCarregada) {
       const modo = $('#time-autonomia-modo').value; const ret = $('#time-autonomia-retomadas').value;
       const mudouRet = ret !== '' && Number(ret) !== autonomiaCarregada.retomadas_max;
-      if (modo !== autonomiaCarregada.modo || mudouRet) corpo.autonomia = { modo, ...(mudouRet ? { retomadas_max: Number(ret) } : {}) };
+      const livre = $('#time-autonomia-livre').checked; const mudouLivre = livre !== (autonomiaCarregada.livre === true);
+      if (modo !== autonomiaCarregada.modo || mudouRet || mudouLivre) corpo.autonomia = { modo, ...(mudouRet ? { retomadas_max: Number(ret) } : {}), ...(mudouLivre ? { livre } : {}) };
     }
     try {
       await api('api/time', { method: 'POST', body: JSON.stringify(corpo) });

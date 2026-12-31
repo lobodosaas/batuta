@@ -16,6 +16,7 @@ import { lerEntrada, raizAdotada } from './comum.mjs';
 import { versionado } from '../hub/lib/confiados.mjs';
 import { ORDEM_AUSENTE, assinatura, demandas, deveAcordar, estagioRodando, gravarAusente, gravarAutonomia, lerAusente, lerAutonomia, modoAutonomia, pendencias, retomarAusente } from '../hub/lib/ausente.mjs';
 import { lerJson } from '../hub/lib/util.mjs';
+import { TEXTO_LIVRE, modoLivre } from '../hub/lib/politica-orq.mjs';
 
 if (process.env.AGY_SDLC_DENTRO_ESTUDIO !== '1') process.exit(0);
 const ent = lerEntrada();
@@ -80,4 +81,4 @@ Ainda falta:
 ${passos}
 Regras: nada sai sem revisão; merge só por "entregar" (o hub confere os gates e nunca vai para main/master${aus.permitir_main ? ', a não ser que o dono tenha liberado' : ''}); nunca push forçado, nunca apagar dados.
 Se estiver realmente travado (perigo, segredo, cota, falta de acesso), rode node "${hub}" ausente --parar --motivo "<por quê>", mande uma PushNotification ao dono e pare.`;
-process.stdout.write(JSON.stringify({ decision: 'block', reason }));
+process.stdout.write(JSON.stringify({ decision: 'block', reason: modoLivre(raiz) ? `${reason}\n${TEXTO_LIVRE}` : reason }));

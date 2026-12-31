@@ -1,0 +1,144 @@
+// Modo livre (team.json → autonomia.livre): o dono liga e o orquestrador passa a escrever no código, nos testes e nos worktrees do time.
+// O que é do dono (o próprio botão, segredos, freios, estado do hub, push) continua barrado. Desligado, nada muda.
+import './home-temp.mjs';
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { decidirHook } from '../plugin/hub/lib/ponte-tui.mjs';
+import { escritaDoOrquestrador, shellDoOrquestrador } from '../plugin/hub/lib/politica-orq.mjs';
+import { orquestradorLivre, validarAutonomia } from '../plugin/hub/lib/autonomia.mjs';
+import { comandoDoDono } from '../plugin/hooks/dono.mjs';
+import { confiar } from '../plugin/hub/lib/confiados.mjs';
+import { barraDoAceite } from '../plugin/hub/lib/aceite.mjs';
+import { refazerIntegracao } from '../plugin/hub/lib/convergencia.mjs';
+import { git, projetoHub } from './projeto-hub.mjs';
+
+const PLUGIN = join(dirname(fileURLToPath(import.meta.url)), '..', 'plugin');
+const HUB = join(PLUGIN, 'hub', 'agy-hub.mjs');
+function projeto({ livre = true, conhecido = true } = {}) {
+  const raiz = mkdtempSync(join(tmpdir(), 'agy-livre-')).replace(/\\/g, '/');
+  for (const d of ['.agy-sdlc', 'specs/x', 'src', 'tests/aceite']) mkdirSync(join(raiz, d), { recursive: true });
+  writeFileSync(join(raiz, '.agy-sdlc/team.json'), JSON.stringify({ wt_dir: `../${raiz.split('/').pop()}-wt`, autonomia: { modo: 'escura', ...(livre ? { livre: true } : {}) } }));
+  writeFileSync(join(raiz, 'specs/x/SPEC.md'), 'Status: approved\n');
+  writeFileSync(join(raiz, 'specs/x/pipeline.json'), JSON.stringify({ slug: 'x', estado: 'rodando', estagio: 'build' }));
+  execFileSync('git', ['init', '-q', '-b', 'main', raiz], { windowsHide: true });
+  if (conhecido) confiar(raiz);
+  return { raiz, wt: `${raiz}-wt/x/integracao` };
+}
+const ctx = (raiz) => ({ papel: 'orquestrador', cwd: raiz, raiz, leitura: [raiz], escrita: [raiz], mcp: [], rede: [] });
+const escreve = (raiz, abs) => decidirHook({ hook_event_name: 'PreToolUse', cwd: raiz, tool_name: 'Write', tool_input: { file_path: abs, content: 'x' } }, ctx(raiz)).decisao;
+const roda = (raiz, cmd) => decidirHook({ hook_event_name: 'PreToolUse', cwd: raiz, tool_name: 'Bash', tool_input: { command: cmd } }, ctx(raiz)).decisao;
+
+const DO_CODIGO = ['src/a.ts', 'tests/aceite/menu.test.ts', 'docs/adr/0001.md', 'app.json'];
+test('ligado: escreve código, teste e a pasta do time, pela ferramenta e pelo shell', () => {
+  const { raiz, wt } = projeto();
+  for (const rel of DO_CODIGO) assert.equal(escreve(raiz, `${raiz}/${rel}`), 'permitir', rel);
+  assert.equal(escreve(raiz, `${wt}/src/a.ts`), 'permitir', 'pasta de integração');
+  for (const cmd of [`git -C "${wt}" merge --no-ff main`, `git -C "${wt}" checkout fb5a045 -- tests/aceite/menu.test.ts`, 'cp a.ts src/b.ts', 'echo x > tests/aceite/menu.test.ts', 'for f in a b; do echo x > "src/$f.ts"; done']) assert.equal(roda(raiz, cmd), 'permitir', cmd);
+  assert.equal(escritaDoOrquestrador({ abs: join(raiz, 'src/a.ts'), raiz }), null, 'o hook do Claude usa a mesma regra');
+});
+
+test('desligado: tudo segue barrado como antes', () => {
+  const { raiz, wt } = projeto({ livre: false });
+  for (const rel of DO_CODIGO) assert.equal(escreve(raiz, `${raiz}/${rel}`), 'negar', rel);
+  assert.equal(escreve(raiz, `${wt}/src/a.ts`), 'negar');
+  assert.equal(roda(raiz, 'echo x > tests/aceite/menu.test.ts'), 'negar');
+});
+
+test('ligado: o que é do dono continua barrado', () => {
+  const { raiz } = projeto();
+  for (const rel of ['VISION.md', 'specs/x/pipeline.json', 'specs/x/revisao.json', '.agy-sdlc/pausa.json', '.agy-sdlc/ausente.json', '.agy-sdlc/segredos/x', '.agy-sdlc/intents-aprovados.json']) assert.equal(escreve(raiz, `${raiz}/${rel}`), 'negar', rel);
+  assert.equal(escreve(raiz, join(homedir(), '.agy-sdlc', 'confiados.json')), 'negar', 'pasta do hub na casa do dono');
+  for (const cmd of ['git push origin main', 'gh pr merge 3', 'echo x > .agy-sdlc/pausa.json', 'node /p/agy-hub.mjs entregar x --confirmado', 'node /p/agy-hub.mjs retomar x --dono']) assert.equal(roda(raiz, cmd), 'negar', cmd);
+});
+
+test('o orquestrador não liga o próprio botão: arquivo, comando e hub', () => {
+  const { raiz } = projeto({ livre: false });
+  const time = join(raiz, '.agy-sdlc/team.json');
+  const com = JSON.stringify({ ...JSON.parse(readFileSync(time, 'utf8')), autonomia: { modo: 'escura', livre: true } });
+  assert.match(escritaDoOrquestrador({ abs: time, raiz, ferramenta: 'Write', entrada: { content: com } }), /autonomia é do dono/);
+  assert.match(comandoDoDono('node /p/agy-hub.mjs autonomia --livre sim'), /do dono/);
+  assert.match(shellDoOrquestrador({ cmd: 'node /p/agy-hub.mjs autonomia --livre=sim', raiz }), /do dono/);
+  const r = spawnSync(process.execPath, [HUB, 'autonomia', '--livre', 'sim', '--repo', raiz], { windowsHide: true, encoding: 'utf8', cwd: raiz, env: { ...process.env, AGY_SDLC_ORQ: '1' } });
+  assert.notEqual(r.status, 0);
+  assert.match(r.stdout, /é do dono/);
+  assert.equal(JSON.parse(readFileSync(time, 'utf8')).autonomia.livre, undefined);
+});
+
+test('projeto que o dono não confirmou nesta máquina (veio num clone) não vale como livre', () => {
+  const { raiz } = projeto({ conhecido: false });
+  assert.equal(escreve(raiz, `${raiz}/src/a.ts`), 'negar');
+});
+
+test('comando do dono e painel: liga e desliga sem mexer no resto da autonomia', async () => {
+  const { raiz } = projeto({ livre: false });
+  const time = () => JSON.parse(readFileSync(join(raiz, '.agy-sdlc/team.json'), 'utf8'));
+  const env = { ...process.env }; delete env.AGY_SDLC_ORQ; delete env.AGY_SDLC_DENTRO_ESTUDIO;
+  const cli = (v) => JSON.parse(execFileSync(process.execPath, [HUB, 'autonomia', '--livre', v, '--repo', raiz], { windowsHide: true, encoding: 'utf8', cwd: raiz, env }).trim().split('\n').pop());
+  assert.equal(cli('sim').livre, true);
+  assert.deepEqual(time().autonomia, { modo: 'escura', livre: true });
+  assert.equal(orquestradorLivre(time()), true);
+  assert.equal(cli('nao').livre, false);
+  assert.equal(orquestradorLivre(time()), false);
+  assert.throws(() => cli('talvez'));
+  const { configTime, salvarTime } = await import('../plugin/estudio/server.mjs');
+  assert.equal(configTime(raiz).autonomia.livre, false);
+  salvarTime(raiz, { autonomia: { modo: 'escura', livre: true } });
+  assert.equal(configTime(raiz).autonomia.livre, true);
+  salvarTime(raiz, { autonomia: { modo: 'plano' } });
+  assert.deepEqual([configTime(raiz).autonomia.modo, configTime(raiz).autonomia.livre], ['plano', true], 'trocar o modo não desliga');
+  assert.throws(() => validarAutonomia({ modo: 'plano', livre: 'sim' }), /livre/);
+});
+
+test('o orquestrador fica sabendo: na abertura e no lembrete do fim do turno, só com o botão ligado', () => {
+  const env = { ...process.env, AGY_SDLC_DENTRO_ESTUDIO: '1' };
+  const hook = (nome, raiz) => execFileSync(process.execPath, [join(PLUGIN, 'hooks', nome)], { windowsHide: true, input: JSON.stringify({ cwd: raiz }), env, encoding: 'utf8' });
+  const sim = projeto().raiz; const nao = projeto({ livre: false }).raiz;
+  assert.match(hook('regras.mjs', sim), /MODO LIVRE LIGADO/);
+  assert.doesNotMatch(hook('regras.mjs', nao), /MODO LIVRE/);
+  assert.match(hook('continuar-ausente.mjs', sim), /MODO LIVRE LIGADO/);
+  assert.doesNotMatch(hook('continuar-ausente.mjs', nao), /MODO LIVRE/);
+});
+
+test('teste de aceite mudado: no modo livre o hub aceita a versão de agora e segue exigindo que passe', () => {
+  const t = projetoHub();
+  const gravar = (f, x) => { mkdirSync(dirname(join(t.integ, f)), { recursive: true }); writeFileSync(join(t.integ, f), x); };
+  const teste = (v) => `import { test } from 'node:test';\nimport assert from 'node:assert/strict';\ntest('A1', () => assert.equal(1, ${v}));\n`;
+  gravar('tests/aceite/a.test.mjs', teste(1));
+  const aceite = () => ({ pasta: 'tests/aceite', arquivos: ['tests/aceite/a.test.mjs', 'tests/aceite/sumiu.test.mjs'], testes: ['tests/aceite/a.test.mjs', 'tests/aceite/sumiu.test.mjs'], shas: { 'tests/aceite/a.test.mjs': 'velho', 'tests/aceite/sumiu.test.mjs': 'velho' } });
+  const barra = (p, livre) => barraDoAceite(t.repo, p, { qualidade: { pasta: 'tests/aceite', cmd: 'node --test {arquivos}' }, autonomia: { modo: 'plano', livre } }, { integracao: t.integ }, 'r', 'agora', []);
+  assert.match(barra({ slug: 'todo', aceite: aceite() }, false).motivo, /alterado|removido/);
+  const p = { slug: 'todo', aceite: aceite() };
+  assert.equal(barra(p, true), null);
+  assert.deepEqual(p.aceite.arquivos, ['tests/aceite/a.test.mjs']);
+  assert.equal(p.aceite.shas['tests/aceite/a.test.mjs'], git(t.integ, 'hash-object', 'tests/aceite/a.test.mjs'));
+  assert.ok(t.eventos().some((e) => e.tipo === 'aceite_livre' && e.sumiram.includes('tests/aceite/sumiu.test.mjs')));
+  gravar('tests/aceite/a.test.mjs', teste(2));
+  assert.match(barra({ slug: 'todo', aceite: aceite() }, true).motivo, /ainda falham/, 'teste vermelho segue barrando');
+  const so = aceite(); so.arquivos = so.testes = ['tests/aceite/sumiu.test.mjs'];
+  assert.match(barra({ slug: 'todo', aceite: so }, true).motivo, /removido/, 'sem teste nenhum não passa');
+});
+
+test('recomeço que conflita com a base não joga fora o que já estava junto', { timeout: 300000 }, () => {
+  const t = projetoHub({ time: { refazer_apos: 1, max_tentativas_build: 5 } });
+  const commit = (wt, x) => { writeFileSync(join(wt, 'menu.txt'), x); git(wt, 'add', 'menu.txt'); git(wt, 'commit', '-q', '-m', x); return git(wt, 'rev-parse', 'HEAD'); };
+  const inicial = commit(t.integ, 'demanda\n');
+  const base = mkdtempSync(join(tmpdir(), 'agy-livre-base-'));
+  git(t.repo, 'worktree', 'add', '-q', base, 'dev'); commit(base, 'base\n');
+  try { git(t.integ, 'merge', '-q', 'dev'); } catch { /* conflito esperado */ }
+  writeFileSync(join(t.integ, 'menu.txt'), 'os dois\n'); git(t.integ, 'add', 'menu.txt'); git(t.integ, 'commit', '-q', '-m', 'junta a base');
+  const junto = git(t.integ, 'rev-parse', 'HEAD');
+  const p = { slug: 'todo', commit_inicial: inicial, historico: [] };
+  const r = refazerIntegracao(t.integ, p, 'dev');
+  assert.deepEqual([r.ok, r.conflito], [false, true]);
+  assert.equal(git(t.integ, 'rev-parse', 'HEAD'), junto);
+  t.gravarP({ ...t.p(), estagio: 'build', estado: 'rodando', tentativa_build: 2, commit_inicial: inicial, gaps_pendentes: [{ dono: '*', descricao: 'corrija', origem: 'review' }], historico: [{ estagio: 'review', tentativa: 1, resultado: 'fail', gaps_n: 1 }] });
+  const b = t.hub('stage', 'todo');
+  assert.equal(b.resultado, 'pass', JSON.stringify(b));
+  assert.equal(readFileSync(join(t.integ, 'menu.txt'), 'utf8'), 'os dois\n');
+  assert.ok(t.eventos().some((e) => e.tipo === 'recomeco_dispensado'));
+});

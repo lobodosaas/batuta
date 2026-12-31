@@ -13,7 +13,7 @@ import { gravaNaPastaPorShell, soLeituras } from './shell-destinos.mjs';
 import { gravaSoNoRascunho, semApagarRascunho } from './rascunho.mjs';
 import { violaLimite, ehNomeDoResultadoDoRun, ehResultadoDoProprioRun, temTravessia } from './limite-papel.mjs';
 import { analisarNomeDiretoAgy, nomeDiretoDoPedido, ehCanalBatutaDireto } from './nome-mcp.mjs';
-import { escritaDoOrquestrador, shellDoOrquestrador } from './politica-orq.mjs';
+import { escritaDoOrquestrador, shellDoOrquestrador, modoLivre } from './politica-orq.mjs';
 import { leituraAmplaDoHub } from './pasta-do-hub.mjs';
 import { leituraFora } from './shell-leitura.mjs';
 import { alvosDeEscrita } from './shell-escrita.mjs';
@@ -381,7 +381,8 @@ function decidirOrquestrador(req, ctx, { tc, nome, titulo, kind, ps, crus = ps }
     const entrada = tc.rawInput || tc.args || {};
     if (!ps.length) return saida('negar', 'orquestrador-escrita-sem-caminho', '');
     // O limite da persona (escreve:/nunca:: nunca src/**, tests/**, ADR, arquitetura, VISION.md) vale primeiro, como para os outros papéis.
-    if (ps.some((p) => violaLimite('orquestrador', p, cwd || raiz))) return saida('negar', 'limite-do-papel', ps.join(', '));
+    // No modo livre, ligado pelo dono, ele não vale: ficam as regras do hub e do dono, logo abaixo.
+    if (!modoLivre(raiz) && ps.some((p) => violaLimite('orquestrador', p, cwd || raiz))) return saida('negar', 'limite-do-papel', ps.join(', '));
     // Cada caminho como o pedido o escreveu (sem arrumar `..` pelo texto nem juntar repetidos): a regra de atalhos anda o caminho no disco.
     const absoluto = (p) => isAbsolute(p) || /^[a-zA-Z]:[\\/]/.test(p);
     for (const p of raiz ? crus : []) { // sem projeto adotado só vale o limite da persona (o hook também deixa passar)

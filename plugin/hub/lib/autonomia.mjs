@@ -22,6 +22,10 @@ export function validarAutonomia(v) {
     if (!Number.isInteger(n) || n < 0 || n > RETOMADAS_TETO) throw new Error(`retomadas_max: inteiro de 0 a ${RETOMADAS_TETO}`);
     out.retomadas_max = n;
   }
+  if (v.livre !== undefined) {
+    if (typeof v.livre !== 'boolean') throw new Error('livre: true ou false');
+    out.livre = v.livre;
+  }
   return out;
 }
 
@@ -36,6 +40,8 @@ export const ehEscura = (team) => modoAutonomia(team) === 'escura';
 export const PROTEGIDAS = ['main', 'master'];
 /** A entrega nesta base é só do dono? */
 export const soDoDono = (team, base) => PROTEGIDAS.includes(base) && objeto(team).main !== true;
+/** Modo livre: o dono deixou o orquestrador escrever no código, nos testes e nos worktrees do time (politica-orq.mjs). */
+export const orquestradorLivre = (team) => objeto(team).livre === true;
 /** O orquestrador conduz o plano sem pedir licença (plano ou escura). */
 export const autonomiaAtiva = (team) => modoAutonomia(team) !== 'manual';
 
@@ -58,7 +64,21 @@ export function gravarModoAutonomia(repo, modo, team, { main = null } = {}) {
   // Forma objeto ({ modo, retomadas_max, externos }) mantém os outros campos; só o modo muda.
   team.autonomia = team.autonomia && typeof team.autonomia === 'object' ? { ...team.autonomia, modo } : modo;
   if (main !== null) team.autonomia = { ...(typeof team.autonomia === 'object' ? team.autonomia : { modo }), main };
+  gravarTeam(repo, team, anterior);
+  return modo;
+}
+
+/** O dono liga ou desliga o modo livre (grava no team.json, sem mexer no modo). Recusa dentro da sessão do orquestrador. */
+export function gravarLivre(repo, livre, team) {
+  exigirDono('`autonomia --livre`');
+  const anterior = JSON.parse(JSON.stringify(team));
+  team.autonomia = { ...objeto(team), modo: modoAutonomia(team), livre };
+  if (!livre) delete team.autonomia.livre;
+  gravarTeam(repo, team, anterior);
+  return livre;
+}
+
+function gravarTeam(repo, team, anterior) {
   registrarOrigem(repo, team, anterior); // o dono mudou pelo CLI: mesmo registro do painel, sem config_fora
   writeFileSync(join(repo, '.agy-sdlc', 'team.json'), JSON.stringify(team, null, 2) + '\n');
-  return modo;
 }

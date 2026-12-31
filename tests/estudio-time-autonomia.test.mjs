@@ -28,7 +28,7 @@ test('Autonomia: o hub expõe os modos e a validação que o painel usa', () => 
 
 test('Autonomia: configTime traz o modo, as retomadas efetivas e os modos aceitos', async () => {
   const { configTime } = await import('../plugin/estudio/server.mjs');
-  assert.deepEqual(configTime(repoCom({ motores: { padrao: 'agy' } })).autonomia, { modo: 'plano', retomadas_max: 0, externos: false, modos: ['manual', 'plano', 'escura'] });
+  assert.deepEqual(configTime(repoCom({ motores: { padrao: 'agy' } })).autonomia, { modo: 'plano', retomadas_max: 0, externos: false, livre: false, modos: ['manual', 'plano', 'escura'] });
   assert.equal(configTime(repoCom({ autonomia: 'escura' })).autonomia.retomadas_max, 3);
 });
 

@@ -54,7 +54,8 @@ export function refazerIntegracao(wt, p, base) {
   const ref = baseDoDiff(wt, base);
   if (git(wt, ['merge', '--no-ff', '--no-edit', '-q', ref], { permitirFalha: true }) === null) {
     git(wt, ['merge', '--abort'], { permitirFalha: true });
-    return { ok: false, motivo: `conflito ao juntar ${ref} no refazer` };
+    voltarPara(wt, antes); // a junção com a base que já estava feita não se perde: quem chamou segue sem recomeçar
+    return { ok: false, conflito: true, motivo: `conflito ao juntar ${ref} no refazer` };
   }
   return { ok: true, alvo, base: ref };
 }

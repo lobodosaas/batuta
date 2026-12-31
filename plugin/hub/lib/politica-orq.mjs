@@ -125,6 +125,18 @@ export const TEXTO_LIVRE = 'MODO LIVRE LIGADO pelo dono: você também escreve n
 const ABRE_NO_LIVRE = new Set(['.agy-sdlc/wt/**', 'docs/arquitetura/**', 'docs/adr/**']);
 
 /**
+ * A pasta dos worktrees serve de passagem? `wt_dir` é do team.json, que o orquestrador edita: apontado para o projeto, para uma pasta acima
+ * dele ou para onde o hub e o dono guardam o que é deles, ele abriria tudo. Aí as outras regras continuam valendo.
+ */
+const DO_HUB_E_DO_DONO = [...ORQUESTRADOR.nunca.filter((g) => !/^docs\/|\/wt\/\*\*$/.test(g)), '.agy-sdlc/team.json', '.agy-sdlc/mcp/**', 'intent/**', '.git/**'].map((g) => g.replace(/\/?\*.*$/, '').toLowerCase());
+function wtSeparado(raiz, wtRaiz) {
+  if (dentroDe(raiz, wtRaiz)) return false;
+  const rel = relative(raiz, wtRaiz).replace(/\\/g, '/').toLowerCase();
+  if (rel.startsWith('..') || isAbsolute(rel)) return true;
+  return !DO_HUB_E_DO_DONO.some((p) => p === rel || p.startsWith(`${rel}/`) || rel.startsWith(`${p}/`));
+}
+
+/**
  * Motivo para negar a escrita do orquestrador em `abs`, ou null.
  * @param {object} o { abs: caminho absoluto, raiz: projeto adotado, ferramenta: nome da ferramenta, entrada: tool_input
  *   ({ content, old_string, new_string, edits } quando o harness os manda), sempre: vale a regra de script mesmo sem demanda rodando
@@ -132,6 +144,13 @@ const ABRE_NO_LIVRE = new Set(['.agy-sdlc/wt/**', 'docs/arquitetura/**', 'docs/a
  */
 export function escritaDoOrquestrador({ abs, cru = null, raiz, ferramenta = 'Write', entrada = {}, sempre = false, shell = false }) {
   const livre = modoLivre(raiz);
+  // Com src/** aberto, um atalho criado ali levaria ao que é do dono: vale também a regra do lugar onde o caminho cai no disco.
+  if (livre) {
+    const real = semAtalho(abs); const base = semAtalho(raiz);
+    if (real === null || base === null) return 'não deu para saber onde este caminho cai (atalho quebrado ou em laço): escreva pelo caminho direto.';
+    const destino = dentroDe(real, base) ? join(raiz, relative(base, real)) : real;
+    if (destino !== abs) { const m = escritaDoOrquestrador({ abs: destino, raiz, ferramenta, entrada, sempre, shell }); if (m) return m; }
+  }
   const wtRaiz = raizWorktrees(raiz);
   let rel = relative(raiz, abs).replace(/\\/g, '/');
   if (process.platform === 'win32') rel = rel.toLowerCase();
@@ -148,7 +167,10 @@ export function escritaDoOrquestrador({ abs, cru = null, raiz, ferramenta = 'Wri
   // Antes da regra dos worktrees: `wt_dir` é do team.json e não pode servir de passagem para a pasta do hub.
   if (naPastaDoHub(abs, cru, shell)) return MSG_PASTA_HUB;
   if (noCadastroMcp(abs, cru, shell)) return MSG_CADASTRO_MCP;
-  if (dentroDe(abs, wtRaiz)) return shell || livre ? null : MSG_WT;
+  if (dentroDe(abs, wtRaiz)) {
+    if (!shell && !livre) return MSG_WT;
+    if (wtSeparado(raiz, wtRaiz)) return null;
+  }
   if (rel.startsWith('..') || isAbsolute(rel)) return null;
 
   // Windows não distingue caixa (rel já veio em minúsculas); nos outros sistemas a caixa conta, como no hook de sempre.
@@ -202,9 +224,10 @@ export function shellDoOrquestrador({ cmd, raiz, cwd, sempre = false }) {
   const wtDir = lerTeam(raiz)?.wt_dir || null;
   const livre = modoLivre(raiz);
   const abs = raizWorktrees(raiz);
+  const separado = wtSeparado(raiz, abs);
   // O cwd do pedido, relativo à raiz: um `..` dentro do worktree vale a partir dele.
   const cwdRel = cwd ? relative(raiz, cwd) : '';
-  const motivo = comandoDoDono(cmd, { pastasWt: [wtDir, abs, relative(raiz, abs)].filter((p) => typeof p === 'string' && p && !p.startsWith('..')), cwdRel: cwdRel.startsWith('..') ? '' : cwdRel });
+  const motivo = comandoDoDono(cmd, { pastasWt: (separado ? [wtDir, abs, relative(raiz, abs)] : []).filter((p) => typeof p === 'string' && p && !p.startsWith('..')), cwdRel: cwdRel.startsWith('..') ? '' : cwdRel });
   if (motivo) return motivo;
   // Publicar na rede (push) é do dono: o orquestrador deixa a branch pronta e pede a ele. Vale com ou sem sandbox (no Windows não há).
   if (casaLiteral(GIT_PUSH, cmd)) return '`git push` é do dono: o orquestrador deixa a branch pronta e pede a ele (Estúdio ou o terminal dele); não publica na rede. Para guardar no GitHub o que está em andamento, `HUB guardar` (só branches copia/...). A entrega é `HUB entregar`.';
@@ -214,7 +237,7 @@ export function shellDoOrquestrador({ cmd, raiz, cwd, sempre = false }) {
   const alvos = []; const crus = []; let inseguro = null;
   for (const p of emPartes(cmd)) { const r = alvosDeEscrita(p, cwd || raiz, { comCrus: true }); alvos.push(...r.alvos); crus.push(...r.crus); inseguro ||= r.inseguro; }
   // Alvo ilegível: negado na política (sempre: a ponte é a trava, sem sandbox no Windows). O hook do Claude, que nunca leu o alvo (`rm -rf dist/*`), segue como era.
-  if (inseguro && sempre && !livre) return `o comando escreve em arquivo e a política não consegue ler o alvo (${inseguro}): escreva pela ferramenta de arquivo ou por um comando com o caminho explícito.`;
+  if (inseguro && sempre) return `o comando escreve em arquivo e a política não consegue ler o alvo (${inseguro}): escreva pela ferramenta de arquivo ou por um comando com o caminho explícito.`;
   for (const [i, alvo] of alvos.entries()) {
     // Na política (sempre) vale o limite da persona inteiro, como na ferramenta de arquivo. No hook do Claude, que sempre deixou escrever fora do `escreve:` (`npm test > saida.txt`), só o `nunca:`.
     const v = livre ? null : violaLimite('orquestrador', alvo, cwd || raiz);

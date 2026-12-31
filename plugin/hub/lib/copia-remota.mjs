@@ -25,7 +25,8 @@ const motivoDoErro = (e) => {
 const CHAVE_SECRETA = '-----BEGIN [A-Z ]*PRIVATE KEY-----|(sk|rk)_live_[A-Za-z0-9]{16}|sk-(ant|proj)-[A-Za-z0-9_-]{20}|gh[pousr]_[A-Za-z0-9]{30}|github_pat_[A-Za-z0-9_]{30}|AKIA[A-Z0-9]{16}|sb_secret_[A-Za-z0-9_-]{16}';
 /** Arquivos com chave secreta em algum commit de `sha` que o GitHub ainda não tem, mesmo que apagada depois; null se não deu para conferir. */
 function arquivosComChave(repo, sha) {
-  const out = git(repo, ['log', '-G', CHAVE_SECRETA, '--format=', '--name-only', sha, '--not', '--remotes=origin', '--'], { permitirFalha: true });
+  // -m: o que entrou só na junção; --text: arquivo que o git (ou o .gitattributes do projeto) trata como binário.
+  const out = git(repo, ['log', '-m', '--root', '--text', '--no-textconv', '--no-ext-diff', '-G', CHAVE_SECRETA, '--format=', '--name-only', sha, '--not', '--remotes=origin', '--'], { permitirFalha: true });
   return out === null ? null : [...new Set(out.split(/\r?\n/).filter(Boolean))];
 }
 

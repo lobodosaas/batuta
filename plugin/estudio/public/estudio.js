@@ -1466,6 +1466,15 @@
     $('#ausente-texto').textContent = confirmandoAusente ? t(ligado ? 'ausente.confirmarSair' : 'ausente.confirmarCurto') : !ligado ? t('ausente.off') : ausente.parado ? t('ausente.parado') : t(ausente.merge ? 'ausente.on' : 'ausente.onSemMerge', { base });
     b.title = ausente?.parado ? t('ausente.parouPor', { motivo: ausente.parado.motivo }) : confirmandoAusente ? t('ausente.confirmar') : t('ausente.dica');
   }
+  // ---------- modo livre (chave na barra de cima) ----------
+  // Estúdio aberto antes desta versão não manda o estado: a chave fica escondida em vez de mostrar o que não sabe.
+  function renderLivre(livre) {
+    const b = $('#livre');
+    if (!b) return;
+    b.hidden = typeof livre !== 'boolean';
+    b.setAttribute('aria-checked', String(livre === true));
+    b.title = t(livre ? 'livre.dicaLigado' : 'livre.dicaDesligado');
+  }
   // Painel "Time": motor e modelo por papel (grava no team.json; vale da próxima sessão em diante).
   // Nomes dos motores vêm do servidor (configTime.infoMotores): a lista de motores existe em um lugar só.
   const NOMES_MOTOR = {};
@@ -1951,6 +1960,17 @@
     } catch (e) { $('#time-status').textContent = e.message; }
   });
 
+  $('#livre')?.addEventListener('click', async (ev) => {
+    const b = ev.currentTarget;
+    b.disabled = true;
+    try {
+      const r = await api('api/autonomia/livre', { method: 'POST', body: JSON.stringify({ ligar: b.getAttribute('aria-checked') !== 'true' }) });
+      renderLivre(r.livre);
+      notificar({ titulo: t(r.livre ? 'livre.ligou' : 'livre.desligou'), texto: t(r.livre ? 'livre.dicaLigado' : 'livre.dicaDesligado'), marca: 'claude', tipo: 'info' });
+    } catch (e) { notificar({ titulo: t('aviso.erro', { msg: e.message }), texto: '', marca: 'claude', tipo: 'erro' }); }
+    b.disabled = false;
+  });
+
   $('#ausente')?.addEventListener('click', async () => {
     if (!confirmandoAusente) { confirmandoAusente = true; renderAusente(); setTimeout(() => { confirmandoAusente = false; renderAusente(); }, 5000); return; }
     confirmandoAusente = false;
@@ -2090,7 +2110,7 @@
       }
       estado.orqInfo = s.orq || null;
       renderAoVivo(vendo);
-      ausente = s.ausente || null; renderAusente();
+      ausente = s.ausente || null; renderAusente(); renderLivre(s.livre);
       renderVez(s.vez || null);
       renderNav(s.nav);
       for (const a of s.alertas || []) {

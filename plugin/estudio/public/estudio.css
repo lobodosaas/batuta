@@ -411,6 +411,20 @@ body::before { display: none; }
 /* Botão do modo ausente na barra de topo. */
 .ausente-botao { display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px; border-radius: 8px; border: 1px solid #29303b; background: #161b23; color: var(--texto-2); font: 600 12px/1 "IBM Plex Sans", system-ui, sans-serif; cursor: pointer; }
 .ausente-botao:hover { background: #1d232d; }
+/* Modo livre: chave de liga e desliga na barra de cima. */
+.livre-botao { display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px 0 10px; border-radius: 8px; border: 1px solid #29303b; background: #161b23; color: var(--texto-2); font: 600 12px/1 "IBM Plex Sans", system-ui, sans-serif; white-space: nowrap; cursor: pointer; }
+.livre-botao[hidden] { display: none; }
+.livre-botao:hover { background: #1d232d; }
+.livre-botao:focus-visible { outline: 2px solid var(--destaque); outline-offset: 2px; }
+.livre-botao:disabled { opacity: .6; cursor: default; }
+.livre-botao .trilho { position: relative; width: 28px; height: 16px; border-radius: 8px; background: #39424f; transition: background-color 150ms ease; }
+.livre-botao .trilho::after { content: ""; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: #c9d1d9; transition: transform 150ms ease; }
+.livre-botao[aria-checked="true"] { border-color: rgba(63, 185, 80, .55); background: rgba(63, 185, 80, .12); color: #b7ebc0; }
+.livre-botao[aria-checked="true"] .trilho { background: #2ea043; }
+.livre-botao[aria-checked="true"] .trilho::after { transform: translateX(12px); background: #fff; }
+/* Barra cheia (demanda aberta) já não cabia em 1920: a chave entra sem empurrar o resto. */
+@media (min-width: 1200px) and (max-width: 2200px) { .topo { gap: 8px; } }
+@media (prefers-reduced-motion: reduce) { .livre-botao .trilho, .livre-botao .trilho::after { transition: none; } }
 .time-botao { margin-right: 8px; }
 .sessoes-encerradas { display: block; width: 100%; margin-top: 6px; padding: 8px 10px; border: 1px dashed var(--borda-forte); border-radius: 8px; background: transparent; color: var(--mut); font: 500 12px/1.3 "IBM Plex Sans", system-ui, sans-serif; text-align: left; cursor: pointer; }
 .sessoes-encerradas:hover { color: var(--texto-2); border-color: var(--mut); }

@@ -291,9 +291,15 @@ function aceitarMudados(repo, p, wt, run) {
   const mudaram = ac.arquivos.filter((a) => existe(a) && ac.shas?.[a] && shaDe(wt, a) !== ac.shas[a]);
   const testes = (ac.testes || ac.arquivos).filter(existe);
   if (!testes.length || (!sumiram.length && !mudaram.length)) return;
-  // O commit do dev quem faz é o hub, com esta mensagem (stages.mjs → construir).
-  const assuntos = ac.commit ? git(wt, ['log', '--no-merges', '--format=%s', `${ac.commit}..HEAD`, '--', ...sumiram, ...mudaram], { permitirFalha: true }) : '';
-  if (assuntos === null || assuntos.split('\n').some((s) => s.startsWith(`feat(${p.slug}): dev-`))) return;
+  // Só vale o que está commitado desde a prova, com commit que explique cada arquivo, e nenhum de dev: o commit dele quem faz é o hub, com
+  // esta mensagem (stages.mjs → construir), também na fase do enxame.
+  const mexidos = [...sumiram, ...mudaram];
+  if (!ac.commit || git(wt, ['status', '--porcelain', '--', ...mexidos], { permitirFalha: true }) !== '') return;
+  const explicado = (a) => {
+    const assuntos = git(wt, ['log', '--full-history', '-m', '--format=%s', `${ac.commit}..HEAD`, '--', a], { permitirFalha: true });
+    return !!assuntos && !assuntos.split('\n').some((s) => /^feat\([\w-]+\): dev-\d+ tentativa /.test(s));
+  };
+  if (!mexidos.every(explicado)) return;
   const arquivos = ac.arquivos.filter(existe);
   Object.assign(ac, { arquivos, testes, shas: Object.fromEntries(arquivos.map((a) => [a, shaDe(wt, a)])) });
   evento(repo, { slug: p.slug, tipo: 'aceite_livre', sumiram, mudaram, run });

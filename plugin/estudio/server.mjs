@@ -38,7 +38,9 @@ import { ARQ_SERVIDOR_OC, INFO_MOTORES, MODELOS_CONHECIDOS, MOTORES, MOTORES_ADA
 import { PAPEIS_MCP } from '../hub/lib/papeis.mjs';
 import { configEnxame } from '../hub/lib/enxame.mjs';
 import { maxAgentes } from '../hub/lib/vagas.mjs';
-import { configAutonomia, MODOS_AUTONOMIA, orquestradorLivre, validarAutonomia } from '../hub/lib/autonomia.mjs';
+import { TEXTO_LIVRE, modoLivre } from '../hub/lib/politica-orq.mjs';
+import { daPagina } from './rotas/freios.mjs';
+import { configAutonomia, gravarLivre, MODOS_AUTONOMIA, orquestradorLivre, validarAutonomia } from '../hub/lib/autonomia.mjs';
 import { exigirDono } from '../hub/lib/dono-sessao.mjs';
 import { conferirOrigem, registrarOrigem } from '../hub/lib/config-origem.mjs';
 import { deveAcordar, estagioRodando, lerAusente, pendencias, retomarAusente } from '../hub/lib/ausente.mjs';
@@ -1409,7 +1411,7 @@ export async function iniciarEstudio(repo, porta = 4710, { novoToken = false, pa
             const lista = demandas(repo);
             // Slug pedido que não existe neste projeto (ex.: lembrado de outro) → a demanda mais recente, ou nenhuma.
             const slug = lista.some((d) => d.slug === slugSse) ? slugSse : lista[0]?.slug;
-            s = JSON.stringify({ versao: VERSAO_ESTUDIO, repo, demandas: lista, ausente: lerAusente(repo), vez: vezAgora(), alertas: alertasRecentes.slice(-10), orq: { vivo: orq.vivo, ocupado: orqOcupado(), atividade: orq.vivo ? (atividadeClaude(lerJson(regOrq, {}).sessionId)?.texto || null) : null }, nav: navSse(), freios: freiosDaTela(repo, lista), grafo: slug ? comTerminais(grafoDemanda(repo, slug)) : comPerguntaDoOrq(comConversas(grafoVazio(repo))) });
+            s = JSON.stringify({ versao: VERSAO_ESTUDIO, repo, demandas: lista, ausente: lerAusente(repo), livre: modoLivre(repo), vez: vezAgora(), alertas: alertasRecentes.slice(-10), orq: { vivo: orq.vivo, ocupado: orqOcupado(), atividade: orq.vivo ? (atividadeClaude(lerJson(regOrq, {}).sessionId)?.texto || null) : null }, nav: navSse(), freios: freiosDaTela(repo, lista), grafo: slug ? comTerminais(grafoDemanda(repo, slug)) : comPerguntaDoOrq(comConversas(grafoVazio(repo))) });
           } catch (e) { s = JSON.stringify({ erro: e.message }); }
           if (s !== ultimo) { ultimo = s; res.write(`data: ${s}\n\n`); }
         };
@@ -1428,6 +1430,16 @@ export async function iniciarEstudio(repo, porta = 4710, { novoToken = false, pa
           const out = execFileSync(process.execPath, [join(AQUI, '..', 'hub', 'agy-hub.mjs'), ...args], { cwd: repo, encoding: 'utf8', windowsHide: true, timeout: 20000 });
           return json(res, 200, JSON.parse(out.trim().split('\n').pop()));
         } catch (e) { return json(res, 500, { erro: String(e.stdout || e.message).slice(-300) }); }
+      }
+      if (req.method === 'POST' && url.pathname === '/api/autonomia/livre') {
+        // Só o dono, como os freios: a página manda Origin; um curl com o token lido do disco, não.
+        if (!daPagina(req)) return json(res, 403, { erro: 'modo livre só pela página do Estúdio', codigo: 'origem' });
+        const { ligar } = await lerCorpo(req);
+        if (typeof ligar !== 'boolean') return json(res, 400, { erro: 'ligar: true ou false' });
+        gravarLivre(repo, ligar, lerJson(join(repo, '.agy-sdlc', 'team.json'), {}));
+        // Quem está com a conversa aberta não relê as regras: avisa. Falhou o aviso, a chave vale do mesmo jeito.
+        if (orqEstado.vivo()) acordarOrq(ligar ? `[agy-sdlc · dono] ${TEXTO_LIVRE}` : '[agy-sdlc · dono] MODO LIVRE DESLIGADO pelo dono: código, testes e pastas do time voltam a ser só dos agentes.', { semTeto: true }).catch(() => {});
+        return json(res, 200, { ok: true, livre: ligar });
       }
       if (url.pathname === '/api/orq/perfis' && req.method === 'GET') {
         const reg = lerRegOrq();

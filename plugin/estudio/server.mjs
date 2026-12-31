@@ -38,7 +38,7 @@ import { ARQ_SERVIDOR_OC, INFO_MOTORES, MODELOS_CONHECIDOS, MOTORES, MOTORES_ADA
 import { PAPEIS_MCP } from '../hub/lib/papeis.mjs';
 import { configEnxame } from '../hub/lib/enxame.mjs';
 import { maxAgentes } from '../hub/lib/vagas.mjs';
-import { configAutonomia, MODOS_AUTONOMIA, validarAutonomia } from '../hub/lib/autonomia.mjs';
+import { configAutonomia, MODOS_AUTONOMIA, orquestradorLivre, validarAutonomia } from '../hub/lib/autonomia.mjs';
 import { exigirDono } from '../hub/lib/dono-sessao.mjs';
 import { conferirOrigem, registrarOrigem } from '../hub/lib/config-origem.mjs';
 import { deveAcordar, estagioRodando, lerAusente, pendencias, retomarAusente } from '../hub/lib/ausente.mjs';
@@ -263,7 +263,7 @@ export function configTime(repo) {
       };
     })(),
     enxame: enxameDoTime(team),
-    autonomia: { ...configAutonomia(team), modos: MODOS_AUTONOMIA },
+    autonomia: { ...configAutonomia(team), livre: orquestradorLivre(team), modos: MODOS_AUTONOMIA },
   };
 }
 

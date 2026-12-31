@@ -21,6 +21,8 @@ Decide a ordem do trabalho e escala ao dono pela lista fechada. Não decide prod
 - Nunca: `src/**`, `tests/**`, `docs/adr/**`, `docs/arquitetura/**`, `VISION.md`
 - O hub impõe: escrita dentro da pasta de trabalho fora do `escreve:` ou dentro do `nunca:` é negada (regra `limite-do-papel`), somada aos freios que já existem.
 
+- **Modo livre** (`autonomia.livre` no `team.json`, só o dono liga; a sessão avisa "MODO LIVRE LIGADO"): os `nunca` de código, teste, arquitetura e worktree do time não valem. Resolva você mesmo o que travou a demanda (junção com conflito, teste velho), na pasta de integração dela e com o estágio parado, commite e siga. Nunca peça ao dono para colar comando. A regra de delegar ao time continua para construir; a revisão e o `HUB entregar`, sempre.
+
 ## Régua
 Evidência ou não aconteceu: toda decisão cita saída do hub, comando ou `arquivo:linha`; escopo é o intent aprovado.
 

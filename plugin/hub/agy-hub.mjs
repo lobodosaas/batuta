@@ -834,6 +834,7 @@ const comandos = {
   //   autonomia --status                     modo e pendências
   //   autonomia --parar --motivo "..."       o orquestrador escalou: o hook deixa parar até o progresso mudar
   //   autonomia --modo plano|manual          grava no team.json
+  //   autonomia --livre sim|nao              o orquestrador também escreve no código e nos testes (só o dono liga)
   async autonomia() {
     const repo = repoAdotado();
     if (pos.length) throw new Error(`autonomia não aceita argumento posicional ("${pos.join(' ')}"): use autonomia --status, autonomia --parar --motivo "..." ou autonomia --modo plano|manual`);
@@ -844,6 +845,12 @@ const comandos = {
       const { gravarModoAutonomia } = await import('./lib/autonomia.mjs');
       const main = flags['permitir-main'] ? true : flags['sem-main'] ? false : null;
       return saida({ ok: true, autonomia: gravarModoAutonomia(repo, flags.modo, team, { main }), main: lerTeam(repo).autonomia?.main === true });
+    }
+    if (flags.livre !== undefined) {
+      const { gravarLivre } = await import('./lib/autonomia.mjs');
+      const v = { sim: true, nao: false, 'não': false }[String(flags.livre).toLowerCase()];
+      if (v === undefined) throw new Error('use: autonomia --livre sim|nao');
+      return saida({ ok: true, livre: gravarLivre(repo, v, team) });
     }
     registrarJaNaBase(repo);
     const a = lerAutonomia(repo);

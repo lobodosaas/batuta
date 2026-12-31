@@ -14,7 +14,7 @@ export const SUBS_DO_DONO = ['retomar', 'entregar', 'freios', 'autonomia', 'bate
 
 const CITA = /agy-hub|\bHUB\b|AGY_SDLC_ORQ|retomar\.mjs/;
 const CITA_LIB = /hub[\\/]+lib\b/;
-const OWNER = /\b(entregar|retomar|autonomia|conta-e2e|freios|intent|batedor|fundacao|descartar|team)\b|--(confirmado|dono|modo|seed|aprovar|responder|commitar|limites|protegidos|usuario-env|senha-env|remover|refazer-revisao)\b/;
+const OWNER = /\b(entregar|retomar|autonomia|conta-e2e|freios|intent|batedor|fundacao|descartar|team)\b|--(confirmado|dono|modo|livre|seed|aprovar|responder|commitar|limites|protegidos|usuario-env|senha-env|remover|refazer-revisao)\b/;
 const SHELLS = new Set(['bash', 'sh', 'zsh', 'dash', 'ksh', 'fish', 'cmd', 'powershell', 'pwsh']);
 const INTERP = new Set(['node', 'nodejs', 'python', 'py', 'deno', 'bun', 'perl', 'ruby', 'php']);
 const INDIR = new Set(['eval', 'source', '.', 'exec', 'alias', 'function', 'iex', 'invoke-expression', 'start-process', 'saps', 'invoke-command', 'icm', 'xargs', 'env', 'base64', 'certutil', 'openssl', 'command', 'builtin']);
@@ -215,7 +215,7 @@ function regrasDoDono(args) {
     if (t[i] === 'freios' && tem(/^--(limites|protegidos)(=|$)/)) return 'limites e áreas protegidas são do dono: ele edita no Estúdio (Freios) ou no terminal dele.';
     if (t[i] === 'conta-e2e' && tem(/^--(usuario-env|senha-env|seed|url-login|env-arquivo|remover)(=|$)/)) return '`conta-e2e` é do dono: a conta de teste (e o seed que o hub roda) ele configura no terminal dele. Você pode ver com `conta-e2e --status`.';
     if (t[i] === 'team' && tem(/^--commitar(=|$)/)) return '`team --commitar` é do dono: só ele commita a configuração do time (caixa de entrada do Estúdio, ou o terminal dele). Você pode ver o diff com `team`; deixe a pendência.';
-    if (t[i] === 'autonomia' && tem(/^--modo(=|$)/)) return 'trocar o modo de autonomia é do dono: ele roda no terminal dele.';
+    if (t[i] === 'autonomia' && tem(/^--(modo|livre)(=|$)/)) return 'trocar o modo de autonomia e ligar o modo livre é do dono: ele usa o painel Time do Estúdio ou o terminal dele.';
     if (t[i] === 'entregar' && tem(/^--confirmado(=|$)/)) return '`entregar --confirmado` é do dono, em qualquer modo: peça a ele para usar Estúdio → Freios → Entregar como dono (ou o terminal dele) e deixe a pendência.';
   }
   return null;

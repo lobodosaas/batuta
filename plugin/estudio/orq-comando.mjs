@@ -14,6 +14,7 @@ import { ajustarEsforco, normalizarModelos, opencodeBin } from '../hub/lib/motor
 import { NIVEIS_HARNESS, binDoHarness, pastaConfigTui, prepararHarness, raizTui, runDoOrq, toml } from '../hub/lib/harness-tui.mjs';
 import { raizWorktrees } from '../hub/lib/worktrees.mjs';
 import { sondarSandboxCodex } from '../hub/lib/sandbox-codex.mjs';
+import { modoLivre } from '../hub/lib/politica-orq.mjs';
 import { MOTORES_ORQ_SUPORTADOS, NOME_HARNESS, configOrq } from './orq-config.mjs';
 import { comandoOrquestradorAgy, conversaAgyOrqExiste } from '../hub/lib/orquestrador-agy.mjs';
 import { MCP_RESERVADOS } from '../hub/lib/mcps.mjs';
@@ -344,7 +345,7 @@ export function montarComandoOrq(o) {
   const esforco = c.esforco && NIVEIS_HARNESS[motor] ? ajustarEsforco(c.esforco, NIVEIS_HARNESS[motor]) : null;
   const rede = Array.isArray(team.rede_permitida) ? team.rede_permitida : [];
   // Política: papel `orquestrador` (politica-orq.mjs). `raiz` é o projeto; a escrita de verdade é decidida por papel e caminho.
-  const escritaCodex = [join(repo, 'specs'), join(repo, 'intent'), join(repo, 'docs'), join(repo, '.agy-sdlc'), join(repo, '.git'), raizWorktrees(repo)];
+  const escritaCodex = modoLivre(repo) ? [repo, raizWorktrees(repo)] : [join(repo, 'specs'), join(repo, 'intent'), join(repo, 'docs'), join(repo, '.agy-sdlc'), join(repo, '.git'), raizWorktrees(repo)];
   const permissoes = { raiz: repo, leitura: [repo, runDir], escrita: motor === 'codex' ? escritaCodex : [repo], mcp: [], rede };
   let h;
   if (motor === 'claude') {

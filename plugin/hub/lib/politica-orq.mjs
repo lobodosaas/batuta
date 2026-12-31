@@ -11,6 +11,8 @@ import { chavesDoDonoMudadas, comandoDoDono, conteudoDepois } from '../../hooks/
 import { emPartes } from '../../hooks/partes.mjs';
 import { EXT_SCRIPT, comandoDeScript, demandaAtiva, scriptSuspeito, vale } from '../../hooks/script-dono.mjs';
 import { linhaDeOrigem, linhaDeStatus } from './aprovacao.mjs';
+import { orquestradorLivre } from './autonomia.mjs';
+import { confiado } from './confiados.mjs';
 import { lerDeFora } from './gatilhos.mjs';
 import { arquivosDoCadastro } from './mcps.mjs';
 import { casaGlob, violaLimite } from './limite-papel.mjs';
@@ -114,6 +116,14 @@ function textoDoScript(abs, ferramenta, e) {
  */
 const planoDoProximo = (raiz, rel) => { const slug = /^docs\/planos\/([\w-]+)\/[^/]+$/.exec(rel)?.[1]; return !!slug && !existsSync(join(raiz, 'specs', slug, 'pipeline.json')); };
 
+const lerTeam = (raiz) => { try { return JSON.parse(readFileSync(join(raiz, '.agy-sdlc', 'team.json'), 'utf8').replace(/^\uFEFF/, '')); } catch { return null; } };
+/** O dono ligou o modo livre neste projeto? O team.json pode ter vindo num clone: só vale em projeto confirmado nesta máquina. */
+export const modoLivre = (raiz) => !!raiz && orquestradorLivre(lerTeam(raiz)) && confiado(raiz);
+/** O que o orquestrador precisa saber com o botão ligado (hooks regras.mjs e continuar-ausente.mjs). */
+export const TEXTO_LIVRE = 'MODO LIVRE LIGADO pelo dono: você também escreve no código, nos testes e nas pastas do time, e roda git e scripts nelas. Junção com conflito, teste velho ou arquivo que travou a demanda: resolva você mesmo e siga. Não peça ao dono para colar comando. Mexa na pasta de integração da demanda, com o estágio dela parado, e commite na branch dela; a revisão e a entrega pelo hub continuam. Seguem com o dono: push, segredos, freios, VISION.md e o estado do hub (pipeline, revisão).';
+/** Do `nunca` do papel, o que o modo livre abre: é do time. O resto da lista é do hub e do dono. */
+const ABRE_NO_LIVRE = new Set(['.agy-sdlc/wt/**', 'docs/arquitetura/**', 'docs/adr/**']);
+
 /**
  * Motivo para negar a escrita do orquestrador em `abs`, ou null.
  * @param {object} o { abs: caminho absoluto, raiz: projeto adotado, ferramenta: nome da ferramenta, entrada: tool_input
@@ -121,6 +131,7 @@ const planoDoProximo = (raiz, rel) => { const slug = /^docs\/planos\/([\w-]+)\/[
  *   nem marca (o papel orquestrador da ponte já é a sessão dele) }
  */
 export function escritaDoOrquestrador({ abs, cru = null, raiz, ferramenta = 'Write', entrada = {}, sempre = false, shell = false }) {
+  const livre = modoLivre(raiz);
   const wtRaiz = raizWorktrees(raiz);
   let rel = relative(raiz, abs).replace(/\\/g, '/');
   if (process.platform === 'win32') rel = rel.toLowerCase();
@@ -137,12 +148,12 @@ export function escritaDoOrquestrador({ abs, cru = null, raiz, ferramenta = 'Wri
   // Antes da regra dos worktrees: `wt_dir` é do team.json e não pode servir de passagem para a pasta do hub.
   if (naPastaDoHub(abs, cru, shell)) return MSG_PASTA_HUB;
   if (noCadastroMcp(abs, cru, shell)) return MSG_CADASTRO_MCP;
-  if (dentroDe(abs, wtRaiz)) return shell ? null : MSG_WT;
+  if (dentroDe(abs, wtRaiz)) return shell || livre ? null : MSG_WT;
   if (rel.startsWith('..') || isAbsolute(rel)) return null;
 
   // Windows não distingue caixa (rel já veio em minúsculas); nos outros sistemas a caixa conta, como no hook de sempre.
   const semCaixa = process.platform === 'win32';
-  const nunca = ORQUESTRADOR.nunca.find((g) => (!shell || g !== '.agy-sdlc/wt/**') && casaGlob(g, rel, semCaixa));
+  const nunca = ORQUESTRADOR.nunca.find((g) => (!shell || g !== '.agy-sdlc/wt/**') && !(livre && ABRE_NO_LIVRE.has(g)) && casaGlob(g, rel, semCaixa));
   if (nunca) return MOTIVO_NUNCA[nunca] || 'este caminho é do hub e do dono: o orquestrador não o escreve.';
 
   // F8: intent que não nasceu do dono (Origem:/Sugestão:) só o dono aprova, pelo Estúdio. A linha Status e a de origem
@@ -171,7 +182,7 @@ export function escritaDoOrquestrador({ abs, cru = null, raiz, ferramenta = 'Wri
   }
 
   // Com demanda ativa o orquestrador não escreve código do produto: só specs/, intent/ e .agy-sdlc/ (menos wt/, já barrado acima).
-  if (demandaAtiva(raiz) && !planoDoProximo(raiz, rel) && !ORQUESTRADOR.escreveComDemanda.some((g) => casaGlob(g, rel))) return `há demanda rodando e o orquestrador não escreve código do produto (${rel}). Delegue ao time agy.`;
+  if (!livre && demandaAtiva(raiz) && !planoDoProximo(raiz, rel) && !ORQUESTRADOR.escreveComDemanda.some((g) => casaGlob(g, rel))) return `há demanda rodando e o orquestrador não escreve código do produto (${rel}). Delegue ao time agy.`;
   return null;
 }
 
@@ -188,8 +199,8 @@ const GH_PR = /\bgh(?:\.exe)?(?:\s+(?:-R\s+\S+|--repo(?:=|\s+)\S+|--[\w-]+(?:=\S
 export function shellDoOrquestrador({ cmd, raiz, cwd, sempre = false }) {
   if (typeof cmd !== 'string' || !cmd) return null;
   // Os worktrees do time (.agy-sdlc/wt ou team.wt_dir, como escrito, relativo e absoluto) são da skill aprovar.
-  let wtDir = null;
-  try { wtDir = JSON.parse(readFileSync(join(raiz, '.agy-sdlc', 'team.json'), 'utf8').replace(/^﻿/, '')).wt_dir || null; } catch { wtDir = null; }
+  const wtDir = lerTeam(raiz)?.wt_dir || null;
+  const livre = modoLivre(raiz);
   const abs = raizWorktrees(raiz);
   // O cwd do pedido, relativo à raiz: um `..` dentro do worktree vale a partir dele.
   const cwdRel = cwd ? relative(raiz, cwd) : '';
@@ -203,10 +214,10 @@ export function shellDoOrquestrador({ cmd, raiz, cwd, sempre = false }) {
   const alvos = []; const crus = []; let inseguro = null;
   for (const p of emPartes(cmd)) { const r = alvosDeEscrita(p, cwd || raiz, { comCrus: true }); alvos.push(...r.alvos); crus.push(...r.crus); inseguro ||= r.inseguro; }
   // Alvo ilegível: negado na política (sempre: a ponte é a trava, sem sandbox no Windows). O hook do Claude, que nunca leu o alvo (`rm -rf dist/*`), segue como era.
-  if (inseguro && sempre) return `o comando escreve em arquivo e a política não consegue ler o alvo (${inseguro}): escreva pela ferramenta de arquivo ou por um comando com o caminho explícito.`;
+  if (inseguro && sempre && !livre) return `o comando escreve em arquivo e a política não consegue ler o alvo (${inseguro}): escreva pela ferramenta de arquivo ou por um comando com o caminho explícito.`;
   for (const [i, alvo] of alvos.entries()) {
     // Na política (sempre) vale o limite da persona inteiro, como na ferramenta de arquivo. No hook do Claude, que sempre deixou escrever fora do `escreve:` (`npm test > saida.txt`), só o `nunca:`.
-    const v = violaLimite('orquestrador', alvo, cwd || raiz);
+    const v = livre ? null : violaLimite('orquestrador', alvo, cwd || raiz);
     if (v && (sempre || v.motivo === 'nunca')) return `escrita por shell em ${alvo}: fora do que o orquestrador pode alterar (limite do papel: nunca src/**, tests/**, ADR, arquitetura, VISION.md). Delegue ao time agy.`;
     const m = escritaDoOrquestrador({ abs: alvo, cru: crus[i], raiz, ferramenta: 'Bash', entrada: {}, sempre, shell: true });
     if (m) return m;

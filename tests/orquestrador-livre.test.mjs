@@ -73,6 +73,10 @@ test('ligado: `wt_dir` apontado para o projeto, atalho e alvo ilegível não abr
   symlinkSync(join(raiz, '.agy-sdlc'), join(raiz, 'src/atalho'));
   assert.equal(escreve(raiz, `${raiz}/src/atalho/pausa.json`), 'negar', 'atalho para a pasta do hub');
   assert.equal(escreve(raiz, `${raiz}/src/b.ts`), 'permitir');
+  // `atalho/..` no texto é src/; no disco é a pasta de cima do destino do atalho.
+  mkdirSync(join(raiz, 'specs/x/runs'), { recursive: true });
+  symlinkSync(join(raiz, 'specs/x/runs'), join(raiz, 'src/runs'));
+  assert.equal(escreve(raiz, `${raiz}/src/runs/../pipeline.json`), 'negar', 'atalho seguido de ..');
   assert.equal(roda(raiz, 'p=x; echo 1 > "$p"'), 'negar', 'alvo que não dá para ler');
 });
 
@@ -129,7 +133,9 @@ test('teste de aceite mudado: no modo livre o hub aceita a versão de agora e se
   const gravar = (f, x) => { mkdirSync(dirname(join(t.integ, f)), { recursive: true }); writeFileSync(join(t.integ, f), x); };
   const teste = (v) => `import { test } from 'node:test';\nimport assert from 'node:assert/strict';\ntest('A1', () => assert.equal(1, ${v}));\n`;
   gravar('tests/aceite/a.test.mjs', teste(1));
-  const aceite = () => ({ pasta: 'tests/aceite', arquivos: ['tests/aceite/a.test.mjs', 'tests/aceite/sumiu.test.mjs'], testes: ['tests/aceite/a.test.mjs', 'tests/aceite/sumiu.test.mjs'], shas: { 'tests/aceite/a.test.mjs': 'velho', 'tests/aceite/sumiu.test.mjs': 'velho' } });
+  git(t.integ, 'add', 'tests/aceite/a.test.mjs'); git(t.integ, 'commit', '-q', '-m', 'test: acerta o aceite');
+  const provado = git(t.integ, 'rev-parse', 'HEAD~1');
+  const aceite = () => ({ commit: provado, pasta: 'tests/aceite', arquivos: ['tests/aceite/a.test.mjs', 'tests/aceite/sumiu.test.mjs'], testes: ['tests/aceite/a.test.mjs', 'tests/aceite/sumiu.test.mjs'], shas: { 'tests/aceite/a.test.mjs': 'velho', 'tests/aceite/sumiu.test.mjs': 'velho' } });
   confiar(t.repo);
   const time = join(t.repo, '.agy-sdlc/team.json'); const original = JSON.parse(readFileSync(time, 'utf8'));
   const barra = (p, livre) => {
@@ -143,12 +149,15 @@ test('teste de aceite mudado: no modo livre o hub aceita a versão de agora e se
   assert.equal(p.aceite.shas['tests/aceite/a.test.mjs'], git(t.integ, 'hash-object', 'tests/aceite/a.test.mjs'));
   assert.ok(t.eventos().some((e) => e.tipo === 'aceite_livre' && e.sumiram.includes('tests/aceite/sumiu.test.mjs')));
   gravar('tests/aceite/a.test.mjs', teste(2));
+  assert.match(barra({ slug: 'todo', aceite: aceite() }, true).motivo, /alterado|removido/, 'mudança sem commit não vale');
+  git(t.integ, 'commit', '-qam', 'test: errado');
   assert.match(barra({ slug: 'todo', aceite: aceite() }, true).motivo, /ainda falham/, 'teste vermelho segue barrando');
+  const semProva = aceite(); delete semProva.commit;
+  assert.match(barra({ slug: 'todo', aceite: semProva }, true).motivo, /alterado|removido/, 'sem o commit da prova não dá para saber quem mudou');
   // Quem mudou foi o dev (commit que o hub faz para ele): o teste não é dele, e o modo livre não vale.
   gravar('tests/aceite/a.test.mjs', teste(1));
-  const commit = git(t.integ, 'rev-parse', 'HEAD');
   git(t.integ, 'add', 'tests/aceite/a.test.mjs'); git(t.integ, 'commit', '-q', '-m', 'feat(todo): dev-1 tentativa 2');
-  assert.match(barra({ slug: 'todo', aceite: { ...aceite(), commit } }, true).motivo, /alterado|removido/);
+  assert.match(barra({ slug: 'todo', aceite: aceite() }, true).motivo, /alterado|removido/);
   const so = aceite(); so.arquivos = so.testes = ['tests/aceite/sumiu.test.mjs'];
   assert.match(barra({ slug: 'todo', aceite: so }, true).motivo, /removido/, 'sem teste nenhum não passa');
 });

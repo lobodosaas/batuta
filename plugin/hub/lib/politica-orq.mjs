@@ -146,10 +146,12 @@ export function escritaDoOrquestrador({ abs, cru = null, raiz, ferramenta = 'Wri
   const livre = modoLivre(raiz);
   // Com src/** aberto, um atalho criado ali levaria ao que é do dono: vale também a regra do lugar onde o caminho cai no disco.
   if (livre) {
-    const real = semAtalho(abs); const base = semAtalho(raiz);
-    if (real === null || base === null) return 'não deu para saber onde este caminho cai (atalho quebrado ou em laço): escreva pelo caminho direto.';
-    const destino = dentroDe(real, base) ? join(raiz, relative(base, real)) : real;
-    if (destino !== abs) { const m = escritaDoOrquestrador({ abs: destino, raiz, ferramenta, entrada, sempre, shell }); if (m) return m; }
+    const base = semAtalho(raiz);
+    for (const real of reais(abs, cru)) {
+      if (real === null || base === null) return 'não deu para saber onde este caminho cai (atalho quebrado ou em laço): escreva pelo caminho direto.';
+      const destino = dentroDe(real, base) ? join(raiz, relative(base, real)) : real;
+      if (destino !== abs) { const m = escritaDoOrquestrador({ abs: destino, raiz, ferramenta, entrada, sempre, shell }); if (m) return m; }
+    }
   }
   const wtRaiz = raizWorktrees(raiz);
   let rel = relative(raiz, abs).replace(/\\/g, '/');

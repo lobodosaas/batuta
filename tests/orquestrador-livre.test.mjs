@@ -4,7 +4,7 @@ import './home-temp.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -38,7 +38,7 @@ test('ligado: escreve código, teste e a pasta do time, pela ferramenta e pelo s
   const { raiz, wt } = projeto();
   for (const rel of DO_CODIGO) assert.equal(escreve(raiz, `${raiz}/${rel}`), 'permitir', rel);
   assert.equal(escreve(raiz, `${wt}/src/a.ts`), 'permitir', 'pasta de integração');
-  for (const cmd of [`git -C "${wt}" merge --no-ff main`, `git -C "${wt}" checkout fb5a045 -- tests/aceite/menu.test.ts`, 'cp a.ts src/b.ts', 'echo x > tests/aceite/menu.test.ts', 'for f in a b; do echo x > "src/$f.ts"; done']) assert.equal(roda(raiz, cmd), 'permitir', cmd);
+  for (const cmd of [`git -C "${wt}" merge --no-ff main`, `git -C "${wt}" checkout fb5a045 -- tests/aceite/menu.test.ts`, 'cp a.ts src/b.ts', 'echo x > tests/aceite/menu.test.ts']) assert.equal(roda(raiz, cmd), 'permitir', cmd);
   assert.equal(escritaDoOrquestrador({ abs: join(raiz, 'src/a.ts'), raiz }), null, 'o hook do Claude usa a mesma regra');
 });
 
@@ -54,6 +54,26 @@ test('ligado: o que é do dono continua barrado', () => {
   for (const rel of ['VISION.md', 'specs/x/pipeline.json', 'specs/x/revisao.json', '.agy-sdlc/pausa.json', '.agy-sdlc/ausente.json', '.agy-sdlc/segredos/x', '.agy-sdlc/intents-aprovados.json']) assert.equal(escreve(raiz, `${raiz}/${rel}`), 'negar', rel);
   assert.equal(escreve(raiz, join(homedir(), '.agy-sdlc', 'confiados.json')), 'negar', 'pasta do hub na casa do dono');
   for (const cmd of ['git push origin main', 'gh pr merge 3', 'echo x > .agy-sdlc/pausa.json', 'node /p/agy-hub.mjs entregar x --confirmado', 'node /p/agy-hub.mjs retomar x --dono']) assert.equal(roda(raiz, cmd), 'negar', cmd);
+});
+
+test('ligado: `wt_dir` apontado para o projeto, atalho e alvo ilegível não abrem o que é do dono', () => {
+  const { raiz } = projeto();
+  const time = join(raiz, '.agy-sdlc/team.json');
+  const team = JSON.parse(readFileSync(time, 'utf8'));
+  const semDono = { file_path: time, content: JSON.stringify({ ...team, autonomia: { modo: 'escura', livre: true, main: true } }) };
+  for (const wt_dir of ['.', '..', '.agy-sdlc', 'specs', 'specs/x', '.agy-sdlc/segredos', './specs/../']) {
+    writeFileSync(time, JSON.stringify({ ...team, wt_dir }));
+    for (const rel of ['.agy-sdlc/pausa.json', 'specs/x/pipeline.json', 'VISION.md']) {
+      assert.equal(escreve(raiz, `${raiz}/${rel}`), 'negar', `${wt_dir} ${rel}`);
+      assert.ok(escritaDoOrquestrador({ abs: join(raiz, rel), raiz, ferramenta: 'Bash', shell: true, sempre: true }), `shell ${wt_dir} ${rel}`);
+    }
+    assert.match(escritaDoOrquestrador({ abs: time, raiz, ferramenta: 'Write', entrada: semDono }) || '', /autonomia/, wt_dir);
+  }
+  writeFileSync(time, JSON.stringify(team));
+  symlinkSync(join(raiz, '.agy-sdlc'), join(raiz, 'src/atalho'));
+  assert.equal(escreve(raiz, `${raiz}/src/atalho/pausa.json`), 'negar', 'atalho para a pasta do hub');
+  assert.equal(escreve(raiz, `${raiz}/src/b.ts`), 'permitir');
+  assert.equal(roda(raiz, 'p=x; echo 1 > "$p"'), 'negar', 'alvo que não dá para ler');
 });
 
 test('o orquestrador não liga o próprio botão: arquivo, comando e hub', () => {
@@ -110,7 +130,12 @@ test('teste de aceite mudado: no modo livre o hub aceita a versão de agora e se
   const teste = (v) => `import { test } from 'node:test';\nimport assert from 'node:assert/strict';\ntest('A1', () => assert.equal(1, ${v}));\n`;
   gravar('tests/aceite/a.test.mjs', teste(1));
   const aceite = () => ({ pasta: 'tests/aceite', arquivos: ['tests/aceite/a.test.mjs', 'tests/aceite/sumiu.test.mjs'], testes: ['tests/aceite/a.test.mjs', 'tests/aceite/sumiu.test.mjs'], shas: { 'tests/aceite/a.test.mjs': 'velho', 'tests/aceite/sumiu.test.mjs': 'velho' } });
-  const barra = (p, livre) => barraDoAceite(t.repo, p, { qualidade: { pasta: 'tests/aceite', cmd: 'node --test {arquivos}' }, autonomia: { modo: 'plano', livre } }, { integracao: t.integ }, 'r', 'agora', []);
+  confiar(t.repo);
+  const time = join(t.repo, '.agy-sdlc/team.json'); const original = JSON.parse(readFileSync(time, 'utf8'));
+  const barra = (p, livre) => {
+    writeFileSync(time, JSON.stringify({ ...original, autonomia: { modo: 'plano', livre } }));
+    return barraDoAceite(t.repo, p, { qualidade: { pasta: 'tests/aceite', cmd: 'node --test {arquivos}' } }, { integracao: t.integ }, 'r', 'agora', []);
+  };
   assert.match(barra({ slug: 'todo', aceite: aceite() }, false).motivo, /alterado|removido/);
   const p = { slug: 'todo', aceite: aceite() };
   assert.equal(barra(p, true), null);
@@ -119,6 +144,11 @@ test('teste de aceite mudado: no modo livre o hub aceita a versão de agora e se
   assert.ok(t.eventos().some((e) => e.tipo === 'aceite_livre' && e.sumiram.includes('tests/aceite/sumiu.test.mjs')));
   gravar('tests/aceite/a.test.mjs', teste(2));
   assert.match(barra({ slug: 'todo', aceite: aceite() }, true).motivo, /ainda falham/, 'teste vermelho segue barrando');
+  // Quem mudou foi o dev (commit que o hub faz para ele): o teste não é dele, e o modo livre não vale.
+  gravar('tests/aceite/a.test.mjs', teste(1));
+  const commit = git(t.integ, 'rev-parse', 'HEAD');
+  git(t.integ, 'add', 'tests/aceite/a.test.mjs'); git(t.integ, 'commit', '-q', '-m', 'feat(todo): dev-1 tentativa 2');
+  assert.match(barra({ slug: 'todo', aceite: { ...aceite(), commit } }, true).motivo, /alterado|removido/);
   const so = aceite(); so.arquivos = so.testes = ['tests/aceite/sumiu.test.mjs'];
   assert.match(barra({ slug: 'todo', aceite: so }, true).motivo, /removido/, 'sem teste nenhum não passa');
 });

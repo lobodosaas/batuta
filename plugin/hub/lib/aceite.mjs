@@ -20,7 +20,7 @@ import { comandoQueNaoRoda, resultadoDeConfig } from './falha-config.mjs';
 import { conferirVermelhoPorTeste } from './aceite-tap.mjs';
 import { classificarVermelho, trechoConfere } from './aceite-motivo.mjs';
 import { sujosDoPreparo } from './worktrees.mjs';
-import { orquestradorLivre } from './autonomia.mjs';
+import { modoLivre } from './politica-orq.mjs';
 import { provarVermelhoFora } from './aceite-prova.mjs';
 
 /** ADW que ganham o estágio `aceite` (quando o team.json tem `qualidade`). */
@@ -282,7 +282,7 @@ const shaDe = (wt, arq) => git(wt, ['hash-object', arq], { permitirFalha: true }
 
 /**
  * Modo livre: o orquestrador também escreve teste. O contrato da story passa a ser o que está na integração (o que saiu da pasta deixa a
- * lista), e o verde continua exigido. Sem nenhum teste sobrando, nada muda e a barra abaixo devolve.
+ * lista), e o verde continua exigido. Sem nenhum teste sobrando, ou com a mudança feita por um dev, nada muda e a barra abaixo devolve.
  */
 function aceitarMudados(repo, p, wt, run) {
   const ac = p.aceite;
@@ -291,6 +291,9 @@ function aceitarMudados(repo, p, wt, run) {
   const mudaram = ac.arquivos.filter((a) => existe(a) && ac.shas?.[a] && shaDe(wt, a) !== ac.shas[a]);
   const testes = (ac.testes || ac.arquivos).filter(existe);
   if (!testes.length || (!sumiram.length && !mudaram.length)) return;
+  // O commit do dev quem faz é o hub, com esta mensagem (stages.mjs → construir).
+  const assuntos = ac.commit ? git(wt, ['log', '--no-merges', '--format=%s', `${ac.commit}..HEAD`, '--', ...sumiram, ...mudaram], { permitirFalha: true }) : '';
+  if (assuntos === null || assuntos.split('\n').some((s) => s.startsWith(`feat(${p.slug}): dev-`))) return;
   const arquivos = ac.arquivos.filter(existe);
   Object.assign(ac, { arquivos, testes, shas: Object.fromEntries(arquivos.map((a) => [a, shaDe(wt, a)])) });
   evento(repo, { slug: p.slug, tipo: 'aceite_livre', sumiram, mudaram, run });
@@ -307,7 +310,7 @@ export function barraDoAceite(repo, p, team, c, run, inicio, detalhes) {
   if (!q.cmd) return null;
   const gap = (descricao, extra = {}) => ({ resultado: 'fail', motivo: `aceite: ${descricao.slice(0, 400)}`, gaps: [{ dono: '*', descricao, origem: 'aceite', ...extra }], inicio, run, detalhes });
   const dica = 'Se o teste de aceite está ERRADO (não o seu código), não o edite: chame reportar_bloqueio com tipo "spec", citando "aceite" e o teste; a correção volta ao papel qualidade.';
-  if (orquestradorLivre(team)) aceitarMudados(repo, p, c.integracao, run);
+  if (modoLivre(repo)) aceitarMudados(repo, p, c.integracao, run);
   for (const a of ac.arquivos) {
     if (!existsSync(join(c.integracao, a))) return gap(`o teste de aceite ${a} foi removido da branch: ele é o contrato da story e tem que passar. Restaure-o. ${dica}`);
     if (ac.shas?.[a] && shaDe(c.integracao, a) !== ac.shas[a]) return gap(`o teste de aceite ${a} foi alterado depois da prova do hub (o hub provou que a versão original falhava na base). Restaure-o e corrija o código, não o teste. ${dica}`);

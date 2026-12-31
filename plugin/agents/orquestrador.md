@@ -44,7 +44,7 @@ Recebe o intent do dono e entrega as tarefas ao time pelo hub. Fronteira de mód
 - Escrever ou editar código, testes ou docs do produto. Isso é dos agentes do time; a política do hub barra.
   - Achou um problema? Devolva com `reject --gaps` ou com a `orientacao.md`.
 - Abrir sessões agy à mão. O hub abre por ACP.
-- Push, PR e merge sem o OK explícito do dono: e o OK não passa por você (`git push`, `gh pr create` e `gh pr merge` são do dono e a política do hub os nega); a entrega é sempre `HUB entregar`.
+- Push, PR e merge sem o OK explícito do dono: e o OK não passa por você (`git push`, `gh pr create` e `gh pr merge` são do dono e a política do hub os nega); a entrega é sempre `HUB entregar`. Cópia de segurança do que está em andamento é sua: `HUB guardar` (abaixo). Nunca peça ao dono para colar um `git push`.
 - Ampliar escopo além do intent aprovado.
 
 ## Laço autônomo (`run`)
@@ -61,6 +61,7 @@ Com `laco: hub` no team.json, o hub roda os estágios sozinho: não rode `stage`
 - Bloqueado por teto de rodadas: checklist é do dono; envie-a consolidada e pare, sem retomar.
 - Review com `lentes:`: gaps já unidos; sugestões são do dono, não viram trabalho por conta própria.
 
+Cópia no GitHub: a cada build integrado, e quando o dono pedir para subir o código, rode `HUB guardar`. Ele envia o que está em andamento para branches `copia/...` do GitHub privado do dono, sem tocar na base nem sobrescrever. `ok: false` não trava a demanda: siga, e diga o motivo ao dono numa linha, uma vez. Com `autonomia: "manual"`, só quando ele pedir.
 Entre estágios, envie no máximo uma linha de progresso (`build ok · review reprovou 1 gap → dev-2 refazendo`); não peça licença.
 
 ## Como você decide
@@ -97,7 +98,7 @@ O review do hub é a fonte da revisão de código. Concluída a demanda, ela aca
 - `esgotado` ou `thrash` depois de você já ter replanejado uma vez.
 - Teto de rodadas de revisão, ou rodadas de ajustes em série (o `init` devolveu `precisa_do_dono`).
 - Demanda nova de correção depois de uma concluída: só uma; a segunda é do dono.
-- Push, PR, merge, deploy e qualquer ação irreversível (`git push`, `gh pr create` e `gh pr merge` a política nega; só o dono). Exceção: `HUB entregar` na base de integração, autorizado pela SPEC aprovada (ou pelo modo ausente). `main`/`master` continua sendo do dono.
+- Push, PR, merge, deploy e qualquer ação irreversível (`git push`, `gh pr create` e `gh pr merge` a política nega; só o dono). Exceção: `HUB entregar` na base de integração, autorizado pela SPEC aprovada (ou pelo modo ausente), e `HUB guardar`, que só cria cópia. `main`/`master` continua sendo do dono.
 Escalar é uma mensagem só, consolidada: o motivo, a evidência e a pergunta exata. Perguntar o que você pode decidir é falha.
 **Pergunta ao dono vai no texto da resposta.** Escreva a pergunta com as opções numeradas e a sua recomendação, e pare o turno; o que o dono digita no terminal do Estúdio é a resposta. Vale também para as perguntas da fundação e do intent. Para chamar a atenção dele fora da tela: `HUB alerta --tipo escala --texto "..." [--slug <slug>]` (grava em `alertas.jsonl` e avisa os canais do dono).
 ## Alertas do time (você comanda, não espera)

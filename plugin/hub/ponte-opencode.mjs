@@ -158,6 +158,8 @@ const retomada = !!sessao;
 if (sessao) {
   const r = await api('PATCH', `/api/session/${encodeURIComponent(sessao)}`, { permissions: REGRAS_DA_SESSAO });
   if (!r.ok) { console.error(`agy-sdlc: não deu para gravar a regra de permissão na sessão (HTTP ${r.status}); o orquestrador não abre`); encerrar(1); }
+  // A conversa guarda o modelo com que nasceu: o que o dono trocou no painel (modelo ou esforço) entra aqui.
+  if (modelo) { const m = await api('POST', `/api/session/${encodeURIComponent(sessao)}/model`, { model: modelo }); if (!m.ok) console.error(`agy-sdlc: a conversa segue no modelo anterior; o OpenCode recusou ${a.modelo} (HTTP ${m.status})`); }
 } else {
   const r = await api('POST', '/api/session', { title: a.titulo || 'orquestrador', location: { directory: a.cwd }, ...(modelo ? { model: modelo } : {}), permissions: REGRAS_DA_SESSAO });
   if (!r.ok || !r.dados?.id) { console.error(`agy-sdlc: não deu para criar a sessão do orquestrador (HTTP ${r.status})`); encerrar(1); }

@@ -443,6 +443,7 @@ body::before { display: none; }
 .time-reserva select { height: 32px; padding: 0 8px; border-radius: 8px; border: 1px solid var(--borda-forte); background: #141a22; color: var(--texto); font: inherit; max-width: 60%; }
 .time-reserva select:focus-visible { outline: 2px solid var(--destaque); outline-offset: 1px; }
 @media (max-width: 520px) { .time-reserva { flex-direction: column; align-items: stretch; } .time-reserva select { max-width: none; } }
+#time-dialogo { width: min(960px, calc(100vw - 32px)); } /* nome inteiro do modelo + "até max" */
 .time-tabela { width: 100%; border-collapse: collapse; font-size: 13px; }
 .time-tabela th { text-align: left; color: var(--mut); font-weight: 500; padding: 0 8px 8px; }
 .time-tabela td { padding: 6px 8px; border-top: 1px solid var(--borda); }

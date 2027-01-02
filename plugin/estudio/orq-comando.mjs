@@ -299,7 +299,7 @@ function montarComandoOrqOpencode(o) {
   const registroOc = join(cfg, 'opencode-sessao.json');
   const entrada = join(cfg, 'entrada');
   const abertura = join(cfg, 'abertura.json');
-  const modelo = o.semModelo ? null : (c.modelo || null);
+  const modelo = o.semModelo || !c.modelo ? null : `${c.modelo}${c.esforco ? `#${c.esforco}` : ''}`; // "#nível": a variante do modelo no OpenCode
   gravarJson(abertura, {
     cwd: repo, arqPonte, sessao: retomar ? reg.sessionId : null, titulo: nome, modelo, arqConfig, mcps: Object.keys(mcp), registro: registroOc, entrada, leitura, escrita,
     log: join(cfg, 'opencode-servidor.log'), eventosRun: join(runDir, 'eventos.jsonl'), bin: o.opencodeBin || opencodeBin(),

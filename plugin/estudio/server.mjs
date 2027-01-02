@@ -397,7 +397,10 @@ export function salvarTime(repo, b, catalogo = null) {
       const atual = orquestradorDoTeam(t).reserva;
       reserva = atual && atual.harness !== o.motor ? { motor: atual.harness, ...(atual.modelo ? { modelo: atual.modelo } : {}) } : null;
     }
-    orquestrador = { motor: o.motor, ...(o.modelo ? { modelo: o.modelo } : {}), ...(o.esforco ? { esforco: o.esforco } : {}), ...(reserva ? { reserva } : {}) };
+    // OpenCode: cada modelo tem os seus níveis; fica o mais próximo que ele aceita (sem modelo ou sem níveis, nenhum).
+    const niveisOc = o.motor === 'opencode' ? (o.modelo ? catalogo?.niveis?.opencode?.[o.modelo] : []) : null;
+    const esf = Array.isArray(niveisOc) ? ajustarEsforco(o.esforco, niveisOc) : o.esforco;
+    orquestrador = { motor: o.motor, ...(o.modelo ? { modelo: o.modelo } : {}), ...(esf ? { esforco: esf } : {}), ...(reserva ? { reserva } : {}) };
     delete estudio.esforco_orq;
   }
   const novo = { ...t, motores, modelos, estudio, ...(orquestrador ? { orquestrador } : {}) };

@@ -20,7 +20,8 @@ function configDoMotor(team, motor) {
   const atual = configOrq(team);
   if (atual.motor === motor) return { modelo: atual.modelo, esforco: atual.esforco };
   const m = team?.modelos?.[motor] && typeof team.modelos[motor] === 'object' ? team.modelos[motor] : {}; // sem escolha dele, fica o da ferramenta (não o padrão do hub)
-  const esforco = [m.esforcos?.padrao, team?.motores?.padrao === motor ? team?.esforco?.padrao : null].find((e) => niveisDoOrq(motor).includes(e)) || null;
+  // OpenCode: o nível do time pode não existir no modelo; sem escolha na linha do orquestrador, vale o do próprio modelo.
+  const esforco = motor === 'opencode' ? null : [m.esforcos?.padrao, team?.motores?.padrao === motor ? team?.esforco?.padrao : null].find((e) => niveisDoOrq(motor).includes(e)) || null;
   return { modelo: typeof m.padrao === 'string' ? m.padrao : null, esforco };
 }
 

@@ -3,7 +3,7 @@
 // Sem a chave o orquestrador é o Claude Code de sempre: modelo de estudio.modelo_claude e esforço de estudio.esforco_orq
 // (projeto antigo continua igual). O Antigravity sobe como orquestrador só com o canal MCP (persona sem shell nem escrita; E6-7).
 // O OpenCode 2.x também sobe sem shell, pelo canal MCP, com a política respondendo aos pedidos de permissão do servidor dele (W10).
-import { NIVEIS_ORQ } from '../hub/lib/motores.mjs';
+import { NIVEIS, NIVEIS_ORQ } from '../hub/lib/motores.mjs';
 import { NIVEIS_HARNESS } from '../hub/lib/harness-tui.mjs';
 import { orquestradorDoTeam } from '../hub/lib/capacidades.mjs';
 
@@ -14,8 +14,8 @@ export const NOME_HARNESS = { claude: 'Claude Code', codex: 'Codex', agy: 'Antig
 export const MARCA_HARNESS = { claude: 'Claude', codex: 'Codex', agy: 'agy', opencode: 'OpenCode' }; // o que o card usa para a marca
 const MODELO = /^[A-Za-z0-9][\w.[\]/:-]{0,119}$/;
 
-/** Níveis de esforço que o harness aceita para o orquestrador. */
-export const niveisDoOrq = (motor) => (motor === 'claude' ? NIVEIS_ORQ : motor === 'codex' ? NIVEIS_HARNESS.codex : []);
+/** Níveis de esforço que o harness aceita para o orquestrador. No OpenCode o conjunto é de cada modelo: aqui vão todos, e o painel mostra só os do modelo. */
+export const niveisDoOrq = (motor) => (motor === 'claude' ? NIVEIS_ORQ : motor === 'codex' ? NIVEIS_HARNESS.codex : motor === 'opencode' ? NIVEIS : []);
 
 /**
  * `{ motor, modelo, esforco, legado }` do orquestrador. `motor` fora de MOTORES_ORQ fica como está (o comando recusa).

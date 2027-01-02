@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { avaliarOrquestrador } from '../plugin/hub/lib/capacidades.mjs';
 import { avisosDeOrquestrador } from '../plugin/hub/lib/doctor.mjs';
+import { salvarTime } from '../plugin/estudio/server.mjs';
 import { MOTORES_ORQ, MOTORES_ORQ_SUPORTADOS, configOrq, niveisDoOrq, rotulosDoOrq } from '../plugin/estudio/orq-config.mjs';
 import { instrucoesOpencodeOrq, mcpsParaOpencode, montarComandoOrq } from '../plugin/estudio/orq-comando.mjs';
 import { perguntaNaTela, tuiPronta } from '../plugin/estudio/orq-estado.mjs';
@@ -32,7 +33,8 @@ test('W10: o OpenCode serve de orquestrador pela via de permissão, com o aviso 
   assert.deepEqual([a.serve, a.via], [true, 'permissao']);
   assert.match(a.motivo, /sem shell/);
   assert.ok(MOTORES_ORQ.includes('opencode') && MOTORES_ORQ_SUPORTADOS.includes('opencode'));
-  assert.deepEqual(niveisDoOrq('opencode'), [], 'o esforço do OpenCode vai no modelo');
+  assert.ok(niveisDoOrq('opencode').includes('max'), 'o conjunto é do modelo: o painel filtra');
+  assert.equal(configOrq({ orquestrador: { motor: 'opencode', modelo: 'opencode/x-1', esforco: 'max' } }).esforco, 'max');
   assert.deepEqual(configOrq({ orquestrador: { motor: 'opencode', modelo: 'opencode/x-1' } }), { motor: 'opencode', modelo: 'opencode/x-1', esforco: null, legado: false });
   assert.deepEqual(rotulosDoOrq({ orquestrador: { motor: 'opencode' } }), { sub: 'OpenCode', motor: 'OpenCode' });
   // O doctor avisa (não é a política por chamada da ponte de hooks), sem barrar.
@@ -119,4 +121,22 @@ test('W10: a tela do OpenCode pronta é reconhecida, e pedido de permissão na t
   assert.equal(tuiPronta('shift+tabagentsctrl+pcommands'), true, 'os espaços podem sair como movimento do cursor');
   assert.equal(tuiPronta('abrindo o servidor...'), false);
   assert.equal(perguntaNaTela('Permission required  Allow once  Always allow  Reject  enter confirm', 'opencode'), false, 'quem responde é a ponte; a mensagem entra pela API da sessão');
+});
+
+test('W10: o esforço do orquestrador OpenCode segue como variante do modelo ("#max"); sem modelo ou sem nível, nada a mais', () => {
+  const { repo, team, canal } = cenario();
+  const abre = (o) => json(montarComandoOrq({ repo, team: { ...team, orquestrador: { motor: 'opencode', ...o } }, mcpArquivos: [canal], opencodeBin: ['/bin/opencode-falso'] }).args[1]).modelo;
+  assert.equal(abre({ modelo: 'opencode/x-1', esforco: 'max' }), 'opencode/x-1#max');
+  assert.equal(abre({ modelo: 'opencode/x-1' }), 'opencode/x-1');
+  assert.equal(abre({ esforco: 'max' }), null);
+});
+
+test('W10: o painel grava o nível do orquestrador OpenCode ajustado ao que o modelo aceita', () => {
+  const { repo } = cenario(); const arq = join(repo, '.agy-sdlc', 'team.json');
+  const catalogo = { niveis: { opencode: { 'opencode/x-1': ['none', 'high'], 'opencode/fixo': [] } } };
+  const grava = (o, c = catalogo) => { salvarTime(repo, { orquestrador: { motor: 'opencode', ...o } }, c); return json(arq).orquestrador; };
+  assert.deepEqual(grava({ modelo: 'opencode/x-1', esforco: 'max' }), { motor: 'opencode', modelo: 'opencode/x-1', esforco: 'high' });
+  assert.deepEqual(grava({ modelo: 'opencode/fixo', esforco: 'max' }), { motor: 'opencode', modelo: 'opencode/fixo' });
+  assert.deepEqual(grava({ modelo: 'opencode/novo', esforco: 'max' }), { motor: 'opencode', modelo: 'opencode/novo', esforco: 'max' }, 'fora do catálogo: fica o pedido');
+  assert.deepEqual(grava({ esforco: 'max' }), { motor: 'opencode' });
 });

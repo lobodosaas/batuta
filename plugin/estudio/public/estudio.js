@@ -1603,7 +1603,8 @@
         // Lista longa (OpenCode tem centenas): agrupa por provedor, o que vem antes da primeira "/".
         const grupos = new Map();
         for (const m of opcoes) { const g = m.includes('/') ? m.split('/')[0] : ''; if (!grupos.has(g)) grupos.set(g, []); grupos.get(g).push(m); }
-        for (const [g, ms] of grupos) {
+        const ordem = (g) => (g === 'opencode' ? 0 : g === 'opencode-go' ? 1 : g ? 2 : -1); // os do OpenCode no topo
+        for (const [g, ms] of [...grupos].sort((a, b) => ordem(a[0]) - ordem(b[0]))) {
           const alvo = g && grupos.size > 1 ? Object.assign(el('optgroup'), { label: cfg.disponiveis?.provedores?.[g] || g }) : selModelo;
           for (const m of ms) {
             const niveis = chave === 'orquestrador' && motor === 'agy' ? undefined : cfg.disponiveis?.niveis?.[motor]?.[m]; // orquestrador do agy: o nível já está no nome
@@ -1618,7 +1619,10 @@
       selEsforco.setAttribute('aria-label', `${rotulo} · ${t('time.esforco')}`);
       const niveisDoModelo = () => {
         const motor = selMotor.value;
-        if (chave === 'orquestrador') return cfg.orquestrador.niveis[motor] || []; // cada harness tem os seus níveis (Antigravity: nenhum)
+        if (chave === 'orquestrador') { // cada harness tem os seus níveis (Antigravity: nenhum); no OpenCode são os do modelo
+          if (motor === 'opencode') return selModelo.value ? cfg.disponiveis?.niveis?.opencode?.[selModelo.value] || [] : [];
+          return cfg.orquestrador.niveis[motor] || [];
+        }
         const id = selModelo.value || cfg.padrao.modelos[motor];
         const n = cfg.disponiveis?.niveis?.[motor]?.[id];
         return Array.isArray(n) ? n : cfg.niveis; // fora do catálogo: todos (o hub ajusta ao que o modelo aceitar)
@@ -1633,7 +1637,7 @@
           return;
         }
         selEsforco.disabled = false;
-        selEsforco.append(Object.assign(el('option', '', t(chave === 'padrao' ? 'time.esforcoModelo' : 'time.esforcoTime')), { value: '' }));
+        selEsforco.append(Object.assign(el('option', '', t(chave === 'padrao' || chave === 'orquestrador' ? 'time.esforcoModelo' : 'time.esforcoTime')), { value: '' }));
         for (const n of niveis) selEsforco.append(Object.assign(el('option', '', n), { value: n }));
         selEsforco.value = atual && niveis.includes(atual) ? atual : '';
       };

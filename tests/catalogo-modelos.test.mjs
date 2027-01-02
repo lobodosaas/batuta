@@ -84,3 +84,9 @@ test('painel Time: cada modelo mostra o thinking máximo; fixo quando não tem n
   const i18n = readFileSync(new URL('../plugin/estudio/public/i18n.js', import.meta.url), 'utf8');
   for (const k of ['time.thinkingAte', 'time.thinkingFixo']) assert.equal(i18n.split(`'${k}':`).length - 1, 3, `${k} nos três idiomas`);
 });
+
+test('a lista começa pelos modelos do OpenCode, depois OpenCode Go, depois os outros', () => {
+  const m = (providerID, id) => ({ providerID, id, name: id });
+  const c = catalogoOpencode(JSON.stringify({ data: [m('openai', 'a'), m('opencode-go', 'b'), m('zai', 'c'), m('opencode', 'd'), m('openai', 'e')] }), '');
+  assert.deepEqual(c.ids, ['opencode/d', 'opencode-go/b', 'openai/a', 'zai/c', 'openai/e']);
+});

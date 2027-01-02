@@ -1483,7 +1483,9 @@
   const APELIDOS_CLAUDE = ['opus', 'sonnet', 'haiku', 'fable'];
   const guardarNomes = (disponiveis) => { if (disponiveis?.nomes) NOMES_MODELO = Object.assign({}, ...Object.values(disponiveis.nomes)); };
   const nomeModelo = (id) => { const nome = NOMES_MODELO[id]; return !nome ? id : APELIDOS_CLAUDE.includes(id) ? t('time.sempreNovo', { nome }) : nome; };
-  const opcaoModelo = (id) => Object.assign(el('option', '', nomeModelo(id)), { value: id, title: id });
+  // Até onde vai o thinking do modelo (o último nível que ele aceita). undefined: a ferramenta não informa.
+  const sufixoThinking = (niveis) => (!Array.isArray(niveis) ? '' : ` · ${niveis.some((n) => n !== 'none') ? t('time.thinkingAte', { nivel: niveis.at(-1) }) : t('time.thinkingFixo')}`);
+  const opcaoModelo = (id, niveis) => Object.assign(el('option', '', `${nomeModelo(id)}${sufixoThinking(niveis)}`), { value: id, title: id });
   api('api/time?modelos=1').then((cfg) => { guardarNomes(cfg.disponiveis); atualizarIniciosOrq(); if (estado.grafo) render(); }).catch(() => {}); // cards e caixa de início trocam o id pelo nome
   // Seletores de motor (reserva, troca no card, teto por motor) com a lista que o servidor mandou.
   const preencherMotores = (cfg) => {
@@ -1553,7 +1555,7 @@
     const atual = manter !== undefined ? manter : selModelo.value;
     const lista = motor ? modelosDoOrq(cfg, motor) : [];
     const opcoes = motor ? [...new Set([...(atual ? [atual] : []), ...lista])] : [];
-    selModelo.replaceChildren(Object.assign(el('option', '', t('time.modeloDoHarnessReserva')), { value: '' }), ...opcoes.map(opcaoModelo));
+    selModelo.replaceChildren(Object.assign(el('option', '', t('time.modeloDoHarnessReserva')), { value: '' }), ...opcoes.map((m) => opcaoModelo(m)));
     selModelo.disabled = !motor;
     selModelo.value = motor && atual && opcoes.includes(atual) ? atual : '';
   };
@@ -1603,7 +1605,10 @@
         for (const m of opcoes) { const g = m.includes('/') ? m.split('/')[0] : ''; if (!grupos.has(g)) grupos.set(g, []); grupos.get(g).push(m); }
         for (const [g, ms] of grupos) {
           const alvo = g && grupos.size > 1 ? Object.assign(el('optgroup'), { label: cfg.disponiveis?.provedores?.[g] || g }) : selModelo;
-          for (const m of ms) alvo.append(NOMES_MODELO[m] || !(g && grupos.size > 1) ? opcaoModelo(m) : Object.assign(el('option', '', m.slice(g.length + 1)), { value: m, title: m }));
+          for (const m of ms) {
+            const niveis = chave === 'orquestrador' && motor === 'agy' ? undefined : cfg.disponiveis?.niveis?.[motor]?.[m]; // orquestrador do agy: o nível já está no nome
+            alvo.append(NOMES_MODELO[m] || !(g && grupos.size > 1) ? opcaoModelo(m, niveis) : Object.assign(el('option', '', `${m.slice(g.length + 1)}${sufixoThinking(niveis)}`), { value: m, title: m }));
+          }
           if (alvo !== selModelo) selModelo.append(alvo);
         }
         selModelo.value = manter && opcoes.includes(manter) ? manter : (chave === 'padrao' ? cfg.padrao.modelos[motor] : '');

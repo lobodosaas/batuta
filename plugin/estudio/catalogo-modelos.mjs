@@ -63,3 +63,18 @@ export function catalogoOpencode(modelos, provedores) {
   for (const p of doJson(provedores)) if (texto(p?.id) && texto(p?.name)) r.provedores[p.id] = texto(p.name);
   return r;
 }
+
+/**
+ * Lê o catálogo do OpenCode. Dois Estúdios abrindo juntos (PC ligando) pegam o serviço dele ainda subindo: a resposta vem vazia, então tenta
+ * de novo. `rodar(args)` devolve a saída, ou null quando o OpenCode não está instalado.
+ */
+export async function lerCatalogoOpencode(rodar, { tentativas = 3, esperaMs = 1500 } = {}) {
+  for (let i = 1; ; i++) {
+    const [modelos, provedores] = await Promise.all([rodar(['api', 'GET', '/api/model']), rodar(['api', 'GET', '/api/provider'])]);
+    const c = catalogoOpencode(modelos, provedores);
+    if (c.ids.length || modelos === null || i >= tentativas) return c;
+    await new Promise((r) => setTimeout(r, esperaMs));
+  }
+}
+/** Por quanto tempo a lista vale (ms). Sem os níveis do OpenCode ela saiu pela metade: 15 s, para a próxima abertura do painel ler de novo. */
+export const validadeDoCatalogo = (lista, { temOpencode = true } = {}) => (temOpencode && !Object.keys(lista?.niveis?.opencode || {}).length ? 15000 : 600000);

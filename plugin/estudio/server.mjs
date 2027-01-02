@@ -1,6 +1,6 @@
 // Servidor do Estúdio: página + API + SSE + terminal real do orquestrador (node-pty) por WebSocket.
 // Só escuta em 127.0.0.1 e exige token em tudo (o terminal é um shell: nenhuma página de fora pode usá-lo).
-import { catalogoOpencode, modelosDoClaude, nomesDoAgy, nomesDoCodex, nomesDosApelidos } from './catalogo-modelos.mjs';
+import { lerCatalogoOpencode, modelosDoClaude, nomesDoAgy, nomesDoCodex, nomesDosApelidos, validadeDoCatalogo } from './catalogo-modelos.mjs';
 import { motoresDeInicio, nomeDoModelo, orquestradorCom, teamDoDono } from './inicio-motores.mjs';
 import { avisosDoCodexAbertos, esperarTerminal } from './espera-envio.mjs';
 import { ultimoTurnoDaPonte } from './turno-ponte.mjs';
@@ -171,18 +171,22 @@ export function nomeAnexo(bruto) {
 // `nomes`: { motor: { id: nome que a ferramenta mostra } }; `provedores`: { id: nome } do OpenCode; `agyCompletos`: ids do agy com o nível.
 // Assíncrono: `agy models` e `opencode models` levam segundos (dezenas na primeira vez). Síncrono, travava o servidor
 // inteiro (SSE, terminal, painel Time preso em "carregando"). O Estúdio esquenta o cache ao subir.
-const cacheModelos = { em: 0, lista: null, pendente: null };
+const cacheModelos = { em: 0, validade: 0, lista: null, pendente: null };
 function modelosDisponiveis() {
-  if (cacheModelos.lista && Date.now() - cacheModelos.em < 600000) return Promise.resolve(cacheModelos.lista);
+  if (cacheModelos.lista && Date.now() - cacheModelos.em < cacheModelos.validade) return Promise.resolve(cacheModelos.lista);
   if (cacheModelos.pendente) return cacheModelos.pendente;
   const rodar = (cmd, args = ['models']) => new Promise((ok) => {
     const [bin, ...pre] = cmd;
     execFile(bin, [...pre, ...args], { encoding: 'utf8', windowsHide: true, timeout: 60000, maxBuffer: 64 * 1024 * 1024 }, (e, out) => ok(String(out || '')));
   });
+  let temOpencode = true;
+  const rodarOc = (args) => new Promise((ok) => {
+    const [bin, ...pre] = opencodeBin();
+    execFile(bin, [...pre, ...args], { encoding: 'utf8', windowsHide: true, timeout: 60000, maxBuffer: 64 * 1024 * 1024 }, (e, out) => { if (e?.code === 'ENOENT') temOpencode = false; ok(e?.code === 'ENOENT' ? null : String(out || '')); });
+  });
   const ids = (out) => [...new Set(out.split(/\r?\n/).map((l) => l.trim().split(/\s+/)[0]).filter((m) => MODELO.test(m) && !/^fetching/i.test(m)))];
   cacheModelos.pendente = (async () => {
-    const [outAgy, ocModelos, ocProvedores] = await Promise.all([rodar(agyBin()), rodar(opencodeBin(), ['api', 'GET', '/api/model']), rodar(opencodeBin(), ['api', 'GET', '/api/provider'])]);
-    const oc = catalogoOpencode(ocModelos, ocProvedores);
+    const [outAgy, oc] = await Promise.all([rodar(agyBin()), lerCatalogoOpencode(rodarOc)]);
     const idsAgy = ids(outAgy);
     const basesAgy = [...new Set(idsAgy.map((id) => separarSufixoAgy(id).base))];
     const niveisAgyPorBase = Object.fromEntries(basesAgy.map((b) => [b, niveisAgy(b, idsAgy)]));
@@ -196,6 +200,7 @@ function modelosDisponiveis() {
       nomes: { agy: nomesDoAgy(outAgy), opencode: oc.nomes, codex: nomesDoCodex(), claude: { ...nomesDosApelidos(), ...Object.fromEntries(claude.map((m) => [m.id, m.nome])) } }, provedores: oc.provedores,
     };
     cacheModelos.em = Date.now();
+    cacheModelos.validade = validadeDoCatalogo(cacheModelos.lista, { temOpencode });
     return cacheModelos.lista;
   })().finally(() => { cacheModelos.pendente = null; });
   return cacheModelos.pendente;

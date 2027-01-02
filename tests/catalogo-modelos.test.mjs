@@ -1,10 +1,10 @@
 import './home-temp.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { catalogoOpencode, modelosDoClaude, nomesDoAgy, nomesDoCodex } from '../plugin/estudio/catalogo-modelos.mjs';
+import { catalogoOpencode, lerCatalogoOpencode, modelosDoClaude, nomesDoAgy, nomesDoCodex, validadeDoCatalogo } from '../plugin/estudio/catalogo-modelos.mjs';
 import { motoresDeInicio, orquestradorCom, teamDoDono } from '../plugin/estudio/inicio-motores.mjs';
 import { salvarTime } from '../plugin/estudio/server.mjs';
 import { lerTeam } from '../plugin/hub/lib/pipeline.mjs';
@@ -49,4 +49,38 @@ test('o cartão lista as quatro com nome, e a escolha gravada no team.json conse
   assert.deepEqual(lista.map((x) => [x.motor, x.nomeModelo, x.instalado, x.atual]), [['claude', 'claude-opus-5-6', true, true], ['codex', 'gpt-6.3-astra', true, false], ['agy', 'Gemini Hydrogen (Medium)', true, false], ['opencode', null, false, false]]);
   salvarTime(repo, { orquestrador: orquestradorCom(teamDoDono(repo), 'agy', { temMotor }) });
   const t = lerTeam(repo); assert.equal(t.orquestrador.motor, 'agy'); assert.deepEqual([t.autonomia, t.e2e.origens, t.modelos.codex.padrao], [{ modo: 'escura', main: true }, ['https://a.com'], 'gpt-6.3-astra']);
+});
+
+const CHEIO = JSON.stringify({ data: [{ id: 'gpt-6.3-astra', providerID: 'openai', name: 'GPT-6.3 Astra', variants: [{ id: 'low' }, { id: 'max' }] }] });
+
+test('OpenCode ainda subindo: a leitura que falhou é repetida, e o catálogo vem com nomes e níveis', async () => {
+  const pedidos = []; let falhas = 2;
+  const rodar = async (args) => { pedidos.push(args.at(-1)); return args.at(-1) === '/api/provider' ? '{"data":[]}' : falhas-- > 0 ? '' : CHEIO; };
+  const c = await lerCatalogoOpencode(rodar, { esperaMs: 1 });
+  assert.deepEqual(c.niveis, { 'openai/gpt-6.3-astra': ['low', 'max'] });
+  assert.equal(c.nomes['openai/gpt-6.3-astra'], 'GPT-6.3 Astra');
+  assert.equal(pedidos.filter((x) => x === '/api/model').length, 3);
+  let n = 0; const vazio = await lerCatalogoOpencode(async (a) => { if (a.at(-1) === '/api/model') n++; return ''; }, { esperaMs: 1 });
+  assert.deepEqual([vazio.ids, n], [[], 3], 'desiste depois de três e vale o caminho antigo');
+  n = 0; await lerCatalogoOpencode(async (a) => { if (a.at(-1) === '/api/model') n++; return null; }, { esperaMs: 1 });
+  assert.equal(n, 1, 'sem o OpenCode na máquina não há o que repetir');
+});
+
+test('lista sem os níveis do OpenCode vale segundos, não dez minutos', () => {
+  assert.equal(validadeDoCatalogo({ opencode: ['a/b'], niveis: { opencode: { 'a/b': ['max'] } } }), 600000);
+  assert.equal(validadeDoCatalogo({ opencode: ['a/b'], niveis: { opencode: {} } }), 15000);
+  assert.equal(validadeDoCatalogo({ opencode: [], niveis: { opencode: {} } }, { temOpencode: true }), 15000);
+  assert.equal(validadeDoCatalogo({ opencode: [], niveis: { opencode: {} } }, { temOpencode: false }), 600000, 'sem o OpenCode instalado a lista está completa');
+});
+
+test('painel Time: cada modelo mostra o thinking máximo; fixo quando não tem níveis; nada quando não se sabe', () => {
+  const fonte = readFileSync(new URL('../plugin/estudio/public/estudio.js', import.meta.url), 'utf8');
+  const fn = /const sufixoThinking = (\(niveis\) => .*);/.exec(fonte)?.[1];
+  assert.ok(fn, 'sufixoThinking existe');
+  const sufixo = new Function('t', `return ${fn}`)((c, v) => (v ? `até ${v.nivel}` : c));
+  assert.equal(sufixo(['low', 'high', 'max']), ' · até max');
+  assert.equal(sufixo(['low', 'medium', 'high', 'xhigh']), ' · até xhigh');
+  assert.equal(sufixo([]), ' · time.thinkingFixo'); assert.equal(sufixo(['none']), ' · time.thinkingFixo'); assert.equal(sufixo(undefined), '');
+  const i18n = readFileSync(new URL('../plugin/estudio/public/i18n.js', import.meta.url), 'utf8');
+  for (const k of ['time.thinkingAte', 'time.thinkingFixo']) assert.equal(i18n.split(`'${k}':`).length - 1, 3, `${k} nos três idiomas`);
 });

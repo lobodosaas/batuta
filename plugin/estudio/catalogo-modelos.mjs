@@ -46,6 +46,8 @@ export function modelosDoClaude(arq = join(process.env.CLAUDE_CONFIG_DIR || home
 /** Apelidos do Claude Code: ele os resolve para o modelo mais novo da família. */
 export const nomesDosApelidos = () => Object.fromEntries(FAMILIAS.map((f) => [f, `Claude ${maiuscula(f)}`]));
 
+/** Ordem na lista: OpenCode, OpenCode Go e depois os outros provedores. */
+const ordemDoProvedor = (id) => (id.startsWith('opencode/') ? 0 : id.startsWith('opencode-go/') ? 1 : 2);
 const doJson = (saida) => { try { const j = JSON.parse(saida); return Array.isArray(j) ? j : Array.isArray(j?.data) ? j.data : []; } catch { return []; } };
 /**
  * `opencode api GET /api/model` e `/api/provider` (OpenCode 2.x) → { ids, nomes, niveis, provedores }. O `models --verbose`, de onde vinham os
@@ -60,6 +62,7 @@ export function catalogoOpencode(modelos, provedores) {
     r.nomes[id] = texto(m.name) || m.id;
     r.niveis[id] = NIVEIS.filter((n) => (Array.isArray(m.variants) ? m.variants : []).some((v) => v?.id === n));
   }
+  r.ids.sort((a, b) => ordemDoProvedor(a) - ordemDoProvedor(b)); // os do próprio OpenCode primeiro
   for (const p of doJson(provedores)) if (texto(p?.id) && texto(p?.name)) r.provedores[p.id] = texto(p.name);
   return r;
 }
